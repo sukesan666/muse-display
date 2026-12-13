@@ -930,6 +930,16 @@ function cleanSpeechText(raw) {
 function splitSpeechChunks(text, maxLen = 240) {
   const chunks = [];
   let rest = text;
+  // 最初の塊を小さくして、合成待ちを短くし喋り始めを早くする
+  if (rest.length > 90) {
+    let firstBreak = -1;
+    for (let i = 89; i >= 30; i--) {
+      if ('。！？.!?、, '.includes(rest[i])) { firstBreak = i + 1; break; }
+    }
+    if (firstBreak === -1) firstBreak = 90;
+    chunks.push(rest.slice(0, firstBreak).trim());
+    rest = rest.slice(firstBreak).trim();
+  }
   while (rest.length > maxLen) {
     let breakAt = -1;
     for (let i = maxLen - 1; i >= Math.floor(maxLen * 0.4); i--) {
@@ -1037,10 +1047,16 @@ async function playNextSpeech() {
 const CHAT_REPLY_SCRIPT = `(() => {
   const norm = (t) => (t || '').replace(/[ \\t]+/g, ' ').trim();
   const blocks = [];
+  let userBlocks = 0;
+  const userTexts = [];
   const els = document.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, table');
   for (const el of els) {
     if (el.closest('header, nav, aside, footer, form, [role="navigation"], [role="banner"], [contenteditable="true"]')) continue;
-    if (el.closest('[data-message-author-role="user"]')) continue;
+    if (el.closest('[data-message-author-role="user"]')) {
+      const t = norm(el.innerText || el.textContent);
+      if (t) userTexts.push(t);
+      continue;
+    }
     // 入れ子のブロック（liの中のp等）は外側だけ数える
     let nested = false;
     let parent = el.parentElement;
@@ -1067,7 +1083,12 @@ const CHAT_REPLY_SCRIPT = `(() => {
         }
         node = node.parentElement;
       }
-      if (userBubble) continue;
+      if (userBubble) {
+        userBlocks += 1;
+        const t = norm(el.innerText || el.textContent);
+        if (t) userTexts.push(t);
+        continue;
+      }
     }
     let text;
     if (el.tagName === 'PRE') text = 'コードは省略します。';
@@ -1079,9 +1100,16 @@ const CHAT_REPLY_SCRIPT = `(() => {
   const hasInput = Boolean(document.querySelector('textarea, [contenteditable="true"]'));
   // 推測: 生成中は停止ボタン等が出る。文末だけ読む事故（生成の合間に
   // 途中までを完成とみなして確定し、残りだけ後で読む）を防ぐため使う。
-  let generating = Boolean(document.querySelector('[aria-busy="true"]'));
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4) return false;
+    const st = getComputedStyle(el);
+    return st.display !== 'none' && st.visibility !== 'hidden' && Number(st.opacity) > 0;
+  };
+  let generating = [...document.querySelectorAll('[aria-busy="true"]')].some(visible);
   if (!generating) {
     for (const el of document.querySelectorAll('button, [role="button"]')) {
+      if (!visible(el)) continue;
       const label = [el.getAttribute('aria-label'), el.getAttribute('title'), el.innerText]
         .filter(Boolean).join(' ');
       if (/停止|中断|stop generating|stop response|cancel response/i.test(label)) {
@@ -1090,7 +1118,10 @@ const CHAT_REPLY_SCRIPT = `(() => {
       }
     }
   }
-  return { url: location.href, hasInput, generating, text: blocks.join('\\n'), count: blocks.length };
+  const roleUsers = document.querySelectorAll('[data-message-author-role="user"]').length;
+  const userCount = roleUsers > 0 ? roleUsers : userBlocks;
+  const userKey = userTexts.length ? userTexts[userTexts.length - 1].slice(-120) : '';
+  return { url: location.href, hasInput, generating, userCount, userKey, text: blocks.join('\\n'), count: blocks.length };
 })()`;
 
 let replyBaselineDone = false;
@@ -1100,14 +1131,49 @@ let replyStableScans = 0;
 let replyLastUrl = '';
 let replyBaselineCandidate = null;
 let replyBaselineStableScans = 0;
-let replyFromEmptyChat = false; // 返信の無い画面（新しいチャット）から遷移してきたか
-let replyGrowScans = 0; // 遷移後に本文が連続で伸びた回数
-let replyBaselineStartText = null; // 基準化を始めた時点の本文
-let replyBaselineSawGenerating = false; // 基準化の途中で生成中を見たか
-let replyBaselineStartedAt = 0; // 基準化を始めた時刻
-let replyBaselineDoneAt = 0; // 基準化が終わった時刻
-let replyPendingSawGenerating = false; // 読みかけの返信で生成中を見たか
-let replyPendingGrew = false; // 読みかけの返信が伸びていくのを見たか
+let replyBaselineStartText = null;
+let replyBaselineStartedAt = 0;
+let replyBaselineUserKey = null;
+let replyUserKey = null;
+let replyAwaitingReply = false; // このセッションでユーザーの送信を見たか
+let replyPendingConfirmed = false; // 生成中・送信のいずれかを見たか
+let replyPendingSawGenerating = false;
+
+// 読み上げ判定の診断ログ（本文は残さず、件数と長さだけ）。
+// 再起動後に履歴を読んでしまう問題の証拠を残すため、直近80件を保持する。
+function replyDiag(event, result, extra = {}) {
+  try {
+    const key = 'museDisplaySpeechDiag';
+    const log = JSON.parse(localStorage.getItem(key) || '[]');
+    log.push({
+      t: new Date().toISOString(),
+      event,
+      len: result && typeof result.text === 'string' ? result.text.length : null,
+      count: result ? result.count : null,
+      userCount: result ? result.userCount : null,
+      generating: result ? Boolean(result.generating) : null,
+      pendingLen: replyPending.length,
+      confirmed: replyPendingConfirmed,
+      ...extra,
+    });
+    localStorage.setItem(key, JSON.stringify(log.slice(-80)));
+  } catch { /* 診断ログの失敗で読み上げを止めない */ }
+}
+
+function resetReplyState() {
+  replyBaselineDone = false;
+  replyPending = '';
+  replyStableScans = 0;
+  replyBaselineCandidate = null;
+  replyBaselineStableScans = 0;
+  replyBaselineStartText = null;
+  replyBaselineStartedAt = 0;
+  replyBaselineUserKey = null;
+  replyUserKey = null;
+  replyAwaitingReply = false;
+  replyPendingConfirmed = false;
+  replyPendingSawGenerating = false;
+}
 
 let detectChatReplyBusy = false;
 async function detectChatReply() {
@@ -1125,171 +1191,157 @@ async function detectChatReplyInner() {
   if (!result || typeof result.text !== 'string') return;
   const current = result.text;
   const now = Date.now();
-  // チャット切替・ページ遷移では履歴を読まずに基準化し直す
+  const userKey = typeof result.userKey === 'string' ? result.userKey : '';
+
+  // チャット切替・ページ遷移では履歴を読まずに基準化し直す。
+  // ただし空のチャットから遷移した場合は、送信直後の遷移の可能性が高い。
   if (result.url !== replyLastUrl) {
-    // 返信の無い画面（新しいチャット）からの遷移は、最初の送信でチャットが
-    // 作られてURLが変わった可能性がある。その直後に本文が伸び続けていれば
-    // 生成中の返信とみなして読む（履歴は一度に出て伸び続けないので区別できる）。
-    replyFromEmptyChat = replyBaselineDone && replySnapshot === '';
-    replyGrowScans = 0;
+    const fromEmptyChat = replyBaselineDone && replySnapshot === '';
     replyLastUrl = result.url;
-    replyBaselineDone = false;
-    replyPending = '';
-    replyStableScans = 0;
-    replyBaselineCandidate = null;
-    replyBaselineStableScans = 0;
-    replyBaselineStartText = null;
-    replyBaselineSawGenerating = false;
-    replyBaselineStartedAt = 0;
-    replyBaselineDoneAt = 0;
-    replyPendingSawGenerating = false;
-    replyPendingGrew = false;
+    resetReplyState();
+    replyAwaitingReply = fromEmptyChat;
+    replyDiag('url-change', result, { fromEmptyChat });
   }
-  if (!replyBaselineDone && replyFromEmptyChat && result.hasInput) {
-    const prev = replyBaselineCandidate;
-    if (prev !== null && current.length > prev.length && current.startsWith(prev)) {
-      replyGrowScans += 1;
-    } else if (prev !== null && current !== prev) {
-      replyGrowScans = 0;
-    }
-    if (replyGrowScans >= 2) {
-      // 空の基準から始め、以降は通常の流れ（安定したら読む）に任せる
-      replyFromEmptyChat = false;
-      replyGrowScans = 0;
-      replySnapshot = '';
-      replyBaselineDone = true;
-      replyBaselineCandidate = null;
-      replyBaselineStableScans = 0;
-      replyBaselineStartText = null;
-      replyBaselineSawGenerating = false;
-      replyBaselineStartedAt = 0;
-      replyBaselineDoneAt = now;
-      replyPendingSawGenerating = Boolean(result.generating);
-      replyPendingGrew = true;
-      replyPending = current.trim();
-      replyStableScans = 0;
-      return;
-    }
-  }
+
   if (!replyBaselineDone) {
-    // 再起動直後は履歴が少しずつ描画される。途中状態を基準にすると、
-    // 後から現れた履歴を新しい返信と誤判定して読み直してしまう。
-    // 入力欄が見え、本文が4回連続（約6秒）変わらなくなってから基準にする。
     if (!result.hasInput) {
       replyBaselineCandidate = null;
       replyBaselineStableScans = 0;
       replyBaselineStartText = null;
-      replyBaselineSawGenerating = false;
       replyBaselineStartedAt = 0;
+      replyBaselineUserKey = null;
       return;
     }
     if (replyBaselineStartText === null) {
       replyBaselineStartText = current;
       replyBaselineStartedAt = now;
+      replyBaselineUserKey = userKey;
+      replyDiag('baseline-start', result);
     }
-    if (result.generating) {
-      // 生成中に基準化すると、途中までが基準に入り文末だけ読むことになる。
-      // 生成が終わって本文が安定するまで基準化しない。
-      replyBaselineSawGenerating = true;
-      replyBaselineCandidate = current;
-      replyBaselineStableScans = 0;
+    // 最後のユーザー発言が変わったら送信とみなす。基準化開始時に
+    // まだ履歴が描画されていない（空）場合は、履歴の到着と区別できない
+    // ため送信扱いにしない。
+    const userSent =
+      Boolean(replyBaselineUserKey) && Boolean(userKey) && userKey !== replyBaselineUserKey;
+    if (userSent) replyAwaitingReply = true;
+
+    // 基準化の途中で生成・送信を見たら、その増分は新しい返信として
+    // 通常の読みかけ処理へ渡す。証拠が無い増分は履歴として基準に含める。
+    const start = replyBaselineStartText;
+    const added = current.startsWith(start) ? current.slice(start.length).trim() : '';
+    const grew = Boolean(added) && replyBaselineCandidate !== null &&
+      current.length > replyBaselineCandidate.length &&
+      current.startsWith(replyBaselineCandidate);
+    if (added && (result.generating || replyAwaitingReply) &&
+        !(added.length > 4000 && !result.generating)) {
+      replyBaselineDone = true;
+      replySnapshot = start;
+      replyPending = added;
+      replyPendingConfirmed = true;
+      replyPendingSawGenerating = Boolean(result.generating);
+      replyStableScans = 0;
+      replyUserKey = userKey;
+      replyDiag('baseline-to-pending', result, { grew });
       return;
     }
+
     if (current === replyBaselineCandidate) {
       replyBaselineStableScans += 1;
     } else {
       replyBaselineCandidate = current;
       replyBaselineStableScans = 1;
     }
-    // 履歴の到着が遅いと、空・途中状態で基準化して後から現れた履歴を
-    // 読んでしまう（再起動で同じ文を喋る症状）。最低12秒は待つ。
-    if (replyBaselineStableScans >= 4 && now - replyBaselineStartedAt >= 12000) {
-      const start = replyBaselineStartText;
-      const addedDuringBaseline =
-        replyBaselineSawGenerating && start !== null && current.startsWith(start)
-          ? current.slice(start.length).trim()
-          : '';
+    // 証拠の無い増分は後から現れても履歴として吸収する（下記）ため、
+    // 基準化を長く待つ必要はない。安定2回・最低2秒で基準にする。
+    if (replyBaselineStableScans >= 2 && now - replyBaselineStartedAt >= 2000) {
       replyBaselineDone = true;
-      replyBaselineCandidate = null;
-      replyBaselineStableScans = 0;
-      replyBaselineStartText = null;
-      replyBaselineSawGenerating = false;
-      replyBaselineStartedAt = 0;
-      replyBaselineDoneAt = now;
-      replyFromEmptyChat = false;
-      replyGrowScans = 0;
-      if (addedDuringBaseline && addedDuringBaseline.length <= 4000) {
-        // 基準化の間に生成されていた返信は、増えた分を丸ごと読む
-        replySnapshot = start;
-        replyPending = addedDuringBaseline;
-        replyPendingSawGenerating = true;
-        replyPendingGrew = true;
-        replyStableScans = 0;
-      } else {
-        replySnapshot = current;
-      }
+      replySnapshot = current;
+      replyUserKey = userKey;
+      replyDiag('baseline-done', result);
     }
     return;
   }
+
+  if (replyUserKey && userKey && userKey !== replyUserKey) {
+    replyAwaitingReply = true;
+    replyDiag('user-sent', result);
+  }
+  if (userKey) replyUserKey = userKey;
+
   if (current === replySnapshot) {
     if (replyPending) {
-      // 返信が消えた（再生成等）場合は読まない
       replyPending = '';
+      replyPendingConfirmed = false;
       replyPendingSawGenerating = false;
-      replyPendingGrew = false;
       replyStableScans = 0;
     }
     return;
   }
+
   if (current.startsWith(replySnapshot)) {
     const added = current.slice(replySnapshot.length).trim();
     if (!added) return;
-    // 一度に大量の本文が現れたら履歴の読み込みとみなして基準化する
-    if (!replyPending && added.length > 4000) {
+    if (!replyPending && added.length > 4000 && !replyAwaitingReply && !result.generating) {
       replySnapshot = current;
+      replyDiag('absorb-large', result);
       return;
     }
-    if (result.generating) replyPendingSawGenerating = true;
     if (added === replyPending) {
-      // 生成中は本文が一時的に止まっても完成とみなさない
-      // （途中まで確定すると、残りの文末だけ後で読むことになる）
-      replyStableScans = result.generating ? 0 : replyStableScans + 1;
-      // 生成が止まって3回（約6秒）変化が無ければ完成とみなして読む
-      if (replyStableScans >= 3) {
+      if (result.generating) {
+        replyPendingConfirmed = true;
+        replyPendingSawGenerating = true;
+        replyStableScans = 0;
+        return;
+      }
+      replyStableScans += 1;
+      // 確認済みの返信は、生成が止まって安定1回（約1秒）で読む。
+      // 未確認の増分は生成・送信の証拠を3回待ち、無ければ
+      // 遅れて描画された履歴として吸収する（時間制限なし）。
+      const needed = replyPendingConfirmed ? 1 : 3;
+      if (replyStableScans >= needed) {
         replySnapshot = current;
         const toRead = replyPending;
-        const lateHistory =
-          now - replyBaselineDoneAt < 30000 &&
-          !replyPendingSawGenerating &&
-          !replyPendingGrew;
+        const confirmed = replyPendingConfirmed;
         replyPending = '';
+        replyPendingConfirmed = false;
         replyPendingSawGenerating = false;
-        replyPendingGrew = false;
         replyStableScans = 0;
-        // 基準化の直後に一度で現れ、生成も伸びも見ていない本文は
-        // 遅れて描画された履歴とみなして読まない（再起動で同じ文を喋る症状）
-        if (!lateHistory) enqueueSpeech(toRead);
+        if (confirmed) {
+          replyAwaitingReply = false;
+          replyDiag('enqueue', result, { toReadLen: toRead.length });
+          enqueueSpeech(toRead);
+        } else {
+          replyDiag('absorb-history', result, { absorbedLen: toRead.length });
+        }
       }
     } else {
       if (!replyPending) {
+        replyPendingConfirmed = Boolean(result.generating || replyAwaitingReply);
         replyPendingSawGenerating = Boolean(result.generating);
-        replyPendingGrew = false;
-      } else if (added.startsWith(replyPending)) {
-        replyPendingGrew = true;
+      } else if (result.generating || replyAwaitingReply) {
+        replyPendingConfirmed = true;
+        if (result.generating) replyPendingSawGenerating = true;
       }
       replyPending = added;
       replyStableScans = 0;
     }
     return;
   }
+
   // 前方一致しない（編集・仮想スクロール・履歴差し替え等）。
-  // 生成中に基準を現在表示へ進めると、残りの文末だけ読むことになるため待つ。
+  // 生成中は基準を進めない。読みかけは確認済みの場合だけ読み、
+  // 未確認のものは履歴として吸収する（再起動後の読み直し防止）。
   if (result.generating) return;
-  // 読みかけがあればそれを読み、現在表示を新しい基準にする。
-  if (replyPending) enqueueSpeech(replyPending);
+  if (replyPending && replyPendingConfirmed) {
+    replyDiag('enqueue-nonprefix', result, { toReadLen: replyPending.length });
+    enqueueSpeech(replyPending);
+    replyAwaitingReply = false;
+  } else if (replyPending) {
+    replyDiag('absorb-nonprefix', result, { absorbedLen: replyPending.length });
+  }
   replyPending = '';
+  replyPendingConfirmed = false;
   replyPendingSawGenerating = false;
-  replyPendingGrew = false;
   replyStableScans = 0;
   replySnapshot = current;
 }
@@ -1395,7 +1447,7 @@ async function init() {
   setInterval(refreshStatus, 2000);
   setInterval(detectApproval, 2000);
   setInterval(detectChatPrompt, 2000);
-  setInterval(detectChatReply, 2000);
+  setInterval(detectChatReply, 1000);
   setInterval(applyHideChatInvite, 2000);
 }
 
