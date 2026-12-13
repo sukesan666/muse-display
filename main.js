@@ -74,6 +74,10 @@ let win = null;
 let settingsWin = null;
 let approvalFloatWin = null;
 let approvalPendingState = false;
+let approvalPendingSignature = '';
+// 手動で閉じた／処理済みの承認と同じ署名の間は、定期通知でピルを
+// 出し直さない。別の承認（署名が変わる）が来たら出し直す。
+let approvalFloatSuppressSignature = '';
 let saveTimer = null;
 function saveWindowState(immediate = false) {
   if (!win || win.isDestroyed()) return;
@@ -101,7 +105,7 @@ function saveWindowState(immediate = false) {
 // 設定ウィンドウ（表示タブ／音声タブ）。既に開いていれば前面に出す。
 // 承認操作はチャットバー上のフロートウィンドウに一本化した。
 function createSettingsWindow(tab) {
-  if (tab === 'approval') return showApprovalFloat({ auto: false });
+  if (tab === 'approval') { approvalFloatSuppressSignature = ''; return showApprovalFloat({ auto: false }); }
   if (settingsWin && !settingsWin.isDestroyed()) {
     if (settingsWin.isMinimized()) settingsWin.restore();
     settingsWin.setAlwaysOnTop(win && !win.isDestroyed() ? win.isAlwaysOnTop() : false);
@@ -588,7 +592,7 @@ function showApprovalNotification(payload) {
     fallbackBody: '承認待ちのリクエストが来てるよ。MuseDisplayで確認してね。',
     urgency: 'critical',
     timeoutType: 'never',
-    onClick: () => showApprovalFloat({ auto: true }),
+    onClick: () => { approvalFloatSuppressSignature = ''; showApprovalFloat({ auto: true }); },
   });
 }
 
@@ -738,7 +742,9 @@ function createWindow() {
   win.on('move', onMainBoundsChanged);
   win.on('resize', onMainBoundsChanged);
   win.on('restore', () => {
-    if (approvalPendingState) showApprovalFloat({ auto: true });
+    if (approvalPendingState && approvalPendingSignature !== approvalFloatSuppressSignature) {
+      showApprovalFloat({ auto: true });
+    }
   });
   win.on('close', () => saveWindowState(true));
   win.on('focus', () => win.flashFrame(false));
@@ -1134,18 +1140,31 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('tts:has-openai-key', () => Boolean(getOpenaiApiKey()));
   ipcMain.handle('tts:set-openai-key', (_event, key) => setOpenaiApiKey(key));
-  ipcMain.handle('approval:pending', (_event, pending) => {
+  ipcMain.handle('approval:pending', (_event, pending, signature) => {
     approvalPendingState = Boolean(pending);
     if (win && !win.isDestroyed()) win.flashFrame(Boolean(pending) && !win.isFocused());
-    // 承諾が必要になったら、チャットバー上のフロートを最前面で開く
-    if (pending) showApprovalFloat({ auto: true });
+    if (!pending) {
+      approvalPendingSignature = '';
+      approvalFloatSuppressSignature = '';
+      return true;
+    }
+    approvalPendingSignature = typeof signature === 'string' ? signature : '';
+    // 承認待ちの間は定期的に届く。ピルが消えていたら出し直すが、
+    // 表示中はフォーカスを奪い直さず、手動で閉じた同じ承認も出し直さない。
+    const floatVisible = approvalFloatWin && !approvalFloatWin.isDestroyed() &&
+      approvalFloatWin.isVisible();
+    if (!floatVisible && approvalPendingSignature !== approvalFloatSuppressSignature) {
+      showApprovalFloat({ auto: true });
+    }
     return true;
   });
   ipcMain.handle('approval:open-float', () => {
+    approvalFloatSuppressSignature = '';
     showApprovalFloat({ auto: false });
     return true;
   });
   ipcMain.handle('approval:close-float', () => {
+    if (approvalPendingState) approvalFloatSuppressSignature = approvalPendingSignature;
     hideApprovalFloat();
     focusWindow();
     return true;
@@ -1170,6 +1189,9 @@ app.whenReady().then(() => {
   // 承認類のボタンを押して承認待ちが無くなったら、フロートを閉じて
   // メインウィンドウ（チャット）へ戻る
   ipcMain.handle('approval:done', () => {
+    // 処理済みの承認と同じ署名の定期通知で出し直さない
+    // （次の承認は署名が変わるので出し直される）
+    if (approvalPendingState) approvalFloatSuppressSignature = approvalPendingSignature;
     hideApprovalFloat();
     focusWindow();
     return true;

@@ -29,7 +29,7 @@ contextBridge.exposeInMainWorld('museDisplay', {
   openMuseLink: () => ipcRenderer.invoke('folders:open-muselink'),
   onChatInsertText: (cb) => ipcRenderer.on('chat:insert-text', (_event, text) => cb(text)),
   setContextMenuPhrases: (phrases) => ipcRenderer.invoke('context-menu:set-phrases', phrases),
-  setApprovalPending: (pending) => ipcRenderer.invoke('approval:pending', pending),
+  setApprovalPending: (pending, signature) => ipcRenderer.invoke('approval:pending', pending, signature),
   minimize: () => ipcRenderer.invoke('window:minimize'),
   toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),
   isMaximized: () => ipcRenderer.invoke('window:is-maximized'),

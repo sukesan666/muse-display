@@ -658,9 +658,7 @@ async function detectApprovalInner() {
   if (pending !== approvalPending) {
     approvalPending = pending;
     approvalBadge.hidden = !pending;
-    // 承認が必要になったら、チャットバー上のフロートを最前面で開く
-    // （メインプロセス側で approval:pending を受けて開く）
-    window.museDisplay.setApprovalPending(pending).catch(() => {});
+    if (!pending) window.museDisplay.setApprovalPending(false).catch(() => {});
   }
   if (!pending) {
     lastSignature = '';
@@ -669,6 +667,11 @@ async function detectApprovalInner() {
   }
   // カウントダウンの数字で署名が変わらないよう数字を除いて比較する
   const signature = (result.summary || 'approval').replace(/\d+/g, '#');
+  // 承認が連続すると「待ち→無し」の遷移を2秒間隔の監視が見逃し、
+  // ピルが閉じたまま再表示されなくなる。遷移時だけでなく、承認待ちの
+  // 間は毎回メインプロセスへ知らせ、ピルが消えていたら出し直させる
+  // （手動で閉じた同じ承認はメインプロセス側で抑止する）。
+  window.museDisplay.setApprovalPending(true, signature).catch(() => {});
   const now = Date.now();
   if (signature !== lastSignature || now - lastNotifiedAt >= RENOTIFY_MS) {
     lastSignature = signature;
