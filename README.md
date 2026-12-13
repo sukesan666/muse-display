@@ -163,6 +163,7 @@ Muse（エージェント）が作業状態を書き込むファイルです。�
 ```powershell
 npm install
 npm start          # 開発起動
+npm run check      # 構文チェック（差し込みスクリプトも含む）
 npm run dist:dir   # ビルド（release\win-unpacked\MuseDisplay.exe）
 ```
 
