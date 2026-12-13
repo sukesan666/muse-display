@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' data: blob:">
+<title>MuseDisplay 設定</title>
+<link rel="stylesheet" href="settings.css">
+</head>
+<body>
+<header>
+  <h1 id="window-title">設定</h1>
+  <button id="btn-close" title="閉じる">×</button>
+</header>
+<nav role="tablist">
+  <button id="tab-display" role="tab" aria-selected="true">表示</button>
+  <button id="tab-audio" role="tab" aria-selected="false">音声</button>
+  <button id="tab-phrases" role="tab" aria-selected="false">入力文</button>
+</nav>
+
+<section id="panel-display" role="tabpanel">
+  <div class="field">
+    <label for="font-scale">フォントの倍率（チャット）</label>
+    <div class="row">
+      <button id="btn-scale-out" title="小さく（Ctrl+-）">−</button>
+      <input id="font-scale" type="range" min="50" max="200" step="10">
+      <button id="btn-scale-in" title="大きく（Ctrl++）">＋</button>
+      <button id="btn-scale-reset" title="100%に戻す（Ctrl+0）">100%</button>
+    </div>
+    <div class="hint">Ctrl+＋ / Ctrl+− / Ctrl+0 でも変更できます。</div>
+  </div>
+  <div class="field">
+    <label for="font-family">フォント（OSにインストール済みの全部から選択）</label>
+    <input id="font-filter" type="text" spellcheck="false" placeholder="フォント名で絞り込み">
+    <select id="font-family">
+      <option value="">既定（Segoe UI / Yu Gothic UI）</option>
+      <option value="Yu Gothic UI">Yu Gothic UI</option>
+      <option value="Meiryo">メイリオ</option>
+      <option value="BIZ UDPGothic">BIZ UDPGothic</option>
+      <option value="Noto Sans JP">Noto Sans JP</option>
+      <option value="MS PGothic">ＭＳ Ｐゴシック</option>
+      <option value="Yu Mincho">游明朝</option>
+      <option value="Meiryo UI">Meiryo UI</option>
+      <option value="Segoe UI">Segoe UI</option>
+    </select>
+    <label for="font-family-custom">フォント名を直接入力（空なら上の選択）</label>
+    <input id="font-family-custom" type="text" spellcheck="false" placeholder="例: UD デジタル 教科書体 N-R">
+    <div id="font-preview">あいうえお漢字カタカナ ABC abc 123 ミューズくん</div>
+    <div class="hint">アプリ画面とチャットに適用します。一覧はOSにインストールされているフォント全部です。</div>
+  </div>
+  <div class="field row">
+    <label class="check"><input id="hide-chat-invite" type="checkbox"> 「チャット」と右上の「招待」を消す</label>
+  </div>
+  <div class="hint">チャット画面の左上にある「チャット」と、右上にある招待アイコンを隠します。</div>
+</section>
+
+<section id="panel-audio" role="tabpanel" hidden>
+  <div class="field">
+    <label for="notification-sound">通知音</label>
+    <div class="row">
+      <select id="notification-sound"></select>
+      <button id="btn-test-notification">▶ 試聴</button>
+    </div>
+    <div class="row">
+      <button id="btn-add-notification-sound">＋ 自分の音声ファイルを追加</button>
+      <button id="btn-remove-notification-sound" hidden>追加した音を削除</button>
+    </div>
+    <div class="hint">承認リクエストや選択肢の確認待ちで鳴る音です。選ぶと試聴します。自分のファイル（wav / mp3 / ogg / m4a 等、10MBまで）はアプリ内にコピーして保存します。</div>
+    <div class="hint" id="notification-sound-status"></div>
+  </div>
+  <div class="field">
+    <label for="notification-volume">通知音の音量 <span id="notification-volume-value">90%</span></label>
+    <div class="row">
+      <input id="notification-volume" type="range" min="0" max="100" step="1">
+    </div>
+    <div class="hint">通知音の音量です。メイン画面の 🔊 でオン／オフもできます。</div>
+  </div>
+  <div class="field row">
+    <label class="check"><input id="speech-enabled" type="checkbox"> Museの返信を読み上げる</label>
+  </div>
+  <div class="field">
+    <label for="speech-engine">TTSの種類（AozoraVoiceと同じ11種）</label>
+    <select id="speech-engine"></select>
+  </div>
+  <div class="field">
+    <label for="speech-voice">話者</label>
+    <div class="row">
+      <select id="speech-voice"></select>
+      <button id="btn-refresh-voices">話者を更新</button>
+    </div>
+  </div>
+  <div class="field">
+    <label for="speech-volume">音量 <span id="speech-volume-value">80%</span></label>
+    <input id="speech-volume" type="range" min="0" max="100" step="1">
+  </div>
+  <div class="field">
+    <label for="speech-rate">読み上げ速度 <span id="speech-rate-value">1.00倍</span></label>
+    <div class="row">
+      <input id="speech-rate" type="range" min="50" max="200" step="5">
+      <button id="btn-rate-reset">1.00倍</button>
+    </div>
+  </div>
+  <div class="field row">
+    <button id="btn-test">▶ 試聴</button>
+    <button id="btn-stop-test">⏹ 止める</button>
+  </div>
+  <div class="field">
+    <label for="speech-base-url">接続先URL</label>
+    <input id="speech-base-url" type="text" spellcheck="false">
+  </div>
+  <div class="field">
+    <label for="speech-openai-key">OpenAI APIキー</label>
+    <div class="row">
+      <input id="speech-openai-key" type="password" autocomplete="off" placeholder="OpenAI TTS用（未設定）">
+      <button id="btn-save-key">キーを保存</button>
+    </div>
+  </div>
+  <div id="speech-status" class="hint"></div>
+</section>
+<section id="panel-phrases" role="tabpanel" hidden>
+  <div class="field">
+    <label>右クリックメニューの入力文</label>
+    <div class="hint">右クリックメニューの一番上に並びます。クリックするとチャット入力欄に入力されます（自動送信はしません）。上から順に表示されます。</div>
+    <div id="phrase-list"></div>
+    <div class="row">
+      <button id="btn-add-phrase">＋ 入力文を追加</button>
+    </div>
+  </div>
+</section>
+<script src="notification-sounds.js"></script>
+<script src="settings.js"></script>
+</body>
+</html>

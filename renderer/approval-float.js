@@ -1,0 +1,328 @@
+'use strict';
+// 承認ピルウィンドウ（チャット入力欄上、「メッセージ○件」と同じピル形式）。
+// ピルの中でそのまま許可／拒否のクリックとPIN入力ができる。
+// 実際の操作は承認コンソール（/approval）埋め込みのボタン／入力欄に対して
+// 行うので、agent token は使わない（承認コンソールは Authorization を
+// 拒否する設計で、ペアリング済みセッションのクッキーだけを使う）。
+// ⤢で承認コンソール全体（詳細）も開ける。承認待ちが無くなったら自動で
+// 閉じる。複数残っている間は閉じず、ピルの件数が減っていく。
+// 手動で開いた場合は、ボタン操作なしに勝手に閉じない。
+
+const approvalWebview = document.getElementById('approval');
+const approvalFallback = document.getElementById('approval-fallback');
+const expandBtn = document.getElementById('btn-expand');
+const pillLabel = document.getElementById('pill-label');
+const pillSummary = document.getElementById('pill-summary');
+const pillPin = document.getElementById('pill-pin');
+const pillPinSubmit = document.getElementById('pill-pin-submit');
+const pillAllow = document.getElementById('pill-allow');
+const pillDeny = document.getElementById('pill-deny');
+
+// collapsed = ピル表示（既定）。詳細表示との切替はメインプロセス側の
+// ウィンドウサイズと合わせる。
+function setCollapsed(collapsed) {
+  document.body.classList.toggle('collapsed', Boolean(collapsed));
+  expandBtn.setAttribute('aria-pressed', String(!collapsed));
+  expandBtn.textContent = collapsed ? '⤢' : '▾';
+}
+expandBtn.addEventListener('click', async () => {
+  const nextCollapsed = !document.body.classList.contains('collapsed');
+  setCollapsed(nextCollapsed);
+  if (window.museDisplay.setApprovalFloatCollapsed) {
+    try { await window.museDisplay.setApprovalFloatCollapsed(nextCollapsed); } catch { /* 無視 */ }
+  }
+});
+
+let autoOpened = true; // 承認検知で自動表示されたか（手動表示では自動クローズしない）
+if (window.museDisplay.onApprovalFloatMode) {
+  window.museDisplay.onApprovalFloatMode((mode) => {
+    // 展開／ピル切替の通知（autoなし）で手動表示が自動表示扱いにならないようにする
+    if (mode && mode.auto !== undefined) autoOpened = mode.auto !== false;
+    // 表示のたびにピル表示へ戻す（操作中＝表示中だった場合はそのまま）
+    if (mode && mode.collapsed !== undefined) setCollapsed(mode.collapsed);
+    // 隠れていた状態からの再表示では最新の承認状態を読み直す
+    if (mode && mode.reload) {
+      try { approvalWebview.reload(); } catch { /* 準備前は無視 */ }
+    }
+  });
+}
+
+document.getElementById('btn-close').addEventListener('click', () => {
+  if (window.museDisplay.closeApprovalFloat) {
+    window.museDisplay.closeApprovalFloat().catch(() => {});
+  } else {
+    window.close();
+  }
+});
+document.getElementById('btn-reload').addEventListener('click', () => approvalWebview.reload());
+
+// 承認コンソール側の共通部品（検知と操作で同じ判定を使う）
+const APPROVAL_COMMON_SCRIPT = `
+  const __visible = (el) => el && el.offsetParent !== null && !el.disabled;
+  const __buttons = () => [...document.querySelectorAll('button')].filter(__visible);
+  const __allowBtns = () => __buttons().filter(
+    (b) => /(許可|承認|allow|approve)/i.test(b.textContent || '') &&
+      !/(しない|拒否|deny|reject)/i.test(b.textContent || ''));
+  const __denyBtns = () => __buttons().filter(
+    (b) => /(拒否|許可しない|承認しない|deny|reject)/i.test(b.textContent || ''));
+  const __pinInput = () => [...document.querySelectorAll('input')].find(
+    (i) => __visible(i) &&
+      (i.type === 'password' || i.autocomplete === 'one-time-code' ||
+       i.inputMode === 'numeric' || /pin|passcode|パスコード/i.test(
+         (i.name || '') + ' ' + (i.id || '') + ' ' + (i.placeholder || '') +
+         ' ' + (i.getAttribute('aria-label') || ''))));
+`;
+
+// 承認待ち検知：許可／拒否ボタン、またはパスコード入力欄が見えたら承認待ち。
+// 件数（許可ボタンの数）と、先頭の承認内容の要約もピル表示用に取る。
+const APPROVAL_DETECT_SCRIPT = `(() => {
+  if (!window.__museDisplayApprovalClickHook) {
+    window.__museDisplayApprovalClickHook = true;
+    document.addEventListener('click', (event) => {
+      const btn = event.target && event.target.closest ? event.target.closest('button') : null;
+      if (btn && /(許可|承認|拒否|allow|approve|deny|reject)/i.test(btn.textContent || '')) {
+        window.__museDisplayApprovalClickedAt = Date.now();
+      }
+    }, true);
+  }
+  ${APPROVAL_COMMON_SCRIPT}
+  const allowBtns = __allowBtns();
+  const denyBtns = __denyBtns();
+  const pin = __pinInput();
+  let summary = '';
+  if (allowBtns.length) {
+    // 先頭の許可ボタンから親をたどり、承認内容らしいまとまりの文字を取る
+    let node = allowBtns[0];
+    for (let depth = 0; depth < 6 && node; depth += 1) {
+      node = node.parentElement;
+      if (!node) break;
+      const text = (node.innerText || '').replace(/\\s+/g, ' ').trim();
+      if (text.length >= 12 && text.length <= 400) { summary = text; break; }
+      if (text.length > 400) break;
+    }
+    summary = summary
+      .replace(/(許可|承認|拒否|allow|approve|deny|reject)/gi, ' ')
+      .replace(/\\s+/g, ' ')
+      .trim()
+      .slice(0, 120);
+  }
+  return {
+    pending: Boolean((allowBtns.length && denyBtns.length) || pin),
+    count: allowBtns.length,
+    // PIN欄が空のときだけPIN入力を求める。MuseLinkの承認カードのPIN欄には
+    // 送信ボタンが無く、許可を押したときに一緒に送られるため、入力済みなら
+    // ピルのPIN欄を閉じて許可／拒否を押せる状態にする。
+    pinNeeded: Boolean(pin && !pin.value),
+    pinFilled: Boolean(pin && pin.value),
+    summary,
+    clickedAt: window.__museDisplayApprovalClickedAt || 0,
+  };
+})()`;
+
+// ピルの許可／拒否：承認コンソールの先頭の対応ボタンを押す。
+// 複数ある場合は1件ずつ処理され、残りはピルに件数で残る。
+function approvalActionScript(action) {
+  return `(() => {
+    ${APPROVAL_COMMON_SCRIPT}
+    const btn = ${action === 'allow' ? '__allowBtns()[0]' : '__denyBtns()[0]'};
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`;
+}
+
+// ピルのPIN入力：承認コンソールのPIN欄へ入れて送信する。
+function approvalPinScript(pin) {
+  return `(() => {
+    ${APPROVAL_COMMON_SCRIPT}
+    const input = __pinInput();
+    if (!input) return false;
+    input.focus();
+    const setter = Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(input), 'value');
+    if (setter && setter.set) setter.set.call(input, ${JSON.stringify(pin)});
+    else input.value = ${JSON.stringify(pin)};
+    input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    // 承認カード内のPIN欄（MuseLink）は送信ボタンが無く、許可を押したときに
+    // 一緒に送られる。入力だけして、ほかのボタンは押さない。
+    const card = input.closest('article, form, section');
+    if (card && __allowBtns().some((b) => card.contains(b))) return true;
+    const submit = __buttons().find(
+      (b) => !/(許可|承認|拒否|allow|approve|deny|reject)/i.test(b.textContent || '') &&
+        (b.type === 'submit' ||
+          /(確認|送信|ログイン|解除|ok|verify|submit|unlock)/i.test(b.textContent || '')));
+    if (submit) { submit.click(); return true; }
+    if (input.form && input.form.requestSubmit) { input.form.requestSubmit(); return true; }
+    for (const type of ['keydown', 'keypress', 'keyup']) {
+      input.dispatchEvent(new KeyboardEvent(type, {
+        key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true,
+      }));
+    }
+    return true;
+  })()`;
+}
+
+let approvalSeenPending = false; // このピルで承認待ちを見たか
+let approvalPendingNow = false;
+let approvalClickedAt = 0;
+let approvalCloseTimer = null;
+let pillBusyUntil = 0; // 連打防止（操作直後は少し無効化）
+let pinWasNeeded = false;
+
+function updatePill(state) {
+  const count = Number(state && state.count) || 0;
+  const pinNeeded = Boolean(state && state.pinNeeded);
+  const pinFilled = Boolean(state && state.pinFilled);
+  const busy = Date.now() < pillBusyUntil;
+  pillLabel.textContent = pinNeeded && !count
+    ? 'PIN入力'
+    : pinFilled && count
+      ? 'PIN入力済み・許可／拒否を選んでね'
+      : count > 1 ? `承認待ち ${count}件` : '承認待ち';
+  const summary = (state && state.summary) || '';
+  pillSummary.textContent = summary;
+  pillSummary.title = summary;
+  // PIN欄は必要なときだけピルの中に出す
+  pillPin.hidden = !pinNeeded;
+  pillPinSubmit.hidden = !pinNeeded;
+  pillPinSubmit.disabled = busy;
+  if (pinNeeded && !pinWasNeeded) {
+    // PIN待ちになったらすぐ打てるようフォーカスする
+    setTimeout(() => { try { pillPin.focus(); } catch { /* 無視 */ } }, 50);
+  }
+  pinWasNeeded = pinNeeded;
+  // 許可／拒否は対応ボタンがあるときだけ有効
+  pillAllow.disabled = busy || !count;
+  pillDeny.disabled = busy || !count;
+}
+
+async function runPillAction(script) {
+  pillBusyUntil = Date.now() + 1500;
+  pillAllow.disabled = true;
+  pillDeny.disabled = true;
+  pillPinSubmit.disabled = true;
+  let ok = false;
+  try {
+    ok = await approvalWebview.executeJavaScript(script, true);
+  } catch {
+    ok = false; // ページ遷移中など
+  }
+  if (ok) approvalClickedAt = Date.now();
+  // すぐ状態を取り直して件数・ボタンを合わせる
+  setTimeout(detectApprovalInFloat, 400);
+  return ok;
+}
+pillAllow.addEventListener('click', () => runPillAction(approvalActionScript('allow')));
+pillDeny.addEventListener('click', () => runPillAction(approvalActionScript('deny')));
+async function submitPillPin() {
+  const pin = pillPin.value.trim();
+  if (!pin) { pillPin.focus(); return; }
+  pillPin.value = '';
+  await runPillAction(approvalPinScript(pin));
+}
+pillPinSubmit.addEventListener('click', submitPillPin);
+pillPin.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    submitPillPin();
+  }
+});
+
+let detectInFloatBusy = false;
+async function detectApprovalInFloat() {
+  if (detectInFloatBusy) return;
+  detectInFloatBusy = true;
+  try { await detectApprovalInFloatInner(); } finally { detectInFloatBusy = false; }
+}
+async function detectApprovalInFloatInner() {
+  let result = null;
+  try {
+    result = await approvalWebview.executeJavaScript(APPROVAL_DETECT_SCRIPT, true);
+  } catch {
+    return; // ページ遷移中などは次回に回す
+  }
+  if (!result) return;
+  updatePill(result);
+  const pending = Boolean(result.pending);
+  const wasPending = approvalPendingNow;
+  approvalPendingNow = pending;
+  if (Number(result.clickedAt) > approvalClickedAt) {
+    approvalClickedAt = Number(result.clickedAt);
+  }
+  if (pending) {
+    approvalSeenPending = true;
+    if (approvalCloseTimer) {
+      clearTimeout(approvalCloseTimer);
+      approvalCloseTimer = null;
+    }
+    return;
+  }
+  // 承認待ちが無くなった瞬間だけ自動クローズを判定する
+  if (!wasPending) {
+    approvalSeenPending = false;
+    return;
+  }
+  const clickedRecently =
+    approvalClickedAt && Date.now() - approvalClickedAt <= 60 * 1000;
+  // 自動表示された場合、または承認ボタンを押した場合は閉じる。
+  // 手動表示で何も押していない場合は閉じない。
+  const shouldClose = approvalSeenPending && (autoOpened || clickedRecently);
+  approvalSeenPending = false;
+  if (!shouldClose || approvalCloseTimer) return;
+  // 別の場所（ブラウザ等）で処理されて無くなった場合も、少し待って閉じる
+  approvalCloseTimer = setTimeout(
+    async () => {
+      approvalCloseTimer = null;
+      // タイマー待ちの間に新しい承認が来ていたら閉じない。
+      // 次の定期監視を待たず、その場で再確認する。
+      let latest = null;
+      try {
+        latest = await approvalWebview.executeJavaScript(APPROVAL_DETECT_SCRIPT, true);
+      } catch {
+        return; // 確認できないときは閉じない（次回監視で再判定される）
+      }
+      if (!latest || latest.pending) {
+        if (latest && latest.pending) {
+          approvalPendingNow = true;
+          approvalSeenPending = true;
+          updatePill(latest);
+        }
+        return;
+      }
+      if (window.museDisplay.approvalDone) window.museDisplay.approvalDone().catch(() => {});
+      else if (window.museDisplay.closeApprovalFloat) window.museDisplay.closeApprovalFloat();
+    },
+    clickedRecently ? 600 : 3000
+  );
+}
+
+function expandForFallback() {
+  // 読み込めない理由が見えるよう、ウィンドウサイズごと詳細表示にする
+  setCollapsed(false);
+  if (window.museDisplay.setApprovalFloatCollapsed) {
+    window.museDisplay.setApprovalFloatCollapsed(false).catch(() => {});
+  }
+}
+async function initApprovalFloat() {
+  try {
+    approvalWebview.src = await window.museDisplay.approvalUrl();
+  } catch {
+    approvalFallback.hidden = false;
+    expandForFallback();
+  }
+  approvalWebview.addEventListener('did-fail-load', (e) => {
+    if (e.errorCode !== -3 && e.isMainFrame) {
+      approvalFallback.hidden = false;
+      expandForFallback();
+    }
+  });
+  approvalWebview.addEventListener('did-finish-load', () => {
+    approvalFallback.hidden = true;
+  });
+  document.getElementById('btn-approval-reload').addEventListener('click', () =>
+    approvalWebview.reload()
+  );
+  setInterval(detectApprovalInFloat, 1000);
+}
+initApprovalFloat();

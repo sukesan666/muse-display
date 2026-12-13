@@ -8,6 +8,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "tts.js",
       "renderer/**",
       "assets/**",
       "package.json"
@@ -20,7 +21,10 @@
       ]
     }
   },
-  "description": "MuseLink専用 Muse表示アプリ（作業状態＋承認コンソール＋チャット）",
+  "dependencies": {
+    "msedge-tts": "^2.1.1"
+  },
+  "description": "MuseLink専用 Muse表示アプリ（チャット＋承認フロート＋設定／Windows通知）",
   "devDependencies": {
     "electron": "^35.0.0",
     "electron-builder": "^26.18.0"
@@ -33,5 +37,5 @@
     "dist:dir": "electron-builder --win dir",
     "start": "electron ."
   },
-  "version": "0.3.3"
+  "version": "0.3.32"
 }

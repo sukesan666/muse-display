@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' data: blob:">
+<title>MuseDisplay 承認</title>
+<link rel="stylesheet" href="approval-float.css">
+</head>
+<body class="collapsed">
+<!-- チャット入力欄上の「メッセージ○件」と同じピル形式。
+     ピルの中でそのまま許可／拒否のクリックとPIN入力ができる。
+     実際の操作は下の承認コンソール（/approval）埋め込みに対して行う。 -->
+<header id="pill-bar">
+  <span id="pill-icon" aria-hidden="true">🛡️</span>
+  <span id="pill-label">承認待ち</span>
+  <span id="pill-summary" title=""></span>
+  <input id="pill-pin" type="password" inputmode="numeric" autocomplete="one-time-code"
+         placeholder="PIN" aria-label="承認PIN" hidden>
+  <button id="pill-pin-submit" title="PINを送信" hidden>OK</button>
+  <button id="pill-allow" title="許可する">許可</button>
+  <button id="pill-deny" title="拒否する">拒否</button>
+  <span id="pill-buttons">
+    <button id="btn-expand" title="詳細（承認コンソール）を開く／ピルに戻す" aria-pressed="false">⤢</button>
+    <button id="btn-reload" title="承認コンソールを再読み込み">↻</button>
+    <button id="btn-close" title="閉じる（承認はそのまま残ります）">×</button>
+  </span>
+</header>
+<main>
+  <webview id="approval" partition="persist:approval" allowpopups></webview>
+  <div id="approval-fallback" hidden>
+    <p>承認コンソールを読み込めませんでした。</p>
+    <p>MuseLinkで承認コンソールが有効か確認して、再読み込みしてください。</p>
+    <button id="btn-approval-reload">再読み込み</button>
+  </div>
+</main>
+<script src="approval-float.js"></script>
+</body>
+</html>

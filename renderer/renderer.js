@@ -7,40 +7,83 @@ const LABELS = {
   error: 'エラー',
 };
 
-const titlebar = document.getElementById('titlebar');
-const dot = document.getElementById('status-dot');
-const statusText = document.getElementById('status-text');
-const statusMessage = document.getElementById('status-message');
-const statusTime = document.getElementById('status-time');
-const webview = document.getElementById('approval');
+// メインウィンドウはチャット画面＋右上ボタンだけ。
+// 承認操作はチャットバー上のフロート、状況表示はWindows通知（顔アイコン付き）。
+const webview = document.getElementById('approval'); // 承認検知用の非表示WebView
 const chatWebview = document.getElementById('chat');
-const fallback = document.getElementById('approval-fallback');
 const chatFallback = document.getElementById('chat-fallback');
-const mainEl = document.querySelector('main');
-const tabApprovalBtn = document.getElementById('tab-approval');
-const tabChatBtn = document.getElementById('tab-chat');
 const approvalBadge = document.getElementById('approval-badge');
+const approvalBtn = document.getElementById('btn-approval');
 const pinBtn = document.getElementById('btn-pin');
 const maxBtn = document.getElementById('btn-max');
 const soundBtn = document.getElementById('btn-sound');
 const approvalSound = document.getElementById('approval-sound');
-const chatZoomEl = document.getElementById('chat-zoom');
-const zoomOutBtn = document.getElementById('btn-zoom-out');
-const zoomResetBtn = document.getElementById('btn-zoom-reset');
-const zoomInBtn = document.getElementById('btn-zoom-in');
+const settingsBtn = document.getElementById('btn-settings');
+const foldersBtn = document.getElementById('btn-folders');
+const folderDropdown = document.getElementById('folder-dropdown');
 
 // ---- 承認音（同梱の音声ファイル） ----
 let soundMuted = localStorage.getItem('museDisplaySoundMuted') === '1';
+const NOTIFICATION_SOUNDS = window.MUSE_NOTIFICATION_SOUNDS || [
+  { id: 'voice-approval', label: '「承認お願いします」（音声）', src: '../assets/approval.wav' },
+];
+let currentNotificationSoundId = 'voice-approval'; // index.html の初期 src と一致
+function selectedNotificationSoundId() {
+  return localStorage.getItem('museDisplayNotificationSound') || 'voice-approval';
+}
+function notificationSoundLabel() {
+  const id = selectedNotificationSoundId();
+  const bundled = NOTIFICATION_SOUNDS.find((s) => s.id === id);
+  if (bundled) return bundled.label;
+  if (id.startsWith('custom:')) return id.slice('custom:'.length);
+  return '「承認お願いします」（音声）';
+}
+async function applyNotificationSound() {
+  const id = selectedNotificationSoundId();
+  if (id === currentNotificationSoundId) return;
+  const bundled = NOTIFICATION_SOUNDS.find((s) => s.id === id);
+  if (bundled) {
+    approvalSound.src = bundled.src;
+    currentNotificationSoundId = id;
+    return;
+  }
+  if (id.startsWith('custom:') && window.museDisplay.customSoundData) {
+    try {
+      const r = await window.museDisplay.customSoundData(id.slice('custom:'.length));
+      if (r && r.ok && r.dataUrl && selectedNotificationSoundId() === id) {
+        approvalSound.src = r.dataUrl;
+        currentNotificationSoundId = id;
+        return;
+      }
+    } catch {
+      // 下の既定音へフォールバック
+    }
+  }
+  approvalSound.src = '../assets/approval.wav';
+  currentNotificationSoundId = 'voice-approval';
+}
+function notificationVolumePercent() {
+  const saved = localStorage.getItem('museDisplayNotificationVolume');
+  if (saved === null || saved === '') return 90; // 従来の音量を既定にする
+  const n = Number(saved);
+  if (!Number.isFinite(n)) return 90;
+  return Math.min(100, Math.max(0, Math.round(n)));
+}
 function renderSoundBtn() {
   soundBtn.textContent = soundMuted ? '🔇' : '🔊';
   soundBtn.classList.toggle('active', !soundMuted);
-  soundBtn.title = soundMuted ? '承認音：オフ（クリックでオン）' : '承認音：オン（クリックでオフ）';
+  soundBtn.title = soundMuted
+    ? '通知音：オフ（クリックでオン）'
+    : `通知音：オン（${notificationSoundLabel()}／音量${notificationVolumePercent()}%、クリックでオフ。種類・音量は設定の音声タブ）`;
 }
-function playApprovalSound() {
+async function playApprovalSound() {
+  if (soundMuted) return;
+  // 追加した音の読み込みが終わる前に旧い音を鳴らさない
+  await applyNotificationSound();
   if (soundMuted) return;
   try {
     approvalSound.currentTime = 0;
-    approvalSound.volume = 0.9;
+    approvalSound.volume = notificationVolumePercent() / 100;
     const p = approvalSound.play();
     if (p && p.catch) p.catch(() => {});
   } catch {
@@ -54,27 +97,9 @@ soundBtn.addEventListener('click', () => {
   if (!soundMuted) playApprovalSound(); // オンにしたときは試し鳴らし
 });
 renderSoundBtn();
+applyNotificationSound();
 
-// ---- タブ切替（承認／チャット） ----
-// 承認待ちを見逃さないよう、検知したら自動で承認タブへ切り替える。
-// チャット表示中でも承認DOM監視は続く（visibility で隠す方式のため）。
-let activeTab = localStorage.getItem('museDisplayTab') === 'chat' ? 'chat' : 'approval';
-function renderTabs() {
-  mainEl.dataset.tab = activeTab;
-  tabApprovalBtn.setAttribute('aria-selected', String(activeTab === 'approval'));
-  tabChatBtn.setAttribute('aria-selected', String(activeTab === 'chat'));
-  approvalBadge.hidden = !(approvalPending && activeTab !== 'approval');
-  chatZoomEl.hidden = activeTab !== 'chat';
-}
-function switchTab(tab) {
-  activeTab = tab;
-  localStorage.setItem('museDisplayTab', tab);
-  renderTabs();
-}
-tabApprovalBtn.addEventListener('click', () => switchTab('approval'));
-tabChatBtn.addEventListener('click', () => switchTab('chat'));
-
-// ---- チャットの文字サイズ（チャット専用ズーム、承認タブには影響しない） ----
+// ---- チャットの文字サイズ（チャット専用ズーム、チャット専用） ----
 const CHAT_ZOOM_MIN = 50;
 const CHAT_ZOOM_MAX = 200;
 const CHAT_ZOOM_STEP = 10;
@@ -84,7 +109,6 @@ let chatZoomPercent = (() => {
   return Math.min(CHAT_ZOOM_MAX, Math.max(CHAT_ZOOM_MIN, Math.round(saved / CHAT_ZOOM_STEP) * CHAT_ZOOM_STEP));
 })();
 function applyChatZoom() {
-  zoomResetBtn.textContent = chatZoomPercent + '%';
   try {
     chatWebview.setZoomFactor(chatZoomPercent / 100);
   } catch {
@@ -98,18 +122,297 @@ function setChatZoomPercent(percent) {
   );
   localStorage.setItem('museDisplayChatZoomPercent', String(chatZoomPercent));
   applyChatZoom();
+  // 設定ウィンドウ側の倍率表示も合わせる
+  if (window.museDisplay.notifySettingsChanged) {
+    window.museDisplay.notifySettingsChanged().catch(() => {});
+  }
 }
 function adjustChatZoom(action) {
   if (action === 'in') setChatZoomPercent(chatZoomPercent + CHAT_ZOOM_STEP);
   else if (action === 'out') setChatZoomPercent(chatZoomPercent - CHAT_ZOOM_STEP);
   else if (action === 'reset') setChatZoomPercent(100);
 }
-zoomOutBtn.addEventListener('click', () => adjustChatZoom('out'));
-zoomInBtn.addEventListener('click', () => adjustChatZoom('in'));
-zoomResetBtn.addEventListener('click', () => adjustChatZoom('reset'));
-// ホスト側にフォーカスがあるときの Ctrl+＋/−/0（チャットタブ表示中のみ）
+// 倍率のGUIは設定ウィンドウ（表示タブ）へ移動。Ctrl+＋/−/0 はここでも効く。
+settingsBtn.addEventListener('click', () => {
+  if (!window.museDisplay.openSettings) return;
+  // 設定ウィンドウが既に開いている場合も、最後に開いた設定タブへ切り替える
+  const savedTab = localStorage.getItem('museDisplaySettingsTab');
+  const tab = ['audio', 'phrases'].includes(savedTab) ? savedTab : 'display';
+  window.museDisplay.openSettings(tab).catch(() => {});
+});
+// ---- 登録フォルダーのドロップダウン（ウィンドウなし・大きい文字） ----
+// ネイティブメニューは文字サイズを変えられないため、右上ボタン列の
+// 下にカスタムドロップダウンを出す。項目クリックでパスがチャット
+// 入力欄に入る（コピペ、自動送信なし、既存入力は消さない）。
+let folderDropdownOpen = false;
+let folderDropdownRequest = 0;
+function folderPermissionLabel(item) {
+  if (!item || !item.muselink) return '';
+  const parts = [['search', '検'], ['read', '読'], ['write', '書'], ['exec', '実']]
+    .filter(([key]) => item[key]).map(([, label]) => label);
+  return parts.length ? parts.join('・') : '権限なし';
+}
+function closeFolderDropdown() {
+  folderDropdownOpen = false;
+  folderDropdownRequest += 1; // 読み込み中の古い応答で開き直さない
+  folderDropdown.hidden = true;
+  folderDropdown.replaceChildren();
+  foldersBtn.classList.remove('active');
+  foldersBtn.setAttribute('aria-expanded', 'false');
+}
+function folderDropdownFooter() {
+  const separator = document.createElement('div');
+  separator.className = 'folder-dropdown-separator';
+  const openBtn = document.createElement('button');
+  openBtn.type = 'button';
+  openBtn.className = 'folder-dropdown-footer';
+  openBtn.setAttribute('role', 'menuitem');
+  openBtn.textContent = 'MuseLinkを開く';
+  openBtn.addEventListener('click', () => {
+    closeFolderDropdown();
+    if (window.museDisplay.openMuseLink) window.museDisplay.openMuseLink().catch(() => {});
+  });
+  return [separator, openBtn];
+}
+function renderFolderDropdown(result) {
+  const nodes = [];
+  const title = document.createElement('div');
+  title.className = 'folder-dropdown-title';
+  title.textContent = '登録フォルダー（クリックでパスをチャットへ）';
+  nodes.push(title);
+  const items = result && Array.isArray(result.items) ? result.items : [];
+  if (!items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'folder-dropdown-empty';
+    const error = result && result.muselink && result.muselink.error;
+    empty.textContent = error || '登録フォルダーがありません。追加はMuseLink側で行ってください。';
+    nodes.push(empty);
+  }
+  for (const item of items) {
+    if (!item || typeof item.path !== 'string' || !item.path) continue;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'folder-dropdown-item';
+    btn.setAttribute('role', 'menuitem');
+    btn.title = item.path + '\nクリックでチャット入力欄へ入れる';
+    const nameRow = document.createElement('span');
+    nameRow.className = 'folder-dropdown-name';
+    const name = document.createElement('span');
+    name.textContent = '📁 ' + (item.name || item.path) + (item.exists ? '' : '（見つかりません）');
+    nameRow.append(name);
+    const perm = folderPermissionLabel(item);
+    if (perm) {
+      const chip = document.createElement('span');
+      chip.className = 'folder-dropdown-perm';
+      chip.textContent = perm;
+      nameRow.append(chip);
+    }
+    const pathLabel = document.createElement('span');
+    pathLabel.className = 'folder-dropdown-path';
+    pathLabel.textContent = item.path;
+    btn.append(nameRow, pathLabel);
+    btn.addEventListener('click', () => {
+      closeFolderDropdown();
+      insertTextToChat(item.path);
+    });
+    nodes.push(btn);
+  }
+  nodes.push(...folderDropdownFooter());
+  folderDropdown.replaceChildren(...nodes);
+}
+async function toggleFolderDropdown() {
+  if (folderDropdownOpen) {
+    closeFolderDropdown();
+    return;
+  }
+  folderDropdownOpen = true;
+  const request = ++folderDropdownRequest;
+  foldersBtn.classList.add('active');
+  foldersBtn.setAttribute('aria-expanded', 'true');
+  const loading = document.createElement('div');
+  loading.className = 'folder-dropdown-empty';
+  loading.textContent = '読み込み中…';
+  folderDropdown.replaceChildren(loading);
+  folderDropdown.hidden = false;
+  let result = null;
+  try {
+    result = await window.museDisplay.registeredFolders();
+  } catch {
+    result = null;
+  }
+  // 閉じられた／開き直された後の古い応答は捨てる
+  if (!folderDropdownOpen || request !== folderDropdownRequest) return;
+  renderFolderDropdown(result);
+  const first = folderDropdown.querySelector('.folder-dropdown-item, .folder-dropdown-footer');
+  if (first) first.focus();
+}
+foldersBtn.setAttribute('aria-haspopup', 'menu');
+foldersBtn.setAttribute('aria-expanded', 'false');
+foldersBtn.addEventListener('click', () => { toggleFolderDropdown(); });
+// 外側クリック・Esc・チャット側へのフォーカス移動で閉じる
+document.addEventListener('pointerdown', (event) => {
+  if (!folderDropdownOpen) return;
+  if (folderDropdown.contains(event.target) || foldersBtn.contains(event.target)) return;
+  closeFolderDropdown();
+});
 document.addEventListener('keydown', (event) => {
-  if (activeTab !== 'chat' || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+  if (!folderDropdownOpen) return;
+  if (event.key === 'Escape') {
+    closeFolderDropdown();
+    foldersBtn.focus();
+    return;
+  }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  const buttons = [...folderDropdown.querySelectorAll('button')];
+  if (!buttons.length) return;
+  event.preventDefault();
+  const index = buttons.indexOf(document.activeElement);
+  const next = event.key === 'ArrowDown'
+    ? buttons[(index + 1) % buttons.length]
+    : buttons[(index - 1 + buttons.length) % buttons.length];
+  next.focus();
+});
+chatWebview.addEventListener('focus', () => {
+  if (folderDropdownOpen) closeFolderDropdown();
+});
+window.addEventListener('blur', () => {
+  if (folderDropdownOpen) closeFolderDropdown();
+});
+approvalBtn.addEventListener('click', () => {
+  if (window.museDisplay.openApprovalFloat) window.museDisplay.openApprovalFloat().catch(() => {});
+});
+
+// ---- 許可フォルダーのパスをチャット入力欄へ反映 ----
+// フォルダーフロートで選んだパスを、チャットWebViewの入力欄の
+// カーソル位置へ挿入する。既存の入力内容は消さず、自動送信もしない。
+const CHAT_INSERT_SCRIPT = (text) => `(() => {
+  const text = ${JSON.stringify(text)};
+  const candidates = [...document.querySelectorAll('textarea, [contenteditable="true"], [role="textbox"]')]
+    .filter((el) => {
+      if (el.disabled || el.readOnly) return false;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 80 || rect.height < 16) return false;
+      const style = getComputedStyle(el);
+      if (style.visibility === 'hidden' || style.display === 'none') return false;
+      if (el.closest('header, nav, aside, [role="navigation"], [role="banner"]')) return false;
+      return true;
+    })
+    .sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom);
+  const el = candidates[0];
+  if (!el) return false;
+  el.focus();
+  // 既存入力を消さず末尾へ足すため、カーソルを末尾へ移す
+  try {
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+      el.selectionStart = el.selectionEnd = el.value.length;
+    } else {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      range.collapse(false);
+      const sel = getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+  } catch { /* カーソル移動失敗でも挿入は試す */ }
+  // 既存入力の末尾が空白でなければ区切りの空白を足す
+  const existing = el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' ? el.value : (el.innerText || '');
+  const prefix = existing && !/[\s\u3000]$/.test(existing) ? ' ' : '';
+  const insert = prefix + text + ' ';
+  // execCommand は React 等の入力欄でも input イベント込みで反映される
+  let ok = false;
+  try { ok = document.execCommand('insertText', false, insert); } catch { ok = false; }
+  if (!ok && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT')) {
+    const start = el.selectionStart == null ? el.value.length : el.selectionStart;
+    const end = el.selectionEnd == null ? el.value.length : el.selectionEnd;
+    const setter = Object.getOwnPropertyDescriptor(
+      el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value'
+    );
+    if (setter && setter.set) setter.set.call(el, el.value.slice(0, start) + insert + el.value.slice(end));
+    else el.value = el.value.slice(0, start) + insert + el.value.slice(end);
+    el.selectionStart = el.selectionEnd = start + insert.length;
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: insert }));
+    ok = true;
+  }
+  return ok;
+})()`;
+async function insertTextToChat(rawPath) {
+  // フォルダーパスは文字列、右クリックメニューの入力文は { text, quote: false }
+  const payload = rawPath && typeof rawPath === 'object' ? rawPath : { text: rawPath, quote: true };
+  // パスは前後の空白を落とし、入力文は書いたとおり入れる
+  const target = typeof payload.text === 'string'
+    ? (payload.quote === false ? payload.text : payload.text.trim()) : '';
+  if (!target.trim()) return;
+  // 空白を含むパスは引用符で囲んで、ひとまとまりとして読めるようにする
+  // （入力文はそのまま入れる）
+  const text = payload.quote !== false && /\s/.test(target) ? '"' + target + '"' : target;
+  let ok = false;
+  try {
+    chatWebview.focus();
+    ok = await chatWebview.executeJavaScript(CHAT_INSERT_SCRIPT(text), true);
+  } catch {
+    ok = false;
+  }
+  if (!ok) {
+    // 入力欄が見つからない場合はクリップボードへ入れて手動貼り付けに回す
+    try { await window.museDisplay.copyFolderPath(target); } catch { /* 無視 */ }
+    if (window.museDisplay.notifyStatus) {
+      window.museDisplay.notifyStatus({
+        title: 'Muse 入力文',
+        body: 'チャット入力欄へ入れられなかったため、コピーしました。貼り付けてください: ' + target,
+      }).catch(() => {});
+    }
+  }
+}
+if (window.museDisplay.onChatInsertText) {
+  window.museDisplay.onChatInsertText((text) => { insertTextToChat(text); });
+}
+// 右クリックメニュー一番上の入力文（設定ウィンドウの入力文タブで編集）を
+// メインプロセスへ渡す
+function syncContextMenuPhrases() {
+  if (!window.museDisplay.setContextMenuPhrases) return;
+  let phrases = [];
+  try {
+    const parsed = JSON.parse(localStorage.getItem('museDisplayCustomPhrases') || '[]');
+    if (Array.isArray(parsed)) phrases = parsed.filter((p) => typeof p === 'string' && p.trim());
+  } catch { phrases = []; }
+  window.museDisplay.setContextMenuPhrases(phrases).catch(() => {});
+}
+syncContextMenuPhrases();
+
+// ---- フォント変更（設定ウィンドウ表示タブ） ----
+// アプリ画面とチャットWebViewの両方に適用する。
+let chatFontCssKey = null;
+function currentFontFamily() {
+  const custom = (localStorage.getItem('museDisplayFontFamilyCustom') || '').trim();
+  const font = custom || localStorage.getItem('museDisplayFontFamily') || '';
+  return font ? `"${font.replace(/["\\]/g, '')}", "Segoe UI", "Yu Gothic UI", sans-serif` : '';
+}
+let applyFontQueue = Promise.resolve();
+function applyFont() {
+  // 同時実行で古いCSSが残らないよう直列化する
+  applyFontQueue = applyFontQueue.then(doApplyFont, doApplyFont);
+  return applyFontQueue;
+}
+async function doApplyFont() {
+  const family = currentFontFamily();
+  document.body.style.fontFamily = family;
+  try {
+    if (chatFontCssKey) {
+      await chatWebview.removeInsertedCSS(chatFontCssKey);
+      chatFontCssKey = null;
+    }
+    if (family) {
+      chatFontCssKey = await chatWebview.insertCSS(
+        `body, body * { font-family: ${family} !important; }`
+      );
+    }
+  } catch {
+    // WebView準備前などは dom-ready / did-finish-load で再適用する
+  }
+}
+// ホスト側にフォーカスがあるときの Ctrl+＋/−/0
+document.addEventListener('keydown', (event) => {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
   if (event.key === '+' || event.key === '=') adjustChatZoom('in');
   else if (event.key === '-' || event.key === '_') adjustChatZoom('out');
   else if (event.key === '0') adjustChatZoom('reset');
@@ -122,56 +425,167 @@ if (window.museDisplay.onChatZoomKey) {
 }
 applyChatZoom();
 
-// ---- 作業状態表示（status.json） ----
+// ---- 「チャット」と右上の「招待」を消す（設定の表示タブ） ----
+// チャットWebView内の左上にある「チャット」と、右上にある招待アイコンを隠す。
+// 招待はアイコンのみで文字がないため、aria-label/title等と右上の位置でも判定する。Reactで再描画されても効くよう定期的に適用し、
+// 設定をオフに戻したら隠した要素を元へ戻す。
+const HIDE_CHAT_INVITE_SCRIPT = (hide) => `(() => {
+  const hide = ${hide ? 'true' : 'false'};
+  const marked = document.querySelectorAll('[data-muse-display-hidden="1"]');
+  if (!hide) {
+    marked.forEach((el) => {
+      el.style.display = el.getAttribute('data-muse-display-prev-display') || '';
+      el.removeAttribute('data-muse-display-hidden');
+      el.removeAttribute('data-muse-display-prev-display');
+      el.removeAttribute('data-muse-display-invite-icon');
+    });
+    return 0;
+  }
+  // 「チャット」は左上の文字、「招待」は右上のアイコンのみ（文字・aria-labelなし）のことがある。
+  // 表示文字／属性で判定するのに加え、右上ヘッダーのアイコンのみのボタンも対象にする。
+  const chatText = /^(チャット|Chats?)$/i;
+  const inviteText = /^(招待(する|を送る|を送信)?|友達を招待|メンバーを招待|Invite( people| friends| members)?|Send invite)$/i;
+  const inviteAttr = /招待|invite/i;
+  // 必要な要素は消さない
+  const keepText = /新しいチャット|新規|検索|search|ライブラリ|library|設定|settings|メニュー|menu|サイドバー|sidebar|戻る|back|ホーム|home|プロフィール|profile|アカウント|account|送信|send|添付|attach|音声|voice|停止|stop|通知|notification|ヘルプ|help|共有|share|その他|more|オプション|option/i;
+  const norm = (v) => (v || '').replace(/\s+/g, ' ').trim();
+  const attrText = (el) => [
+    el.getAttribute && el.getAttribute('aria-label'),
+    el.getAttribute && el.getAttribute('title'),
+    el.getAttribute && el.getAttribute('data-tooltip'),
+    el.getAttribute && el.getAttribute('data-title'),
+    el.getAttribute && el.getAttribute('aria-description'),
+    el.getAttribute && el.getAttribute('data-testid'),
+    el.getAttribute && el.getAttribute('id'),
+    el.getAttribute && el.getAttribute('href'),
+  ].map(norm).filter(Boolean);
+  const matchKind = (el) => {
+    const text = norm(el.textContent);
+    if (inviteText.test(text)) return 'invite';
+    if (chatText.test(text)) return 'chat';
+    for (const a of attrText(el)) {
+      if (inviteAttr.test(a)) return 'invite';
+      if (chatText.test(a)) return 'chat';
+    }
+    const inner = el.querySelectorAll ? el.querySelectorAll('svg title, svg[aria-label], [aria-label], [title]') : [];
+    for (const n of inner) {
+      const t = norm(n.textContent);
+      if (inviteText.test(t)) return 'invite';
+      if (chatText.test(t)) return 'chat';
+      for (const a of attrText(n)) {
+        if (inviteAttr.test(a)) return 'invite';
+        if (chatText.test(a)) return 'chat';
+      }
+    }
+    return null;
+  };
+  const isKeep = (el) => {
+    if (keepText.test(norm(el.textContent))) return true;
+    return attrText(el).some((a) => keepText.test(a));
+  };
+  let count = 0;
+  const hideEl = (target) => {
+    if (!target || target.getAttribute('data-muse-display-hidden') === '1') return;
+    target.setAttribute('data-muse-display-prev-display', target.style.display || '');
+    target.setAttribute('data-muse-display-hidden', '1');
+    target.style.display = 'none';
+    count += 1;
+  };
+  const inTopLeft = (rect) => rect.width > 0 && rect.height > 0 && rect.top <= 220 && rect.left <= 640 && rect.bottom >= 0;
+  const els = document.querySelectorAll(
+    'button, a, [role="button"], [role="tab"], h1, h2, h3, span, div, [aria-label], [title]'
+  );
+  for (const el of els) {
+    const kind = matchKind(el);
+    if (!kind || isKeep(el)) continue;
+    const rect = el.getBoundingClientRect();
+    // 「チャット」は左上のみ、招待は右上を含む上部全体で判定する
+    const inTop = rect.width > 0 && rect.height > 0 && rect.top <= 220 && rect.bottom >= 0;
+    if (kind === 'chat' ? !inTopLeft(rect) : !inTop) continue;
+    const target = el.closest('button, a, [role="button"], [role="tab"]') || el;
+    const tRect = target.getBoundingClientRect();
+    if (tRect.top > 240 || (kind === 'chat' && tRect.left > 660) || tRect.width > 360 || tRect.height > 96) continue;
+    const tText = norm(target.textContent);
+    if (tText.length > 24) continue;
+    const isControl = target.matches('button, a, [role="button"], [role="tab"]');
+    if (!isControl && target.querySelectorAll('button, a, [role="button"], [role="tab"]').length > 1) continue;
+    hideEl(target);
+    // 招待を文字・属性で見つけて隠せたら、下のアイコン推定では隠さない
+    if (kind === 'invite') target.setAttribute('data-muse-display-invite-icon', '1');
+  }
+  // 右上ヘッダーのアイコンのみのボタン＝招待アイコンとして隠す。
+  // 属性が何も無くても効くよう、右上端に最も近いSVGアイコンのみの
+  // ボタン1つだけを対象にする。アバター画像（img）や必要なボタンは除外する。
+  // 既にこの方法で1つ隠していれば、次に右端になったボタンを続けて隠さない
+  // （隠したボタンは幅0になって候補から外れるため、毎回1つずつ消えてしまう）。
+  if (!document.querySelector('[data-muse-display-invite-icon="1"]')) {
+    const candidates = [];
+    document.querySelectorAll('button, a, [role="button"], [role="tab"]').forEach((el) => {
+      if (el.getAttribute('data-muse-display-hidden') === '1') return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      if (rect.top > 88 || rect.bottom < 0) return;
+      if (rect.right < window.innerWidth - 260) return;
+      if (rect.width > 64 || rect.height > 64) return;
+      if (norm(el.textContent).length > 2) return; // アイコンのみ
+      if (!el.querySelector('svg') || el.querySelector('img')) return;
+      if (isKeep(el)) return;
+      candidates.push({ el, rect });
+    });
+    candidates.sort((a, b) => (b.rect.right - a.rect.right) || (a.rect.top - b.rect.top));
+    if (candidates.length) {
+      hideEl(candidates[0].el);
+      candidates[0].el.setAttribute('data-muse-display-invite-icon', '1');
+    }
+  }
+  return count;
+})()`;
+let hideChatInviteBusy = false;
+async function applyHideChatInvite() {
+  if (hideChatInviteBusy) return;
+  hideChatInviteBusy = true;
+  try {
+    const hide = localStorage.getItem('museDisplayHideChatInvite') !== '0';
+    await chatWebview.executeJavaScript(HIDE_CHAT_INVITE_SCRIPT(hide), true);
+  } catch {
+    // WebView準備前などは次回の定期適用で効く
+  } finally {
+    hideChatInviteBusy = false;
+  }
+}
+
+// ---- 作業状態の状況通知（status.json → Windows通知） ----
+// 左上の状況表示は廃止。状態やメッセージが変わったら、顔アイコン付きの
+// Windows通知（トースト）で知らせる。起動直後の既存状態では鳴らさない。
 let fileStatus = null; // status.json の内容
 let approvalPending = false; // 承認コンソール側で検知した承認待ち
-
-function relativeTime(iso, mtimeMs) {
-  const t = iso ? Date.parse(iso) : mtimeMs;
-  if (!t || Number.isNaN(t)) return '';
-  const sec = Math.max(0, Math.round((Date.now() - t) / 1000));
-  if (sec < 5) return 'たった今';
-  if (sec < 60) return sec + '秒前';
-  const min = Math.round(sec / 60);
-  if (min < 60) return min + '分前';
-  const h = Math.round(min / 60);
-  return h + '時間前';
-}
-
-function renderStatus() {
-  // 承認待ちを実際に検知したら、status.json より優先して表示する
-  if (approvalPending) {
-    titlebar.dataset.state = 'waiting_approval';
-    dot.className = 'dot waiting_approval';
-    statusText.textContent = LABELS.waiting_approval;
-    statusMessage.textContent = '承認リクエストが来てるよ。承認タブで許可／拒否してね。';
-    statusTime.textContent = '';
-    return;
-  }
-  const s = fileStatus;
-  if (!s) {
-    titlebar.dataset.state = 'idle';
-    dot.className = 'dot idle';
-    statusText.textContent = LABELS.idle;
-    statusMessage.textContent = '';
-    statusTime.textContent = '';
-    return;
-  }
-  const state = LABELS[s.state] ? s.state : 'idle';
-  titlebar.dataset.state = state;
-  dot.className = 'dot ' + state;
-  statusText.textContent = LABELS[state];
-  statusMessage.textContent = s.message || '';
-  statusTime.textContent = relativeTime(s.updatedAt, s._mtimeMs);
-}
+let statusBaselineDone = false;
+let lastStatusSignature = '';
 
 async function refreshStatus() {
   try {
     fileStatus = await window.museDisplay.getStatus();
   } catch {
-    // 状態取得失敗で表示を壊さない
+    return; // 状態取得失敗で壊さない
   }
-  renderStatus();
+  if (!fileStatus) return;
+  const state = LABELS[fileStatus.state] ? fileStatus.state : 'idle';
+  const message = fileStatus.message || '';
+  const signature = state + '|' + message;
+  if (!statusBaselineDone) {
+    statusBaselineDone = true;
+    lastStatusSignature = signature;
+    return;
+  }
+  if (signature === lastStatusSignature) return;
+  lastStatusSignature = signature;
+  // 承認待ちは承認通知（音＋トースト＋承認ウィンドウ表示）で知らせるので重ねない
+  if (state === 'waiting_approval') return;
+  if (window.museDisplay.notifyStatus) {
+    window.museDisplay
+      .notifyStatus({ title: 'Muse ' + LABELS[state], body: message })
+      .catch(() => {});
+  }
 }
 
 // ---- 承認リクエスト検知 ----
@@ -179,12 +593,38 @@ async function refreshStatus() {
 // 「許可／承認」と「拒否」のボタンが同時に見えたら承認待ちと判定する。
 // agentトークンは使わない（承認コンソールは Authorization を拒否する設計）。
 const DETECT_SCRIPT = `(() => {
+  // 許可／拒否ボタンのクリックを記録する（フロート側の自動クローズ判定用）。
+  // ページ遷移でリスナーが消えても、次の監視で張り直す。
+  if (!window.__museDisplayApprovalClickHook) {
+    window.__museDisplayApprovalClickHook = true;
+    document.addEventListener('click', (event) => {
+      const btn = event.target && event.target.closest ? event.target.closest('button') : null;
+      if (btn && /(許可|承認|拒否|allow|approve|deny|reject)/i.test(btn.textContent || '')) {
+        window.__museDisplayApprovalClickedAt = Date.now();
+      }
+    }, true);
+  }
+  const clickedAt = window.__museDisplayApprovalClickedAt || 0;
   const btns = [...document.querySelectorAll('button')].filter(
     (b) => b.offsetParent !== null && !b.disabled
   );
-  const allow = btns.find((b) => /(許可|承認|allow|approve)/i.test(b.textContent || ''));
-  const deny = btns.find((b) => /(拒否|deny|reject)/i.test(b.textContent || ''));
-  if (!allow || !deny) return { pending: false, summary: '' };
+  const allow = btns.find((b) => /(許可|承認|allow|approve)/i.test(b.textContent || '') &&
+    !/(しない|拒否|deny|reject)/i.test(b.textContent || ''));
+  const deny = btns.find((b) => /(拒否|許可しない|承認しない|deny|reject)/i.test(b.textContent || ''));
+  if (!allow || !deny) {
+    // パスコード（承認PIN）入力待ちも承認待ちとして扱い、フロートで入力できるようにする
+    const pin = [...document.querySelectorAll('input')].find(
+      (i) => i.offsetParent !== null && !i.disabled &&
+        (i.type === 'password' || i.autocomplete === 'one-time-code' ||
+         i.inputMode === 'numeric' || /pin|passcode|パスコード/i.test(
+           (i.name || '') + ' ' + (i.id || '') + ' ' + (i.placeholder || '') +
+           ' ' + (i.getAttribute('aria-label') || '')))
+    );
+    if (pin) {
+      return { pending: true, summary: '承認コンソールのパスコード入力が必要です', clickedAt };
+    }
+    return { pending: false, summary: '', clickedAt };
+  }
   let el = allow;
   let summary = '';
   for (let i = 0; i < 7 && el; i++) {
@@ -194,14 +634,20 @@ const DETECT_SCRIPT = `(() => {
     if (t.length > 40 && t.length < 700) { summary = t; break; }
     if (t.length >= 700) break;
   }
-  return { pending: true, summary: summary.slice(0, 300) };
+  return { pending: true, summary: summary.slice(0, 300), clickedAt };
 })()`;
 
 let lastSignature = '';
 let lastNotifiedAt = 0;
 const RENOTIFY_MS = 60 * 1000; // 同じ承認が残っていたら1分ごとに再通知（有効期限3分）
 
+let detectApprovalBusy = false;
 async function detectApproval() {
+  if (detectApprovalBusy) return;
+  detectApprovalBusy = true;
+  try { await detectApprovalInner(); } finally { detectApprovalBusy = false; }
+}
+async function detectApprovalInner() {
   let result = null;
   try {
     result = await webview.executeJavaScript(DETECT_SCRIPT, true);
@@ -211,10 +657,10 @@ async function detectApproval() {
   const pending = Boolean(result && result.pending);
   if (pending !== approvalPending) {
     approvalPending = pending;
+    approvalBadge.hidden = !pending;
+    // 承認が必要になったら、チャットバー上のフロートを最前面で開く
+    // （メインプロセス側で approval:pending を受けて開く）
     window.museDisplay.setApprovalPending(pending).catch(() => {});
-    renderStatus();
-    if (pending && activeTab !== 'approval') switchTab('approval'); // 見逃し防止
-    renderTabs();
   }
   if (!pending) {
     lastSignature = '';
@@ -233,26 +679,597 @@ async function detectApproval() {
   }
 }
 
+// ---- チャットの選択肢・確認検知 ----
+// muse.ai の DOM を監視し、選択肢ボタン（点線枠や縦並びのボタン群）や
+// 確認ボタン（許可／拒否、はい／いいえ等）が新しく現れたら音とトーストで知らせる。
+// 初回スキャンで既に表示されていたものは基準として記録するだけで鳴らさない
+// （起動・再起動のたびに過去の選択肢で鳴らないようにするため）。
+const CHAT_DETECT_SCRIPT = `(() => {
+  const norm = (t) => (t || '').trim().replace(/\\s+/g, ' ');
+  const EXCLUDE_TEXTS = new Set([
+    '送信', '停止', '添付', '音声入力', '新しいチャット', '設定', 'ライブラリ',
+    'コピー', '再生成', '編集', '削除', '共有', 'Send', 'Stop', 'Attach',
+    'New chat', 'Settings', 'Library', 'Copy', 'Regenerate', 'Edit', 'Delete', 'Share',
+  ]);
+  const CONFIRM_RE = /^(許可|承認|拒否|はい|いいえ|実行する|実行しない|キャンセル|OK|Yes|No|Allow|Approve|Deny|Reject|Cancel)$/i;
+  const candidates = [];
+  for (const el of document.querySelectorAll('button, [role="button"], [role="radio"], [role="option"]')) {
+    const text = norm(el.innerText || el.textContent);
+    if (!text || text.length > 100 || EXCLUDE_TEXTS.has(text)) continue;
+    if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
+    if (el.closest('header, nav, aside, footer, [role="navigation"], [role="banner"]')) continue;
+    const form = el.closest('form');
+    if (form && form.querySelector('textarea, [contenteditable="true"]')) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 40 || rect.height < 16) continue;
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') continue;
+    const dotted = /(dotted|dashed)/.test(
+      [style.borderTopStyle, style.borderRightStyle, style.borderBottomStyle, style.borderLeftStyle].join(' ')
+    );
+    candidates.push({ el, text, rect, dotted, confirm: CONFIRM_RE.test(text) });
+  }
+  // 近い祖先を共有する候補同士を1つの選択肢グループとしてまとめる
+  const groups = new Map();
+  for (const c of candidates) {
+    let container = c.el.parentElement;
+    for (let i = 0; i < 4 && container; i++) {
+      const inside = candidates.filter((o) => container.contains(o.el));
+      if (inside.length >= 2) break;
+      container = container.parentElement;
+    }
+    const key = container || c.el;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(c);
+  }
+  const prompts = [];
+  for (const [container, items] of groups) {
+    const stacked =
+      items.length >= 2 &&
+      items.every((c) => c.rect.width >= 180) &&
+      Math.max(...items.map((c) => c.rect.left)) - Math.min(...items.map((c) => c.rect.left)) <= 12 &&
+      new Set(items.map((c) => Math.round(c.rect.top))).size >= 2;
+    const isPrompt =
+      items.some((c) => c.dotted) ||
+      items.filter((c) => c.confirm).length >= 2 ||
+      stacked;
+    if (!isPrompt) continue;
+    let context = '';
+    let el = container;
+    for (let i = 0; i < 5 && el; i++) {
+      el = el.parentElement;
+      if (!el) break;
+      const t = norm(el.innerText || '');
+      if (t.length > 60 && t.length < 900) { context = t; break; }
+      if (t.length >= 900) break;
+    }
+    const labels = items.map((c) => c.text).join(' / ');
+    prompts.push({
+      signature: (labels + '|' + context).replace(/\\d+/g, '#').slice(0, 400),
+      summary: labels,
+    });
+  }
+  const ready = Boolean(document.querySelector('textarea, [contenteditable="true"]'));
+  return { prompts, ready };
+})()`;
+
+let chatPromptBaselineDone = false;
+let knownChatPrompts = new Map(); // signature -> 最後に見えた時刻
+const CHAT_PROMPT_SUPPRESS_MS = 10 * 60 * 1000; // 同じ選択肢の再表示では鳴らさない
+
+let detectChatPromptBusy = false;
+async function detectChatPrompt() {
+  if (detectChatPromptBusy) return;
+  detectChatPromptBusy = true;
+  try { await detectChatPromptInner(); } finally { detectChatPromptBusy = false; }
+}
+async function detectChatPromptInner() {
+  let result = null;
+  try {
+    result = await chatWebview.executeJavaScript(CHAT_DETECT_SCRIPT, true);
+  } catch {
+    return; // ページ遷移中などは次回に回す
+  }
+  const prompts = Array.isArray(result) ? result : result && result.prompts;
+  if (!Array.isArray(prompts)) return;
+  // 読み込み途中の空画面を基準にすると、履歴の選択肢で鳴ってしまう
+  if (!chatPromptBaselineDone && result && !result.ready) return;
+  const now = Date.now();
+  if (!chatPromptBaselineDone) {
+    chatPromptBaselineDone = true;
+    for (const p of prompts) knownChatPrompts.set(p.signature, now);
+    return;
+  }
+  for (const p of prompts) {
+    const lastSeen = knownChatPrompts.get(p.signature);
+    knownChatPrompts.set(p.signature, now);
+    if (lastSeen && now - lastSeen <= CHAT_PROMPT_SUPPRESS_MS) continue;
+    // 新しく現れた選択肢・確認。チャットを見ている最中でも鳴らす
+    // （承認通知と同じ扱い。音は🔊トグルを尊重する）。
+    playApprovalSound();
+    window.museDisplay
+      .notifyChat({ body: '選択肢や確認が出てるよ：' + p.summary.slice(0, 120) })
+      .catch(() => {});
+  }
+  // 古い記録を掃除する
+  for (const [signature, lastSeen] of knownChatPrompts) {
+    if (now - lastSeen > CHAT_PROMPT_SUPPRESS_MS) knownChatPrompts.delete(signature);
+  }
+}
+
+// トーストのクリックでメインウィンドウが前面に出る（メインプロセス側で処理）
+
+
+// ---- Museの返信の読み上げ ----
+// チャットDOMからアシスタント側の本文ブロックだけを集め、
+// 前回スナップショットとの差分（新しく増えた分）が安定したら読み上げる。
+// 起動直後の既存返信・チャット切替時の履歴は基準化して読まない。
+const SPEECH_ENGINES = [
+  ['edge-tts', 'Microsoft Edge TTS（無料）', 'https://speech.platform.bing.com', 'ja-JP-NanamiNeural'],
+  ['google-tts', 'Google TTS（無料）', 'https://translate.googleapis.com', 'ja'],
+  ['voicevox', 'VOICEVOX', 'http://127.0.0.1:50021', '0'],
+  ['voicevox-nemo', 'VOICEVOX Nemo', 'http://127.0.0.1:50121', '0'],
+  ['aivisspeech', 'AivisSpeech', 'http://127.0.0.1:10101', '0'],
+  ['sharevox', 'SHAREVOX', 'http://127.0.0.1:50025', '0'],
+  ['coeiroink', 'COEIROINK (v2)', 'http://127.0.0.1:50032', ''],
+  ['style-bert-vits2', 'Style-Bert-VITS2', 'http://127.0.0.1:5000', '0::0::Neutral'],
+  ['voiceger', 'Voiceger', 'http://127.0.0.1:9880', 'gpt::ja'],
+  ['kokoro', 'Kokoro TTS', 'http://127.0.0.1:8880/v1', 'jf_alpha'],
+  ['openai-tts', 'OpenAI TTS（有料）', 'https://api.openai.com/v1', 'tts-1::nova'],
+];
+const speechToggleBtn = document.getElementById('btn-speech-toggle');
+const speechStopBtn = document.getElementById('btn-speech-stop');
+
+let speechAudio = null;
+let speechAudioUrl = null;
+let speechAudioResolve = null;
+let speechQueue = [];
+let speechPlaying = false;
+let speechGeneration = 0;
+let speechEnabled = localStorage.getItem('museDisplaySpeechEnabled') !== '0'; // 既定オン
+let speechEngine = localStorage.getItem('museDisplaySpeechEngine') || 'edge-tts';
+if (!SPEECH_ENGINES.some(([id]) => id === speechEngine)) speechEngine = 'edge-tts';
+let speechVolume = 80;
+let speechRatePercent = 100; // 読み上げ速度（%）。再生速度で反映する
+function loadSpeechSettings() {
+  speechEnabled = localStorage.getItem('museDisplaySpeechEnabled') !== '0';
+  speechEngine = localStorage.getItem('museDisplaySpeechEngine') || 'edge-tts';
+  if (!SPEECH_ENGINES.some(([id]) => id === speechEngine)) speechEngine = 'edge-tts';
+  const vRaw = localStorage.getItem('museDisplaySpeechVolume');
+  const v = vRaw === null || vRaw === '' ? NaN : Number(vRaw);
+  speechVolume = Number.isFinite(v) && v >= 0 && v <= 100 ? v : 80;
+  const r = Number(localStorage.getItem('museDisplaySpeechRate'));
+  speechRatePercent = Number.isFinite(r) && r >= 50 && r <= 200 ? r : 100;
+  speechVoicesByEngine = speechStore('museDisplaySpeechVoices');
+  speechBaseUrlsByEngine = speechStore('museDisplaySpeechBaseUrls');
+  if (speechAudio) {
+    speechAudio.volume = speechVolume / 100;
+    speechAudio.playbackRate = speechRatePercent / 100;
+  }
+}
+function speechStore(key) {
+  try { return JSON.parse(localStorage.getItem(key) || '{}'); } catch { return {}; }
+}
+let speechVoicesByEngine = speechStore('museDisplaySpeechVoices');
+let speechBaseUrlsByEngine = speechStore('museDisplaySpeechBaseUrls');
+function speechEngineInfo() {
+  return SPEECH_ENGINES.find(([id]) => id === speechEngine) || SPEECH_ENGINES[0];
+}
+function speechBaseUrl() {
+  return speechBaseUrlsByEngine[speechEngine] || speechEngineInfo()[2];
+}
+function speechVoiceId() {
+  return speechVoicesByEngine[speechEngine] || speechEngineInfo()[3];
+}
+let lastSpeechStatusText = '';
+let lastSpeechStatusAt = 0;
+function setSpeechStatus(text) {
+  // 状況表示は廃止したため、読み上げエラーはWindows通知で知らせる（連投は抑制）
+  if (!text || !window.museDisplay.notifyStatus) return;
+  const now = Date.now();
+  if (text === lastSpeechStatusText && now - lastSpeechStatusAt < 30 * 1000) return;
+  lastSpeechStatusText = text;
+  lastSpeechStatusAt = now;
+  window.museDisplay.notifyStatus({ title: 'Muse 読み上げ', body: text }).catch(() => {});
+}
+function renderSpeechToggle() {
+  speechToggleBtn.classList.toggle('active', speechEnabled);
+  speechToggleBtn.textContent = speechEnabled ? '🗣' : '🤐';
+  speechToggleBtn.title = speechEnabled
+    ? '返信の読み上げ：オン（クリックでオフ）'
+    : '返信の読み上げ：オフ（クリックでオン）';
+}
+speechToggleBtn.addEventListener('click', () => {
+  speechEnabled = !speechEnabled;
+  localStorage.setItem('museDisplaySpeechEnabled', speechEnabled ? '1' : '0');
+  renderSpeechToggle();
+  if (!speechEnabled) stopSpeech();
+  if (window.museDisplay.notifySettingsChanged) {
+    window.museDisplay.notifySettingsChanged().catch(() => {});
+  }
+});
+speechStopBtn.addEventListener('click', stopSpeech);
+// 設定ウィンドウ側の変更（音声・表示とも）を即時反映する
+if (window.museDisplay.onSettingsChanged) {
+  window.museDisplay.onSettingsChanged(() => {
+    const wasEnabled = speechEnabled;
+    loadSpeechSettings();
+    renderSpeechToggle();
+    if (wasEnabled && !speechEnabled) stopSpeech();
+    const savedZoom = Number(localStorage.getItem('museDisplayChatZoomPercent'));
+    if (Number.isFinite(savedZoom) && savedZoom > 0) {
+      chatZoomPercent = Math.min(
+        CHAT_ZOOM_MAX,
+        Math.max(CHAT_ZOOM_MIN, Math.round(savedZoom / CHAT_ZOOM_STEP) * CHAT_ZOOM_STEP)
+      );
+      applyChatZoom();
+    }
+    applyFont();
+    applyNotificationSound();
+    renderSoundBtn();
+    syncContextMenuPhrases();
+    applyHideChatInvite();
+  });
+}
+loadSpeechSettings();
+renderSpeechToggle();
+
+// 読み上げ用テキスト整形：URL・パス・記号を自然に省略する
+function cleanSpeechText(raw) {
+  let text = String(raw || '');
+  text = text.replace(/https?:\/\/\S+/g, 'リンク省略');
+  text = text.replace(/[A-Za-z]:\\[^\s、。）)]+/g, 'パス省略');
+  text = text.replace(/`([^`]+)`/g, '$1');
+  text = text.replace(/[*_#>|~]/g, '');
+  text = text.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}️]/gu, '');
+  text = text.replace(/\s+/g, ' ').trim();
+  const MAX = 3000;
+  if (text.length > MAX) text = text.slice(0, MAX) + '。以下省略します。';
+  return text;
+}
+function splitSpeechChunks(text, maxLen = 240) {
+  const chunks = [];
+  let rest = text;
+  while (rest.length > maxLen) {
+    let breakAt = -1;
+    for (let i = maxLen - 1; i >= Math.floor(maxLen * 0.4); i--) {
+      if ('。！？.!?、, '.includes(rest[i])) { breakAt = i + 1; break; }
+    }
+    if (breakAt === -1) breakAt = maxLen;
+    chunks.push(rest.slice(0, breakAt).trim());
+    rest = rest.slice(breakAt).trim();
+  }
+  if (rest) chunks.push(rest);
+  return chunks.filter(Boolean);
+}
+
+function stopSpeech() {
+  speechGeneration += 1;
+  speechQueue = [];
+  speechPlaying = false;
+  const audio = speechAudio;
+  const url = speechAudioUrl;
+  const resolve = speechAudioResolve;
+  speechAudio = null;
+  speechAudioUrl = null;
+  speechAudioResolve = null;
+  if (audio) {
+    try { audio.pause(); } catch { /* 無視 */ }
+  }
+  if (url) URL.revokeObjectURL(url);
+  // pause() では ended が発火せず再生待ちが残るため、明示的に解決する
+  if (resolve) resolve();
+}
+function enqueueSpeech(rawText, force = false) {
+  if (!force && !speechEnabled) return;
+  const text = cleanSpeechText(rawText);
+  if (!text) return;
+  for (const chunk of splitSpeechChunks(text)) speechQueue.push(chunk);
+  playNextSpeech();
+}
+async function synthesizeChunk(text) {
+  const payload = {
+    engine: speechEngine,
+    baseUrl: speechBaseUrl(),
+    voiceId: speechVoiceId(),
+    text,
+  };
+  let result = await window.museDisplay.ttsSynthesize(payload);
+  if ((!result || !result.ok) && speechEngine !== 'google-tts') {
+    // 選んだエンジンで失敗したら、無料のGoogle TTSで読み上げを続ける
+    setSpeechStatus(
+      '読み上げに失敗したためGoogle TTSで代替しました：' +
+        ((result && result.error) || '不明なエラー')
+    );
+    result = await window.museDisplay.ttsSynthesize({
+      engine: 'google-tts',
+      baseUrl: 'https://translate.googleapis.com',
+      voiceId: 'ja',
+      text,
+    });
+  }
+  if (!result || !result.ok) {
+    throw new Error((result && result.error) || '音声合成に失敗しました');
+  }
+  return result;
+}
+async function playNextSpeech() {
+  if (speechPlaying) return;
+  const text = speechQueue.shift();
+  if (!text) return;
+  speechPlaying = true;
+  const generation = speechGeneration;
+  try {
+    const result = await synthesizeChunk(text);
+    if (generation !== speechGeneration) return;
+    const bytes = Uint8Array.from(atob(result.audioBase64), (c) => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: result.mimeType || 'audio/mpeg' }));
+    const audio = new Audio(url);
+    speechAudio = audio;
+    speechAudioUrl = url;
+    audio.volume = speechVolume / 100;
+    audio.playbackRate = speechRatePercent / 100;
+    await new Promise((resolve) => {
+      speechAudioResolve = resolve;
+      audio.onended = resolve;
+      audio.onerror = resolve;
+      const p = audio.play();
+      if (p && p.catch) p.catch(resolve);
+    });
+    if (speechAudio === audio) {
+      speechAudio = null;
+      speechAudioUrl = null;
+      speechAudioResolve = null;
+      URL.revokeObjectURL(url);
+    }
+  } catch (err) {
+    setSpeechStatus('読み上げに失敗しました：' + (err instanceof Error ? err.message : String(err)));
+    speechQueue = [];
+  } finally {
+    if (generation === speechGeneration) {
+      speechPlaying = false;
+      playNextSpeech();
+    }
+  }
+}
+
+// アシスタント本文ブロックの収集。ユーザーの吹き出し（右寄せ）は除く。
+const CHAT_REPLY_SCRIPT = `(() => {
+  const norm = (t) => (t || '').replace(/[ \\t]+/g, ' ').trim();
+  const blocks = [];
+  const els = document.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, table');
+  for (const el of els) {
+    if (el.closest('header, nav, aside, footer, form, [role="navigation"], [role="banner"], [contenteditable="true"]')) continue;
+    if (el.closest('[data-message-author-role="user"]')) continue;
+    // 入れ子のブロック（liの中のp等）は外側だけ数える
+    let nested = false;
+    let parent = el.parentElement;
+    while (parent) {
+      if (/^(P|LI|BLOCKQUOTE|PRE|TABLE)$/.test(parent.tagName)) { nested = true; break; }
+      parent = parent.parentElement;
+    }
+    if (nested) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 30 || rect.height < 8) continue;
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') continue;
+    // 右寄せの吹き出しはユーザーの発言とみなして除く
+    // （アシスタント側に明示ロールがある場合は除かない）
+    if (!el.closest('[data-message-author-role="assistant"]')) {
+      let node = el;
+      let userBubble = false;
+      for (let i = 0; i < 6 && node; i++) {
+        const r = node.getBoundingClientRect();
+        if (r.width > 0 && r.width < window.innerWidth * 0.78 &&
+            r.left > window.innerWidth * 0.24 && r.right > window.innerWidth * 0.86) {
+          userBubble = true;
+          break;
+        }
+        node = node.parentElement;
+      }
+      if (userBubble) continue;
+    }
+    let text;
+    if (el.tagName === 'PRE') text = 'コードは省略します。';
+    else if (el.tagName === 'TABLE') text = '表は省略します。';
+    else text = norm(el.innerText || el.textContent);
+    if (!text || text.length < 2) continue;
+    blocks.push(text);
+  }
+  const hasInput = Boolean(document.querySelector('textarea, [contenteditable="true"]'));
+  return { url: location.href, hasInput, text: blocks.join('\\n'), count: blocks.length };
+})()`;
+
+let replyBaselineDone = false;
+let replySnapshot = '';
+let replyPending = '';
+let replyStableScans = 0;
+let replyLastUrl = '';
+let replyBaselineCandidate = null;
+let replyBaselineStableScans = 0;
+let replyFromEmptyChat = false; // 返信の無い画面（新しいチャット）から遷移してきたか
+let replyGrowScans = 0; // 遷移後に本文が連続で伸びた回数
+
+let detectChatReplyBusy = false;
+async function detectChatReply() {
+  if (detectChatReplyBusy) return;
+  detectChatReplyBusy = true;
+  try { await detectChatReplyInner(); } finally { detectChatReplyBusy = false; }
+}
+async function detectChatReplyInner() {
+  let result = null;
+  try {
+    result = await chatWebview.executeJavaScript(CHAT_REPLY_SCRIPT, true);
+  } catch {
+    return;
+  }
+  if (!result || typeof result.text !== 'string') return;
+  const current = result.text;
+  // チャット切替・ページ遷移では履歴を読まずに基準化し直す
+  if (result.url !== replyLastUrl) {
+    // 返信の無い画面（新しいチャット）からの遷移は、最初の送信でチャットが
+    // 作られてURLが変わった可能性がある。その直後に本文が伸び続けていれば
+    // 生成中の返信とみなして読む（履歴は一度に出て伸び続けないので区別できる）。
+    replyFromEmptyChat = replyBaselineDone && replySnapshot === '';
+    replyGrowScans = 0;
+    replyLastUrl = result.url;
+    replyBaselineDone = false;
+    replyPending = '';
+    replyStableScans = 0;
+    replyBaselineCandidate = null;
+    replyBaselineStableScans = 0;
+  }
+  if (!replyBaselineDone && replyFromEmptyChat && result.hasInput) {
+    const prev = replyBaselineCandidate;
+    if (prev !== null && current.length > prev.length && current.startsWith(prev)) {
+      replyGrowScans += 1;
+    } else if (prev !== null && current !== prev) {
+      replyGrowScans = 0;
+    }
+    if (replyGrowScans >= 2) {
+      // 空の基準から始め、以降は通常の流れ（安定したら読む）に任せる
+      replyFromEmptyChat = false;
+      replyGrowScans = 0;
+      replySnapshot = '';
+      replyBaselineDone = true;
+      replyBaselineCandidate = null;
+      replyBaselineStableScans = 0;
+      replyPending = current.trim();
+      replyStableScans = 0;
+      return;
+    }
+  }
+  if (!replyBaselineDone) {
+    // 再起動直後は履歴が少しずつ描画される。途中状態を基準にすると、
+    // 後から現れた履歴を新しい返信と誤判定して読み直してしまう。
+    // 入力欄が見え、本文が4回連続（約6秒）変わらなくなってから基準にする。
+    if (!result.hasInput) {
+      replyBaselineCandidate = null;
+      replyBaselineStableScans = 0;
+      return;
+    }
+    if (current === replyBaselineCandidate) {
+      replyBaselineStableScans += 1;
+    } else {
+      replyBaselineCandidate = current;
+      replyBaselineStableScans = 1;
+    }
+    if (replyBaselineStableScans >= 4) {
+      replySnapshot = current;
+      replyBaselineDone = true;
+      replyBaselineCandidate = null;
+      replyBaselineStableScans = 0;
+      replyFromEmptyChat = false;
+      replyGrowScans = 0;
+    }
+    return;
+  }
+  if (current === replySnapshot) {
+    if (replyPending) {
+      // 返信が消えた（再生成等）場合は読まない
+      replyPending = '';
+      replyStableScans = 0;
+    }
+    return;
+  }
+  if (current.startsWith(replySnapshot)) {
+    const added = current.slice(replySnapshot.length).trim();
+    if (!added) return;
+    // 一度に大量の本文が現れたら履歴の読み込みとみなして基準化する
+    if (!replyPending && added.length > 4000) {
+      replySnapshot = current;
+      return;
+    }
+    if (added === replyPending) {
+      replyStableScans += 1;
+      // 生成が止まって2回（約4秒）変化が無ければ完成とみなして読む
+      if (replyStableScans >= 2) {
+        replySnapshot = current;
+        const toRead = replyPending;
+        replyPending = '';
+        replyStableScans = 0;
+        enqueueSpeech(toRead);
+      }
+    } else {
+      replyPending = added;
+      replyStableScans = 0;
+    }
+    return;
+  }
+  // 前方一致しない（編集・仮想スクロール・履歴差し替え等）。
+  // 読みかけがあればそれを読み、現在表示を新しい基準にする。
+  if (replyPending) enqueueSpeech(replyPending);
+  replyPending = '';
+  replyStableScans = 0;
+  replySnapshot = current;
+}
+
+function isRestorableChatUrl(value) {
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === 'https:' &&
+      url.hostname === 'muse.ai' &&
+      !/(?:login|auth)/i.test(url.pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function init() {
   const url = await window.museDisplay.approvalUrl();
+  // 承認検知用WebViewは非表示なので、読み込みに失敗したまま放置すると
+  // 承認待ちを検知できなくなる（MuseLinkやトンネルより先に起動した場合など）。
+  // 失敗したら少し待って読み込み直す。
+  let approvalRetryTimer = null;
+  webview.addEventListener('did-fail-load', (e) => {
+    if (e.errorCode === -3 || !e.isMainFrame || approvalRetryTimer) return;
+    approvalRetryTimer = setTimeout(() => {
+      approvalRetryTimer = null;
+      try { webview.loadURL(url); } catch { /* 準備前は次の失敗で再試行 */ }
+    }, 15 * 1000);
+  });
+  webview.addEventListener('did-finish-load', () => {
+    // エラーページの読み込み完了では再試行を取り消さない
+    let current = '';
+    try { current = webview.getURL(); } catch { current = ''; }
+    if (current.startsWith('chrome-error:')) return;
+    if (approvalRetryTimer) {
+      clearTimeout(approvalRetryTimer);
+      approvalRetryTimer = null;
+    }
+  });
   webview.src = url;
-  chatWebview.src = await window.museDisplay.chatUrl();
+  // 再起動時に毎回トップから開き直さず、前回表示していたチャットへ戻る。
+  // ログイン情報は persist:chat のセッションに残るが、表示URL自体は
+  // WebViewを閉じると保持されないため、ここで保存・復元する。
+  const rememberChatUrl = (event) => {
+    if (event && isRestorableChatUrl(event.url)) {
+      localStorage.setItem('museDisplayLastChatUrl', event.url);
+    }
+  };
+  chatWebview.addEventListener('did-navigate', rememberChatUrl);
+  chatWebview.addEventListener('did-navigate-in-page', rememberChatUrl);
+  const lastChatUrl = localStorage.getItem('museDisplayLastChatUrl');
+  chatWebview.src = isRestorableChatUrl(lastChatUrl)
+    ? lastChatUrl
+    : await window.museDisplay.chatUrl();
   chatWebview.addEventListener('did-fail-load', (e) => {
     if (e.errorCode !== -3 && e.isMainFrame) chatFallback.hidden = false;
   });
   chatWebview.addEventListener('did-finish-load', () => {
     chatFallback.hidden = true;
     applyChatZoom();
+    applyFont();
+    applyHideChatInvite();
   });
-  chatWebview.addEventListener('dom-ready', applyChatZoom);
-  renderTabs();
-  webview.addEventListener('did-fail-load', (e) => {
-    // -3 は中断（リダイレクト等）なので無視
-    if (e.errorCode !== -3) fallback.hidden = false;
+  chatWebview.addEventListener('dom-ready', () => {
+    applyChatZoom();
+    applyFont();
+    applyHideChatInvite();
   });
-  webview.addEventListener('did-finish-load', () => {
-    fallback.hidden = true;
-  });
+  // 承認検知用WebViewの読み込み失敗は、次回の監視で自然に回復するのを待つ
 
   const renderPinBtn = (on) => {
     pinBtn.classList.toggle('active', on);
@@ -263,13 +1280,9 @@ async function init() {
   pinBtn.addEventListener('click', async () => {
     renderPinBtn(await window.museDisplay.toggleAlwaysOnTop());
   });
-  document.getElementById('btn-reload').addEventListener('click', () =>
-    (activeTab === 'chat' ? chatWebview : webview).reload()
-  );
+  document.getElementById('btn-reload').addEventListener('click', () => chatWebview.reload());
   document.getElementById('btn-browser').addEventListener('click', () =>
-    activeTab === 'chat'
-      ? window.museDisplay.openChatInBrowser()
-      : window.museDisplay.openApprovalInBrowser()
+    window.museDisplay.openChatInBrowser()
   );
   document.getElementById('btn-min').addEventListener('click', () => window.museDisplay.minimize());
   const renderMaxBtn = (maximized) => {
@@ -282,9 +1295,8 @@ async function init() {
   maxBtn.addEventListener('click', async () => {
     renderMaxBtn(await window.museDisplay.toggleMaximize());
   });
-  // タイトルバーのダブルクリックでも最大化⇄復元（ボタン上は除く）
-  titlebar.addEventListener('dblclick', async (event) => {
-    if (event.target.closest('button')) return;
+  // ドラッグハンドルのダブルクリックでも最大化⇄復元
+  document.getElementById('drag-handle').addEventListener('dblclick', async () => {
     renderMaxBtn(await window.museDisplay.toggleMaximize());
   });
   document.getElementById('btn-close').addEventListener('click', () => window.museDisplay.close());
@@ -292,6 +1304,9 @@ async function init() {
   refreshStatus();
   setInterval(refreshStatus, 2000);
   setInterval(detectApproval, 2000);
+  setInterval(detectChatPrompt, 2000);
+  setInterval(detectChatReply, 2000);
+  setInterval(applyHideChatInvite, 2000);
 }
 
 init();

@@ -1,7 +1,9 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, Notification, session } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Notification, session, safeStorage, screen, clipboard, Menu, dialog } = require('electron');
+const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const tts = require('./tts');
 
 // 承認コンソールのURLは個人の接続先を含むため、コードには埋め込まない。
 // 環境変数 MUSE_DISPLAY_APPROVAL_URL、または approval-url.txt
@@ -69,6 +71,9 @@ function loadWindowState() {
 }
 
 let win = null;
+let settingsWin = null;
+let approvalFloatWin = null;
+let approvalPendingState = false;
 let saveTimer = null;
 function saveWindowState(immediate = false) {
   if (!win || win.isDestroyed()) return;
@@ -93,6 +98,445 @@ function saveWindowState(immediate = false) {
   else saveTimer = setTimeout(write, 300);
 }
 
+// 設定ウィンドウ（表示タブ／音声タブ）。既に開いていれば前面に出す。
+// 承認操作はチャットバー上のフロートウィンドウに一本化した。
+function createSettingsWindow(tab) {
+  if (tab === 'approval') return showApprovalFloat({ auto: false });
+  if (settingsWin && !settingsWin.isDestroyed()) {
+    if (settingsWin.isMinimized()) settingsWin.restore();
+    settingsWin.setAlwaysOnTop(win && !win.isDestroyed() ? win.isAlwaysOnTop() : false);
+    settingsWin.show();
+    settingsWin.focus();
+    if (tab) settingsWin.webContents.send('settings:show-tab', tab);
+    return settingsWin;
+  }
+  settingsWin = new BrowserWindow({
+    width: 520,
+    height: 640,
+    minWidth: 360,
+    minHeight: 420,
+    parent: win && !win.isDestroyed() ? win : undefined,
+    modal: false,
+    frame: false,
+    alwaysOnTop: win && !win.isDestroyed() ? win.isAlwaysOnTop() : false,
+    autoHideMenuBar: true,
+    backgroundColor: '#111827',
+    title: 'MuseDisplay 設定',
+    icon: APP_ICON,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      webviewTag: true,
+      autoplayPolicy: 'no-user-gesture-required',
+    },
+  });
+  const query = tab ? { tab } : undefined;
+  settingsWin.loadFile(path.join(__dirname, 'renderer', 'settings.html'), { query });
+  settingsWin.on('closed', () => { settingsWin = null; });
+  return settingsWin;
+}
+
+// ---- 承認ピルウィンドウ ----
+// 承認通知と、パスコード（承認PIN）入力を含む承認操作を、メインウィンドウの
+// チャット入力欄の上に「メッセージ○件」と同じピル形式で表示する。
+// ピルの中でそのまま許可／拒否のクリックとPIN入力ができる（⤢で詳細表示）。
+// 中身は既存の承認コンソール（/approval）埋め込みで、agent token は使わない。
+// 承認待ちが無くなったらフロート側の検知で閉じる（複数残っている間は閉じない）。
+const APPROVAL_FLOAT_PILL = { width: 560, height: 56 };
+const APPROVAL_FLOAT_DEFAULT = { width: 440, height: 400 };
+const APPROVAL_FLOAT_EXPANDED = { width: 560, height: 660 };
+let approvalFloatSize = { ...APPROVAL_FLOAT_PILL };
+let approvalFloatExpanded = false;
+let approvalFloatCollapsed = true; // 既定はピル表示（collapsed＝ピル、展開＝詳細）
+let approvalFloatOffset = { x: 0, y: 0 }; // ユーザーがドラッグした分のずれ
+let approvalFloatSuppressMove = false;
+
+// アクリル（すりガラス）素材はウィンドウ全体が四角く描かれるため、
+// 丸いバーの四隅や円の外側にグレーの四角が残る。ウィンドウ自体の形を
+// 角丸に切り抜いて、後ろのグレーが見えないようにする。
+function roundedWindowShape(width, height, radius) {
+  const r = Math.max(0, Math.min(radius, width / 2, height / 2));
+  if (r < 1) return [{ x: 0, y: 0, width, height }];
+  const rects = [];
+  for (let y = 0; y < height; y += 1) {
+    const dy = y < r ? r - y - 0.5 : y >= height - r ? y - (height - r) + 0.5 : 0;
+    const inset = dy > 0 ? Math.ceil(r - Math.sqrt(Math.max(0, r * r - dy * dy))) : 0;
+    rects.push({ x: inset, y, width: Math.max(1, width - inset * 2), height: 1 });
+  }
+  return rects;
+}
+function applyRoundedWindowShape(targetWin, radius) {
+  if (!targetWin || targetWin.isDestroyed() || typeof targetWin.setShape !== 'function') return;
+  try {
+    const b = targetWin.getBounds();
+    targetWin.setShape(roundedWindowShape(b.width, b.height, radius));
+  } catch {
+    // 形の切り抜きが使えない環境では従来表示のままにする
+  }
+}
+function applyApprovalFloatShape() {
+  applyRoundedWindowShape(approvalFloatWin, approvalFloatCollapsed ? 999 : 14);
+}
+
+function approvalFloatAnchor() {
+  // チャットバーの上あたり：メインウィンドウ下端から少し上に、横は中央寄せ
+  const main = win && !win.isDestroyed() && !win.isMinimized() ? win.getBounds() : null;
+  const display = main ? screen.getDisplayMatching(main) : screen.getPrimaryDisplay();
+  const area = display.workArea;
+  const width = Math.min(approvalFloatSize.width, area.width);
+  const height = Math.min(approvalFloatSize.height, area.height);
+  let x;
+  let y;
+  if (main) {
+    x = Math.round(main.x + (main.width - width) / 2);
+    y = Math.round(main.y + main.height - height - 96);
+  } else {
+    x = Math.round(area.x + (area.width - width) / 2);
+    y = Math.round(area.y + area.height - height - 96);
+  }
+  x += approvalFloatOffset.x;
+  y += approvalFloatOffset.y;
+  x = Math.min(Math.max(x, area.x), area.x + area.width - width);
+  y = Math.min(Math.max(y, area.y), area.y + area.height - height);
+  return { x, y, width, height };
+}
+
+function positionApprovalFloat() {
+  if (!approvalFloatWin || approvalFloatWin.isDestroyed()) return;
+  approvalFloatSuppressMove = true;
+  approvalFloatWin.setBounds(approvalFloatAnchor());
+  // setBounds 由来の move/resize イベントをユーザーのドラッグと誤認しない
+  setTimeout(() => { approvalFloatSuppressMove = false; }, 120);
+}
+
+function createApprovalFloatWindow() {
+  approvalFloatWin = new BrowserWindow({
+    ...approvalFloatAnchor(),
+    minWidth: 360,
+    minHeight: 48,
+    parent: win && !win.isDestroyed() ? win : undefined,
+    modal: false,
+    frame: false,
+    show: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    autoHideMenuBar: true,
+    // ピル表示でもすりガラスで透けるようにする。
+    // backgroundMaterial:'acrylic' はDWMがウィンドウ矩形全体にグレーの
+    // アクリルを描くため、丸いピルの四隅・後ろにグレーが残る（setShapeでも
+    // 消えなかった）。素材は使わず、完全透明＋CSSの薄いグラデーションにする。
+    transparent: true,
+    backgroundMaterial: 'none',
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    roundedCorners: false,
+    thickFrame: false,
+    title: 'MuseDisplay 承認',
+    icon: APP_ICON,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      webviewTag: true,
+      autoplayPolicy: 'no-user-gesture-required',
+    },
+  });
+  approvalFloatWin.setAlwaysOnTop(true, 'screen-saver');
+  approvalFloatWin.loadFile(path.join(__dirname, 'renderer', 'approval-float.html'));
+  approvalFloatWin.on('move', () => {
+    if (approvalFloatSuppressMove || !approvalFloatWin || approvalFloatWin.isDestroyed()) return;
+    // ユーザーがドラッグした位置を、メインウィンドウ追従時のずれとして覚える
+    const b = approvalFloatWin.getBounds();
+    const saved = approvalFloatOffset;
+    approvalFloatOffset = { x: 0, y: 0 };
+    const anchor = approvalFloatAnchor();
+    approvalFloatOffset = { x: b.x - anchor.x, y: b.y - anchor.y };
+    if (!Number.isFinite(approvalFloatOffset.x) || !Number.isFinite(approvalFloatOffset.y)) {
+      approvalFloatOffset = saved;
+    }
+  });
+  approvalFloatWin.on('resize', () => {
+    applyApprovalFloatShape();
+    if (approvalFloatSuppressMove || !approvalFloatWin || approvalFloatWin.isDestroyed()) return;
+    const b = approvalFloatWin.getBounds();
+    if (!approvalFloatCollapsed) approvalFloatSize = { width: b.width, height: b.height };
+  });
+  approvalFloatWin.on('closed', () => { approvalFloatWin = null; });
+  return approvalFloatWin;
+}
+
+function showApprovalFloat({ auto = true } = {}) {
+  const existed = Boolean(approvalFloatWin && !approvalFloatWin.isDestroyed());
+  if (!existed) createApprovalFloatWindow();
+  const wasVisible = approvalFloatWin.isVisible();
+  if (!wasVisible) {
+    // 出現時はピル表示。ピルの中でそのままクリックとPIN入力ができる。
+    approvalFloatCollapsed = true;
+    approvalFloatExpanded = false;
+    approvalFloatSize = { ...APPROVAL_FLOAT_PILL };
+  }
+  positionApprovalFloat();
+  applyApprovalFloatShape();
+  if (approvalFloatWin.isMinimized()) approvalFloatWin.restore();
+  approvalFloatWin.show();
+  applyApprovalFloatShape();
+  approvalFloatWin.focus();
+  // 隠れていた既存フロートは最新の承認状態を読み直す。
+  // 表示中のフロートはパスコード入力等を消さないよう再読み込みしない。
+  const reload = existed && !wasVisible;
+  const sendMode = () => {
+    if (approvalFloatWin && !approvalFloatWin.isDestroyed()) {
+      approvalFloatWin.webContents.send('approval-float:mode', { auto, reload, collapsed: approvalFloatCollapsed });
+    }
+  };
+  if (approvalFloatWin.webContents.isLoading()) {
+    approvalFloatWin.webContents.once('did-finish-load', sendMode);
+  } else {
+    sendMode();
+  }
+  return approvalFloatWin;
+}
+
+function hideApprovalFloat() {
+  if (approvalFloatWin && !approvalFloatWin.isDestroyed() && approvalFloatWin.isVisible()) {
+    approvalFloatWin.hide();
+  }
+}
+
+function setApprovalFloatCollapsed(collapsed) {
+  approvalFloatCollapsed = Boolean(collapsed);
+  approvalFloatExpanded = false;
+  approvalFloatSize = { ...(approvalFloatCollapsed ? APPROVAL_FLOAT_PILL : APPROVAL_FLOAT_DEFAULT) };
+  positionApprovalFloat();
+  applyApprovalFloatShape();
+  if (approvalFloatWin && !approvalFloatWin.isDestroyed()) {
+    approvalFloatWin.webContents.send('approval-float:mode', { collapsed: approvalFloatCollapsed });
+    approvalFloatWin.focus();
+  }
+  return approvalFloatCollapsed;
+}
+
+function toggleApprovalFloatExpand() {
+  if (approvalFloatCollapsed) { setApprovalFloatCollapsed(false); return false; }
+  approvalFloatExpanded = !approvalFloatExpanded;
+  approvalFloatSize = {
+    ...(approvalFloatExpanded ? APPROVAL_FLOAT_EXPANDED : APPROVAL_FLOAT_DEFAULT),
+  };
+  positionApprovalFloat();
+  applyApprovalFloatShape();
+  return approvalFloatExpanded;
+}
+
+
+// ---- 登録フォルダーのドロップダウン（ウィンドウなし） ----
+// 右上の📁アイコンをクリックすると、メイン画面内に大きい文字の
+// ドロップダウンで登録フォルダーを一覧表示し、項目クリックでパスを
+// チャット入力欄へ入れる（コピペ）。ネイティブメニューは文字サイズを
+// 変えられないため使わない。一覧の取得は folders:registered、
+// 挿入は renderer 側の insertTextToChat が行う。
+// MuseLinkは、AIや承認コンソールから許可フォルダーを広げられない安全設計。
+// そのため許可フォルダーの変更自体はMuseLink本体側で行う。
+// 登録フォルダー一覧（📁ドロップダウンの項目）。
+// MuseLinkの許可フォルダー自体は安全設計上こちらから変更できないため、
+// 古いお気に入り登録ファイル。現在は使わず、残っていれば消す。
+function registeredFoldersPath() {
+  return path.join(app.getPath('userData'), 'registered-folders.json');
+}
+function loadRegisteredFolders() {
+  // 古いお気に入り登録（初期候補含む）は使わない。残っていたら消して、
+  // 一覧は MuseLink の許可フォルダーのみにする。
+  try {
+    const raw = fs.readFileSync(registeredFoldersPath(), 'utf8');
+    if (raw.trim() && raw.trim() !== '[]') saveRegisteredFolders([]);
+  } catch {
+    // ファイルが無い／読めない場合はそのまま（初期候補は作らない）
+  }
+  return [];
+}
+function saveRegisteredFolders(list) {
+  try {
+    fs.mkdirSync(path.dirname(registeredFoldersPath()), { recursive: true });
+    fs.writeFileSync(registeredFoldersPath(), JSON.stringify(list, null, 2));
+  } catch {
+    // 保存失敗で落とさない
+  }
+}
+// ---- MuseLinkのファイル権限・フォルダー指定の読み取り（読み取り専用） ----
+// 公式API /agent/v1/roots は agent トークンが必要で、このアプリにトークンを
+// 持たせると承認コンソールとの分離（自己承認防止）が崩れるため使わない。
+// 承認コンソールの状態APIもルートの別名と実行可否だけで、パスや
+// フォルダーごとの権限は出ない。そのため同じPC上の MuseLink 本体の
+// 設定ファイルのうち、許可ポリシー（file-access.json）と実行スイッチ
+// （desktop-state.json の exec_enabled）だけを読み取る。トークン類の
+// ファイル（agent-tokens.json 等）は開かないし、設定への書き込みや
+// 許可範囲の変更も一切しない。トークンごとの絞り込み（接続画面の
+// 個別範囲）は読まないため、表示は MuseLink 全体の許可範囲になる。
+let museLinkPolicyCache = null;
+function museLinkHomeDir() {
+  if (process.env.MUSE_DISPLAY_MUSELINK_HOME) return process.env.MUSE_DISPLAY_MUSELINK_HOME;
+  return path.join(app.getPath('home'), '.muse-bridge');
+}
+function readJsonFileSafe(p) {
+  try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; }
+}
+function museLinkPolicyItem(alias, target, grants, network) {
+  // 末尾の区切りや相対表記でお気に入りと重複判定がずれないよう正規化する
+  if (!network && path.isAbsolute(target)) target = path.resolve(target);
+  let exists = false;
+  try { exists = fs.statSync(target).isDirectory(); } catch { exists = false; }
+  return {
+    alias,
+    name: path.basename(target) || alias || target,
+    path: target,
+    exists,
+    search: Boolean(grants.search),
+    read: Boolean(grants.read),
+    write: Boolean(grants.write),
+    exec: Boolean(grants.exec),
+    network: Boolean(network),
+  };
+}
+function readMuseLinkPolicy() {
+  const homeDir = museLinkHomeDir();
+  const desktopState = readJsonFileSafe(path.join(homeDir, 'desktop-state.json'));
+  const execEnabled = Boolean(desktopState && desktopState.exec_enabled);
+  const rawPolicy = readJsonFileSafe(path.join(homeDir, 'file-access.json'));
+  // 実際の形式は { version, policy: { mode, roots, search, read, write, ... } }。
+  // policy の中身を見る（外側を見ると roots が空になり一覧が取得できない）。
+  const policy = rawPolicy && typeof rawPolicy === 'object' && !Array.isArray(rawPolicy)
+    && rawPolicy.policy && typeof rawPolicy.policy === 'object' && !Array.isArray(rawPolicy.policy)
+    ? rawPolicy.policy : rawPolicy;
+  if (policy && typeof policy === 'object' && !Array.isArray(policy)) {
+    const mode = policy.mode === 'full' ? 'full' : 'folders';
+    const scopes = { search: policy.search, read: policy.read, write: policy.write };
+    const folderGrants = policy.folder_grants && typeof policy.folder_grants === 'object'
+      ? policy.folder_grants : null;
+    // MuseLink本体の判定に合わせる：全体スイッチが folders のときだけ
+    // フォルダー指定が効き、folder_grants がある場合は別名ごとの可否で決まる
+    const folderGrant = (alias, op) => {
+      if (scopes[op] !== 'folders') return false;
+      if (!folderGrants) return true;
+      const grant = folderGrants[alias];
+      return Boolean(grant && grant[op]);
+    };
+    const items = [];
+    const roots = policy.roots && typeof policy.roots === 'object' ? policy.roots : {};
+    for (const [alias, target] of Object.entries(roots)) {
+      if (typeof target !== 'string' || !target.trim()) continue;
+      const grants = {
+        search: folderGrant(alias, 'search'),
+        read: folderGrant(alias, 'read'),
+        write: folderGrant(alias, 'write'),
+      };
+      grants.exec = execEnabled && grants.read && grants.write;
+      items.push(museLinkPolicyItem(alias, target.trim(), grants, false));
+    }
+    if (mode === 'full') {
+      // ドライブ全体モード：disks が無ければ固定ドライブ全部が対象
+      const aliases = Array.isArray(policy.disks)
+        ? policy.disks.filter((a) => typeof a === 'string')
+        : listLocalDrives().map((d) => 'drive-' + d.charAt(0).toLowerCase());
+      for (const alias of aliases) {
+        const m = /^drive-([a-z])$/i.exec(alias) || /^([a-z]):?$/i.exec(alias);
+        if (!m) continue;
+        const grants = {
+          search: scopes.search === 'all_local',
+          read: scopes.read === 'all_local',
+          write: scopes.write === 'all_local',
+        };
+        grants.exec = execEnabled && grants.read && grants.write;
+        items.push(museLinkPolicyItem(alias, m[1].toUpperCase() + ':\\', grants, false));
+      }
+      const networkRoots = policy.network_roots && typeof policy.network_roots === 'object'
+        ? policy.network_roots : {};
+      for (const [alias, target] of Object.entries(networkRoots)) {
+        if (typeof target !== 'string' || !target.trim()) continue;
+        const grants = {
+          search: scopes.search === 'all_local',
+          read: scopes.read === 'all_local',
+          write: scopes.write === 'all_local',
+          exec: false, // ネットワーク共有ではコマンド実行不可（MuseLink仕様）
+        };
+        items.push(museLinkPolicyItem(alias, target.trim(), grants, true));
+      }
+    }
+    return { ok: true, source: 'file-access', mode, execEnabled, items };
+  }
+  // 旧形式（file-access.json が無い環境）：config.json の roots / read_only
+  const config = readJsonFileSafe(path.join(homeDir, 'config.json'));
+  if (config && typeof config === 'object' && config.roots && typeof config.roots === 'object') {
+    const items = [];
+    for (const [alias, target] of Object.entries(config.roots)) {
+      if (typeof target !== 'string' || !target.trim()) continue;
+      const grants = { search: false, read: true, write: !config.read_only };
+      grants.exec = execEnabled && grants.read && grants.write;
+      items.push(museLinkPolicyItem(alias, target.trim(), grants, false));
+    }
+    return { ok: true, source: 'config', mode: 'folders', execEnabled, items };
+  }
+  return {
+    ok: false, source: 'none', mode: null, execEnabled, items: [],
+    error: 'MuseLinkの設定（file-access.json）が見つかりませんでした。',
+  };
+}
+function refreshMuseLinkPolicy() {
+  museLinkPolicyCache = readMuseLinkPolicy();
+  return museLinkPolicyCache;
+}
+function museLinkPolicy() {
+  return museLinkPolicyCache || refreshMuseLinkPolicy();
+}
+function registeredFolderItems() {
+  // MuseLinkの許可フォルダーのみ（古いお気に入り登録は表示しない）
+  return museLinkPolicy().items.map((item) => ({ ...item, favorite: false, muselink: true }));
+}
+function listLocalDrives() {
+  if (process.platform !== 'win32') return ['/'];
+  const drives = [];
+  for (let code = 65; code <= 90; code += 1) {
+    const root = String.fromCharCode(code) + ':\\';
+    try { if (fs.statSync(root).isDirectory()) drives.push(root); } catch { /* 無いドライブ */ }
+  }
+  return drives;
+}
+async function openMuseLinkApp() {
+  const candidates = [];
+  if (process.env.MUSE_DISPLAY_MUSELINK_PATH) candidates.push(process.env.MUSE_DISPLAY_MUSELINK_PATH);
+  if (process.platform === 'win32') {
+    const local = process.env.LOCALAPPDATA || path.join(app.getPath('home'), 'AppData', 'Local');
+    const roaming = process.env.APPDATA || path.join(app.getPath('home'), 'AppData', 'Roaming');
+    // MuseLink本体の実行ファイル名は muse-connector.exe（Tauriの mainBinaryName）。
+    // 旧名・別名の MuseLink.exe も念のため候補に残す。
+    const startMenu = path.join(roaming, 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+    const programData = process.env.ProgramData || 'C:\\ProgramData';
+    const commonStartMenu = path.join(programData, 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+    candidates.push(
+      path.join(startMenu, 'MuseLink.lnk'),
+      path.join(startMenu, 'MuseLink', 'MuseLink.lnk'),
+      path.join(commonStartMenu, 'MuseLink.lnk'),
+      path.join(commonStartMenu, 'MuseLink', 'MuseLink.lnk')
+    );
+    const installDirs = [
+      path.join(local, 'MuseLink'),
+      path.join(local, 'Programs', 'MuseLink'),
+      path.join(process.env.ProgramFiles || 'C:\\Program Files', 'MuseLink'),
+      path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'MuseLink'),
+    ];
+    for (const dir of installDirs) {
+      candidates.push(path.join(dir, 'muse-connector.exe'), path.join(dir, 'MuseLink.exe'));
+    }
+  }
+  for (const candidate of candidates) {
+    try {
+      if (!fs.existsSync(candidate)) continue;
+      const err = await shell.openPath(candidate);
+      if (!err) return { ok: true, path: candidate };
+    } catch { /* 次の候補へ */ }
+  }
+  return { ok: false, error: 'MuseLinkの実行ファイルが見つかりませんでした。' };
+}
+
 function focusWindow() {
   if (!win || win.isDestroyed()) return;
   if (win.isMinimized()) win.restore();
@@ -103,25 +547,157 @@ function focusWindow() {
 
 // OS標準（Windowsトースト）通知。独自通知は使わない。
 // 音はレンダラー側で同梱の音声ファイルを再生するので、トースト自体は無音にする。
-function showApprovalNotification(payload) {
+// 表示中の通知への参照。参照が無いとガベージコレクションで回収され、
+// 後から通知をクリックしてもイベントが届かなくなることがある。
+const activeNotifications = new Set();
+const ACTIVE_NOTIFICATIONS_MAX = 30;
+function showNotification({ title, body, fallbackBody, urgency, timeoutType, onClick }) {
   if (!Notification.isSupported()) return false;
-  const body = (payload && payload.body ? String(payload.body) : '').slice(0, 160);
+  const text = (body ? String(body) : '').slice(0, 160);
   const notification = new Notification({
-    title: 'MuseLink 承認リクエスト',
-    body: body || '承認待ちのリクエストが来てるよ。MuseDisplayで確認してね。',
+    title,
+    body: text || fallbackBody,
     icon: APP_ICON,
     silent: true,
-    urgency: 'critical',
-    timeoutType: 'never',
+    urgency,
+    timeoutType,
   });
-  notification.on('click', focusWindow);
+  activeNotifications.add(notification);
+  // 古いものから手放して、溜まり続けないようにする
+  while (activeNotifications.size > ACTIVE_NOTIFICATIONS_MAX) {
+    activeNotifications.delete(activeNotifications.values().next().value);
+  }
+  const release = () => { activeNotifications.delete(notification); };
+  // 'close' はトーストが通知センターへ移ったときにも来ることがあり、その後の
+  // クリックを拾えなくなるため、手放すのはクリック・失敗・上限超過のときだけ。
+  notification.on('failed', release);
+  notification.on('click', () => {
+    release();
+    focusWindow();
+    if (onClick) onClick();
+  });
   notification.show();
   if (win && !win.isDestroyed() && !win.isFocused()) win.flashFrame(true);
   return true;
 }
 
+function showApprovalNotification(payload) {
+  return showNotification({
+    title: 'MuseLink 承認リクエスト',
+    body: payload && payload.body,
+    fallbackBody: '承認待ちのリクエストが来てるよ。MuseDisplayで確認してね。',
+    urgency: 'critical',
+    timeoutType: 'never',
+    onClick: () => showApprovalFloat({ auto: true }),
+  });
+}
+
+// 作業状態の状況通知。顔アイコン（APP_ICON）付きのWindows通知で出す。
+function showStatusNotification(payload) {
+  return showNotification({
+    title: (payload && payload.title) || 'Muse',
+    body: payload && payload.body,
+    fallbackBody: '状況が変わったよ。',
+    urgency: 'normal',
+    timeoutType: 'default',
+  });
+}
+
+// チャット側の選択肢・確認待ち。承認リクエストとは文言を分ける。
+// メインウィンドウはチャット画面だけなので、クリックで前面に出すだけ。
+function showChatNotification(payload) {
+  return showNotification({
+    title: 'Muse チャットで確認待ち',
+    body: payload && payload.body,
+    fallbackBody: 'チャットに選択肢や確認が出てるよ。答えてね。',
+    urgency: 'normal',
+    timeoutType: 'default',
+  });
+}
+
+
+// ---- 読み上げTTS設定（OpenAI APIキーは safeStorage で暗号化して userData に保存） ----
+function ttsSettingsPath() {
+  return path.join(app.getPath('userData'), 'tts-settings.json');
+}
+function loadTtsSettings() {
+  try { return JSON.parse(fs.readFileSync(ttsSettingsPath(), 'utf8')); } catch { return {}; }
+}
+function saveTtsSettings(settings) {
+  try {
+    fs.mkdirSync(path.dirname(ttsSettingsPath()), { recursive: true });
+    fs.writeFileSync(ttsSettingsPath(), JSON.stringify(settings, null, 2));
+  } catch { /* 保存失敗で落とさない */ }
+}
+let openaiKeyMemory = '';
+function getOpenaiApiKey() {
+  if (openaiKeyMemory) return openaiKeyMemory;
+  const enc = loadTtsSettings().openaiKeyEnc;
+  if (!enc) return '';
+  try {
+    if (safeStorage.isEncryptionAvailable()) {
+      openaiKeyMemory = safeStorage.decryptString(Buffer.from(enc, 'base64'));
+    }
+  } catch { openaiKeyMemory = ''; }
+  return openaiKeyMemory;
+}
+function setOpenaiApiKey(key) {
+  openaiKeyMemory = String(key || '').trim();
+  const settings = loadTtsSettings();
+  if (!openaiKeyMemory) {
+    delete settings.openaiKeyEnc;
+  } else if (safeStorage.isEncryptionAvailable()) {
+    settings.openaiKeyEnc = safeStorage.encryptString(openaiKeyMemory).toString('base64');
+  } else {
+    // 暗号化できない環境では平文保存せず、この起動中だけ保持する
+    delete settings.openaiKeyEnc;
+  }
+  saveTtsSettings(settings);
+  return Boolean(openaiKeyMemory);
+}
+
+// OSにインストールされているフォント全部（ファミリー名）を取得する。
+// Windowsでは System.Drawing の InstalledFontCollection を使う。結果はキャッシュする。
+let cachedFonts = null;
+function listOsFonts() {
+  if (cachedFonts) return Promise.resolve(cachedFonts);
+  if (process.platform !== 'win32') return Promise.resolve([]);
+  const script =
+    'Add-Type -AssemblyName System.Drawing; ' +
+    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ' +
+    '(New-Object System.Drawing.Text.InstalledFontCollection).Families | ' +
+    'ForEach-Object { $_.Name }';
+  return new Promise((resolve) => {
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', script],
+      { timeout: 20000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+      (err, stdout) => {
+        if (err) return resolve([]);
+        const names = [...new Set(
+          String(stdout || '')
+            .split(/\r?\n/)
+            .map((n) => n.trim())
+            .filter((n) => n && !n.startsWith('@'))
+        )].sort((a, b) => a.localeCompare(b, 'ja'));
+        cachedFonts = names;
+        resolve(names);
+      }
+    );
+  });
+}
+
 function createWindow() {
   const saved = loadWindowState();
+  // モニター構成が変わって保存位置が画面外になっていたら、位置指定を外す
+  if (Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+    const w = saved.width || 400;
+    const h = saved.height || 620;
+    const visible = screen.getAllDisplays().some(({ workArea: a }) =>
+      saved.x < a.x + a.width - 40 && saved.x + w > a.x + 40 &&
+      saved.y < a.y + a.height - 40 && saved.y + 40 > a.y);
+    if (!visible) { delete saved.x; delete saved.y; }
+  }
   win = new BrowserWindow({
     width: saved.width || 400,
     height: saved.height || 620,
@@ -153,12 +729,23 @@ function createWindow() {
   };
   win.on('maximize', notifyMaximized);
   win.on('unmaximize', notifyMaximized);
-  win.on('move', saveWindowState);
-  win.on('resize', saveWindowState);
+  const onMainBoundsChanged = () => {
+    saveWindowState();
+    if (approvalFloatWin && !approvalFloatWin.isDestroyed() && approvalFloatWin.isVisible()) {
+      positionApprovalFloat();
+    }
+  };
+  win.on('move', onMainBoundsChanged);
+  win.on('resize', onMainBoundsChanged);
+  win.on('restore', () => {
+    if (approvalPendingState) showApprovalFloat({ auto: true });
+  });
   win.on('close', () => saveWindowState(true));
   win.on('focus', () => win.flashFrame(false));
   win.on('closed', () => {
     win = null;
+    if (settingsWin && !settingsWin.isDestroyed()) settingsWin.close();
+    if (approvalFloatWin && !approvalFloatWin.isDestroyed()) approvalFloatWin.close();
   });
 }
 
@@ -182,7 +769,7 @@ function isAuthHost(hostname) {
 }
 function setupGuestContents(contents) {
   // チャットWebViewにフォーカスがあるときも Ctrl+＋/−/0 で文字サイズを変えられるよう、
-  // ゲスト側のキー入力を拾ってレンダラーへ伝える（承認タブ側には効かせない）。
+  // ゲスト側のキー入力を拾ってレンダラーへ伝える（承認フロート側には効かせない）。
   let isChatGuest = false;
   try {
     isChatGuest = contents.session === session.fromPartition('persist:chat');
@@ -258,13 +845,351 @@ function ensureStartMenuShortcut() {
   }
 }
 
+
+// ---- 右クリックコンテキストメニュー ----
+// 一番上にユーザー設定の入力文を並べ、クリックでチャット入力欄へ挿入する
+// （自動送信はしない）。入力文は設定ウィンドウ（入力文タブ）で編集し、
+// レンダラーから IPC で受け取る。代表項目は文脈（選択・リンク・画像・
+// 編集可否）に応じて出し分ける。
+let customPhrases = [];
+function setCustomPhrases(phrases) {
+  if (!Array.isArray(phrases)) { customPhrases = []; return; }
+  customPhrases = phrases
+    .filter((p) => typeof p === 'string' && p.trim())
+    .slice(0, 50)
+    .map((p) => p.slice(0, 2000));
+}
+function openExternalSafe(url) {
+  // リンク先が javascript: / file: 等でも既定ブラウザへ渡さない
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'mailto:') {
+      shell.openExternal(url);
+    }
+  } catch { /* 不正なURLは開かない */ }
+}
+async function insertPhraseToChat(text, contents, params) {
+  // 他のウィンドウの入力欄で右クリックした場合は、その入力欄へ入れる。
+  // ただし承認コンソール等のWebView内（PIN欄）や、設定のAPIキー欄には入れない。
+  const owner = contents ? BrowserWindow.fromWebContents(contents) : null;
+  if (contents && !contents.isDestroyed() && params && params.isEditable &&
+      owner && owner !== win && contents.getType() !== 'webview') {
+    let safe = false;
+    try {
+      safe = await contents.executeJavaScript(`(() => {
+        const el = document.activeElement;
+        if (!el) return false;
+        if (el.id === 'speech-openai-key') return false;
+        if (el.tagName === 'TEXTAREA') return true;
+        return el.tagName === 'INPUT' && ['text', 'search', ''].includes(el.type || '');
+      })()`);
+    } catch { safe = false; }
+    if (safe && !contents.isDestroyed()) {
+      contents.insertText(text);
+      if (!owner.isDestroyed()) owner.focus();
+      return;
+    }
+  }
+  if (!win || win.isDestroyed()) return;
+  win.webContents.send('chat:insert-text', { text, quote: false });
+  focusWindow();
+}
+function truncateLabel(text, max = 40) {
+  const oneLine = String(text).replace(/\s+/g, ' ').trim();
+  return oneLine.length > max ? oneLine.slice(0, max) + '…' : oneLine;
+}
+function setupContextMenu(contents) {
+  // 全ウィンドウ・全WebView（メイン／設定／承認・フォルダーフロート／
+  // ログイン用ポップアップ等）で同じ右クリックメニューを使えるようにする。
+  if (contents.__museDisplayContextMenu) return;
+  contents.__museDisplayContextMenu = true;
+  contents.on('context-menu', (_event, params) => {
+    const sections = [];
+    // 一番上：ユーザー設定の入力文
+    if (customPhrases.length) {
+      sections.push(customPhrases.map((phrase) => ({
+        label: truncateLabel(phrase),
+        click: () => insertPhraseToChat(phrase, contents, params),
+      })));
+    } else {
+      sections.push([{
+        label: '入力文を設定…',
+        click: () => createSettingsWindow('phrases'),
+      }]);
+    }
+    const selection = (params.selectionText || '').trim();
+    const edit = params.editFlags || {};
+    // 選択テキスト：Google検索・コピー
+    if (selection) {
+      sections.push([
+        {
+          label: `ブラウザでGoogle検索「${truncateLabel(selection, 24)}」`,
+          click: () => shell.openExternal(
+            'https://www.google.com/search?q=' + encodeURIComponent(selection)
+          ),
+        },
+        { label: 'コピー', accelerator: 'CmdOrCtrl+C', click: () => contents.copy() },
+      ]);
+    }
+    // リンク
+    if (params.linkURL) {
+      sections.push([
+        { label: 'リンクをブラウザで開く', click: () => openExternalSafe(params.linkURL) },
+        { label: 'リンクアドレスをコピー', click: () => clipboard.writeText(params.linkURL) },
+      ]);
+    }
+    // 画像・メディア
+    if (params.mediaType === 'image' && params.srcURL) {
+      sections.push([
+        { label: '画像をコピー', click: () => contents.copyImageAt(params.x, params.y) },
+        { label: '画像を保存', click: () => contents.downloadURL(params.srcURL) },
+        { label: '画像をブラウザで開く', click: () => openExternalSafe(params.srcURL) },
+        { label: '画像アドレスをコピー', click: () => clipboard.writeText(params.srcURL) },
+      ]);
+    } else if (params.srcURL && params.mediaType && params.mediaType !== 'none') {
+      sections.push([
+        { label: 'メディアをブラウザで開く', click: () => openExternalSafe(params.srcURL) },
+        { label: 'メディアアドレスをコピー', click: () => clipboard.writeText(params.srcURL) },
+      ]);
+    }
+    // 編集（入力欄）
+    if (params.isEditable) {
+      const items = [];
+      if (edit.canUndo) items.push({ label: '元に戻す', accelerator: 'CmdOrCtrl+Z', click: () => contents.undo() });
+      if (edit.canRedo) items.push({ label: 'やり直し', accelerator: 'CmdOrCtrl+Y', click: () => contents.redo() });
+      if (items.length) items.push({ type: 'separator' });
+      if (edit.canCut) items.push({ label: '切り取り', accelerator: 'CmdOrCtrl+X', click: () => contents.cut() });
+      if (edit.canCopy && !selection) items.push({ label: 'コピー', accelerator: 'CmdOrCtrl+C', click: () => contents.copy() });
+      if (edit.canPaste) items.push({ label: '貼り付け', accelerator: 'CmdOrCtrl+V', click: () => contents.paste() });
+      if (edit.canDelete) items.push({ label: '削除', click: () => contents.delete() });
+      if (edit.canSelectAll) items.push({ label: 'すべて選択', accelerator: 'CmdOrCtrl+A', click: () => contents.selectAll() });
+      if (items.length) sections.push(items);
+    } else if (!selection) {
+      sections.push([
+        { label: 'すべて選択', accelerator: 'CmdOrCtrl+A', click: () => contents.selectAll() },
+      ]);
+    }
+    // ナビゲーション
+    const nav = [];
+    const history = contents.navigationHistory;
+    const canBack = history ? history.canGoBack() : contents.canGoBack && contents.canGoBack();
+    const canForward = history ? history.canGoForward() : contents.canGoForward && contents.canGoForward();
+    if (canBack) nav.push({ label: '戻る', click: () => (history ? history.goBack() : contents.goBack()) });
+    if (canForward) nav.push({ label: '進む', click: () => (history ? history.goForward() : contents.goForward()) });
+    nav.push({ label: '再読み込み', accelerator: 'CmdOrCtrl+R', click: () => contents.reload() });
+    const pageURL = params.pageURL || contents.getURL();
+    if (/^https?:\/\//.test(pageURL || '')) {
+      nav.push({ label: 'このページをブラウザで開く', click: () => openExternalSafe(pageURL) });
+    }
+    sections.push(nav);
+    const template = [];
+    for (const section of sections) {
+      if (!section.length) continue;
+      if (template.length) template.push({ type: 'separator' });
+      template.push(...section);
+    }
+    const owner = BrowserWindow.fromWebContents(contents) || win;
+    Menu.buildFromTemplate(template).popup(owner && !owner.isDestroyed() ? { window: owner } : {});
+  });
+}
+
+// ---- 通知音：ユーザーが追加した音声ファイル（userData にコピー保存） ----
+const CUSTOM_SOUND_EXTS = new Set(['.wav', '.mp3', '.ogg', '.m4a', '.aac', '.flac', '.webm']);
+const CUSTOM_SOUND_MIME = {
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.flac': 'audio/flac',
+  '.webm': 'audio/webm',
+};
+const CUSTOM_SOUND_MAX_BYTES = 10 * 1024 * 1024;
+function customSoundsDir() {
+  return path.join(app.getPath('userData'), 'notification-sounds');
+}
+function listCustomSounds() {
+  try {
+    return fs
+      .readdirSync(customSoundsDir(), { withFileTypes: true })
+      .filter((e) => e.isFile() && CUSTOM_SOUND_EXTS.has(path.extname(e.name).toLowerCase()))
+      .map((e) => e.name)
+      .sort()
+      .map((name) => ({ name }));
+  } catch {
+    return [];
+  }
+}
+async function addCustomSound() {
+  try {
+    const owner = settingsWin && !settingsWin.isDestroyed() ? settingsWin : win;
+    const result = await dialog.showOpenDialog(
+      owner && !owner.isDestroyed() ? owner : undefined,
+      {
+        title: '通知音に使う音声ファイルを選ぶ',
+        properties: ['openFile'],
+        filters: [
+          { name: '音声ファイル', extensions: ['wav', 'mp3', 'ogg', 'm4a', 'aac', 'flac', 'webm'] },
+        ],
+      }
+    );
+    if (result.canceled || !result.filePaths.length) return { ok: false, canceled: true };
+    const src = result.filePaths[0];
+    const ext = path.extname(src).toLowerCase();
+    if (!CUSTOM_SOUND_EXTS.has(ext)) {
+      return { ok: false, error: '対応していない形式です（wav / mp3 / ogg / m4a / aac / flac / webm）。' };
+    }
+    let stat;
+    try {
+      stat = fs.statSync(src);
+    } catch {
+      return { ok: false, error: 'ファイルを読めませんでした。' };
+    }
+    if (!stat.isFile()) return { ok: false, error: 'ファイルではありません。' };
+    if (stat.size > CUSTOM_SOUND_MAX_BYTES) {
+      return { ok: false, error: '10MBまでのファイルにしてください。' };
+    }
+    const dir = customSoundsDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const base = path.basename(src, ext).replace(/[\\/:*?"<>|]/g, '_').trim() || '通知音';
+    let name = base + ext;
+    let suffix = 2;
+    while (fs.existsSync(path.join(dir, name))) {
+      name = `${base} (${suffix})${ext}`;
+      suffix += 1;
+    }
+    fs.copyFileSync(src, path.join(dir, name));
+    return { ok: true, name, items: listCustomSounds() };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+function customSoundPath(name) {
+  if (typeof name !== 'string') return null;
+  const base = path.basename(name);
+  if (base !== name || !CUSTOM_SOUND_EXTS.has(path.extname(base).toLowerCase())) return null;
+  return path.join(customSoundsDir(), base);
+}
+function removeCustomSound(name) {
+  const target = customSoundPath(name);
+  if (!target) return { ok: false, error: '削除対象が不正です。' };
+  try {
+    fs.unlinkSync(target);
+  } catch {
+    // 既に無い場合も一覧を返して合わせる
+  }
+  return { ok: true, items: listCustomSounds() };
+}
+function customSoundData(name) {
+  const target = customSoundPath(name);
+  if (!target) return { ok: false, error: '通知音が不正です。' };
+  try {
+    const buf = fs.readFileSync(target);
+    if (buf.length > CUSTOM_SOUND_MAX_BYTES) {
+      return { ok: false, error: '追加した通知音ファイルが大きすぎます（10MBまで）。' };
+    }
+    const mime = CUSTOM_SOUND_MIME[path.extname(target).toLowerCase()] || 'application/octet-stream';
+    return { ok: true, dataUrl: `data:${mime};base64,${buf.toString('base64')}` };
+  } catch {
+    return { ok: false, error: '追加した通知音ファイルが見つかりません。' };
+  }
+}
+
 app.whenReady().then(() => {
+  // 起動時に MuseLink のファイル権限とフォルダー指定を読み取る
+  refreshMuseLinkPolicy();
+  loadRegisteredFolders(); // 古いフォルダー登録が残っていれば消す
   ipcMain.handle('status:get', () => readStatus());
   ipcMain.handle('approval:url', () => APPROVAL_URL);
   ipcMain.handle('chat:url', () => CHAT_URL);
   ipcMain.handle('approval:notify', (_event, payload) => showApprovalNotification(payload));
+  ipcMain.handle('chat:notify', (_event, payload) => showChatNotification(payload));
+  ipcMain.handle('status:notify', (_event, payload) => showStatusNotification(payload));
+  ipcMain.handle('fonts:list', () => listOsFonts());
+  ipcMain.handle('sounds:list-custom', () => ({ ok: true, items: listCustomSounds() }));
+  ipcMain.handle('sounds:add-custom', () => addCustomSound());
+  ipcMain.handle('sounds:remove-custom', (_event, name) => removeCustomSound(name));
+  ipcMain.handle('sounds:custom-data', (_event, name) => customSoundData(name));
+  ipcMain.handle('context-menu:set-phrases', (_event, phrases) => { setCustomPhrases(phrases); return true; });
+  ipcMain.handle('tts:voices', async (_event, payload) => {
+    try {
+      return { ok: true, voices: await tts.getVoices(payload && payload.engine, payload && payload.baseUrl) };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err), voices: [] };
+    }
+  });
+  ipcMain.handle('tts:synthesize', async (_event, payload) => {
+    try {
+      const result = await tts.synthesize({
+        engine: payload && payload.engine,
+        baseUrl: payload && payload.baseUrl,
+        voiceId: payload && payload.voiceId,
+        text: payload && payload.text,
+        openaiApiKey: getOpenaiApiKey(),
+      });
+      return { ok: true, ...result };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+  ipcMain.handle('tts:has-openai-key', () => Boolean(getOpenaiApiKey()));
+  ipcMain.handle('tts:set-openai-key', (_event, key) => setOpenaiApiKey(key));
   ipcMain.handle('approval:pending', (_event, pending) => {
+    approvalPendingState = Boolean(pending);
     if (win && !win.isDestroyed()) win.flashFrame(Boolean(pending) && !win.isFocused());
+    // 承諾が必要になったら、チャットバー上のフロートを最前面で開く
+    if (pending) showApprovalFloat({ auto: true });
+    return true;
+  });
+  ipcMain.handle('approval:open-float', () => {
+    showApprovalFloat({ auto: false });
+    return true;
+  });
+  ipcMain.handle('approval:close-float', () => {
+    hideApprovalFloat();
+    focusWindow();
+    return true;
+  });
+  ipcMain.handle('approval:toggle-float-expand', () => toggleApprovalFloatExpand());
+  ipcMain.handle('approval:set-float-collapsed', (_event, collapsed) => setApprovalFloatCollapsed(collapsed));
+  ipcMain.handle('folders:registered', () => {
+    // MuseLink側で許可範囲が変わっていたら、開くたびに読み直して反映する
+    const policy = refreshMuseLinkPolicy();
+    return {
+      ok: true,
+      items: registeredFolderItems(),
+      muselink: { source: policy.source, mode: policy.mode, execEnabled: policy.execEnabled, error: policy.error || null },
+    };
+  });
+  ipcMain.handle('folders:copy-path', (_event, target) => {
+    if (typeof target !== 'string' || !target.trim()) return false;
+    clipboard.writeText(target.trim());
+    return true;
+  });
+  ipcMain.handle('folders:open-muselink', () => openMuseLinkApp());
+  // 承認類のボタンを押して承認待ちが無くなったら、フロートを閉じて
+  // メインウィンドウ（チャット）へ戻る
+  ipcMain.handle('approval:done', () => {
+    hideApprovalFloat();
+    focusWindow();
+    return true;
+  });
+  ipcMain.handle('settings:open', (_event, tab) => {
+    createSettingsWindow(typeof tab === 'string' ? tab : undefined);
+    return true;
+  });
+  ipcMain.handle('settings:close', (event) => {
+    const senderWin = BrowserWindow.fromWebContents(event.sender);
+    if (senderWin && !senderWin.isDestroyed()) senderWin.close();
+    return true;
+  });
+  // 設定変更を、送信元以外のウィンドウへ知らせて表示・挙動を合わせる
+  ipcMain.handle('settings:changed', (event) => {
+    for (const w of BrowserWindow.getAllWindows()) {
+      if (!w.isDestroyed() && w.webContents !== event.sender) {
+        w.webContents.send('settings:changed');
+      }
+    }
     return true;
   });
   ipcMain.handle('window:minimize', () => win && win.minimize());
@@ -288,6 +1213,7 @@ app.whenReady().then(() => {
   ipcMain.handle('shell:open-approval', () => shell.openExternal(APPROVAL_URL));
   ipcMain.handle('shell:open-chat', () => shell.openExternal(CHAT_URL));
   app.on('web-contents-created', (_event, contents) => {
+    setupContextMenu(contents);
     if (contents.getType() === 'webview') setupGuestContents(contents);
   });
   ensureStartMenuShortcut();
