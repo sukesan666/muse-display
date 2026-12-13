@@ -1,0 +1,129 @@
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font-family: "Segoe UI", "Yu Gothic UI", sans-serif;
+  background: #111827;
+  color: #e5e7eb;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#titlebar {
+  -webkit-app-region: drag;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 10px 8px;
+  background: #1f2937;
+  border-bottom: 1px solid #374151;
+  user-select: none;
+  transition: background 0.4s;
+}
+#titlebar[data-state="waiting_approval"] { background: #451a03; border-bottom-color: #b45309; }
+#titlebar[data-state="working"] { background: #172554; }
+#titlebar[data-state="error"] { background: #450a0a; }
+#titlebar[data-state="done"] { background: #052e22; }
+
+/* ---- にっこりマーク（アバター） ---- */
+.avatar { position: relative; flex: 0 0 auto; }
+.avatar svg { display: block; }
+.avatar .face { fill: #4f46e5; transition: fill 0.4s; }
+#titlebar[data-state="waiting_approval"] .face { fill: #d97706; }
+#titlebar[data-state="error"] .face { fill: #dc2626; }
+#titlebar[data-state="done"] .face { fill: #059669; }
+.avatar .eye {
+  fill: #fff;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: blink 4.6s infinite;
+}
+@keyframes blink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(0.1); }
+}
+.avatar .cheek { fill: #f9a8d4; opacity: 0; transition: opacity 0.4s; }
+#titlebar[data-state="done"] .cheek,
+#titlebar[data-state="idle"] .cheek { opacity: 0.75; }
+.avatar .mouth { stroke: #fff; display: none; }
+.avatar .mouth-open { fill: #fff; stroke: none; }
+#titlebar[data-state="idle"] .mouth-smile,
+#titlebar[data-state="working"] .mouth-smile,
+#titlebar[data-state="done"] .mouth-smile { display: block; }
+#titlebar[data-state="waiting_approval"] .mouth-open { display: block; }
+#titlebar[data-state="error"] .mouth-flat { display: block; }
+/* 状態ごとの動き：作業中はゆらゆら、承認待ちはぷるぷる、完了はぴょん */
+#titlebar[data-state="working"] .avatar { animation: bob 1.6s ease-in-out infinite; }
+#titlebar[data-state="waiting_approval"] .avatar { animation: wiggle 0.5s ease-in-out infinite; }
+#titlebar[data-state="done"] .avatar { animation: hop 0.6s ease-in-out 2; }
+@keyframes bob { 50% { transform: translateY(-2px); } }
+@keyframes wiggle {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+@keyframes hop {
+  0%, 100% { transform: translateY(0); }
+  40% { transform: translateY(-5px); }
+}
+
+.dot {
+  position: absolute; right: -1px; bottom: 1px;
+  width: 12px; height: 12px; border-radius: 50%;
+  border: 2px solid #1f2937; background: #6b7280;
+}
+.dot.working { background: #38bdf8; animation: pulse 1.2s infinite; }
+.dot.waiting_approval { background: #f59e0b; animation: pulse 0.8s infinite; }
+.dot.done { background: #34d399; }
+.dot.error { background: #f87171; }
+.dot.idle { background: #6b7280; }
+@keyframes pulse { 50% { opacity: 0.35; } }
+.who { flex: 1 1 auto; min-width: 0; }
+.name { font-weight: 700; font-size: 16px; line-height: 1.2; }
+.status { font-size: 13px; color: #c7d2fe; }
+#titlebar[data-state="waiting_approval"] .status { color: #fcd34d; font-weight: 700; }
+.message { font-size: 12px; color: #d1d5db; white-space: pre-wrap; word-break: break-word; }
+.time { font-size: 11px; color: #9ca3af; }
+.window-buttons { -webkit-app-region: no-drag; display: flex; gap: 2px; flex: 0 0 auto; }
+.window-buttons button {
+  background: transparent; color: #d1d5db; border: 1px solid transparent;
+  border-radius: 6px; width: 28px; height: 28px; font-size: 14px; cursor: pointer;
+}
+.window-buttons button:hover { background: #374151; }
+.window-buttons button.active { border-color: #6366f1; background: #312e81; color: #e0e7ff; }
+#tabs {
+  display: flex; gap: 4px; padding: 6px 8px 0;
+  background: #1f2937; user-select: none;
+}
+#tabs button {
+  flex: 1 1 0; position: relative;
+  background: #111827; color: #9ca3af;
+  border: 1px solid #374151; border-bottom: none;
+  border-radius: 8px 8px 0 0; padding: 6px 0;
+  font-size: 13px; cursor: pointer;
+}
+#tabs button[aria-selected="true"] { background: #4b5563; color: #f3f4f6; font-weight: 700; }
+#chat-zoom {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 2px;
+  padding-bottom: 4px;
+}
+#chat-zoom[hidden] { display: none; }
+#chat-zoom button {
+  flex: 0 0 auto; background: #111827; color: #d1d5db;
+  border: 1px solid #374151; border-radius: 6px;
+  min-width: 26px; height: 26px; padding: 0 4px;
+  font-size: 13px; cursor: pointer;
+}
+#chat-zoom button:hover { background: #374151; }
+#chat-zoom #btn-zoom-reset { min-width: 46px; font-size: 12px; font-variant-numeric: tabular-nums; }
+#approval-badge {
+  position: absolute; top: 3px; right: 8px;
+  min-width: 16px; height: 16px; line-height: 16px;
+  border-radius: 8px; background: #f59e0b; color: #111827;
+  font-size: 11px; font-weight: 800; text-align: center;
+  animation: pulse 0.8s infinite;
+}
+main { flex: 1 1 auto; position: relative; background: #fff; }
+#approval, #chat { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* display:none だと承認DOM監視が止まる可能性があるため visibility で隠す */
+main[data-tab="approval"] #chat,
+main[data-tab="chat"] #approval { visibility: hidden; pointer-events: none; }
+#approval-fallback, #chat-fallback { padding: 16px; color: #111827; font-size: 13px; }

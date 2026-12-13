@@ -1,0 +1,25 @@
+# 依存関係・ビルド成果物
+node_modules/
+release/
+dist/
+dist-electron/
+out/
+
+# 個人設定・接続先（承認コンソールURL等）
+approval-url.txt
+.env
+.env.*
+
+# 実行時の状態
+status.json
+window-state.json
+
+# ログ
+*.log
+logs/
+
+# OS・エディタ
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

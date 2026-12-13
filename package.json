@@ -1,0 +1,36 @@
+{
+  "author": "yukki",
+  "build": {
+    "appId": "jp.yukki.muse-display",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**",
+      "assets/**",
+      "package.json"
+    ],
+    "productName": "MuseDisplay",
+    "win": {
+      "target": [
+        "dir"
+      ]
+    }
+  },
+  "description": "MuseLink専用 Muse表示アプリ（作業状態＋承認コンソール＋チャット）",
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.18.0"
+  },
+  "license": "MIT",
+  "main": "main.js",
+  "name": "muse-display",
+  "productName": "MuseDisplay",
+  "scripts": {
+    "dist:dir": "electron-builder --win dir",
+    "start": "electron ."
+  },
+  "version": "0.3.2"
+}
