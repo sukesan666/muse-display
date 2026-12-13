@@ -2,7 +2,7 @@
 html, body { margin: 0; height: 100%; background: transparent; }
 body {
   font-family: "Segoe UI", "Yu Gothic UI", sans-serif;
-  color: #e5e7eb; font-size: 13px;
+  color: #e5e7eb; font-size: 18px;
   display: flex; flex-direction: column; overflow: hidden;
   border: 1px solid rgba(245, 158, 11, 0.55); border-radius: 14px;
   background: linear-gradient(145deg, rgba(245,158,11,0.06), rgba(15,23,42,0.16) 55%, rgba(30,41,59,0.20));
@@ -20,12 +20,12 @@ body.collapsed {
 }
 #pill-bar {
   -webkit-app-region: drag;
-  display: flex; align-items: center; gap: 6px;
-  padding: 6px 8px 6px 14px; user-select: none;
-  flex: 0 0 auto; min-height: 44px;
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px 10px 22px; user-select: none;
+  flex: 0 0 auto; min-height: 68px;
 }
 body:not(.collapsed) #pill-bar { background: rgba(255,255,255,0.07); }
-#pill-icon { font-size: 17px; line-height: 1; animation: approval-pulse 1.6s ease-in-out infinite; }
+#pill-icon { font-size: 26px; line-height: 1; animation: approval-pulse 1.6s ease-in-out infinite; }
 @keyframes approval-pulse {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.14); }
@@ -33,20 +33,20 @@ body:not(.collapsed) #pill-bar { background: rgba(255,255,255,0.07); }
 #pill-label { font-weight: 700; white-space: nowrap; }
 #pill-summary {
   flex: 1 1 auto; min-width: 0;
-  color: #cbd5e1; font-size: 12px;
+  color: #cbd5e1; font-size: 16px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 #pill-bar button, #pill-bar input { -webkit-app-region: no-drag; }
 #pill-pin {
-  width: 84px; height: 30px; flex: 0 0 auto;
+  width: 124px; height: 46px; flex: 0 0 auto;
   background: rgba(2,6,23,0.55); color: #f8fafc;
   border: 1px solid rgba(245,158,11,0.6); border-radius: 999px;
-  padding: 0 12px; font-size: 14px; letter-spacing: 2px; outline: none;
+  padding: 0 16px; font-size: 20px; letter-spacing: 3px; outline: none;
 }
 #pill-pin:focus { border-color: rgba(245,158,11,0.95); }
 #pill-allow, #pill-deny, #pill-pin-submit {
-  height: 30px; flex: 0 0 auto; border-radius: 999px;
-  padding: 0 14px; font-size: 13px; font-weight: 700; cursor: pointer;
+  height: 46px; flex: 0 0 auto; border-radius: 999px;
+  padding: 0 24px; font-size: 18px; font-weight: 700; cursor: pointer;
 }
 #pill-allow {
   background: rgba(22,163,74,0.85); color: #f0fdf4; border: 1px solid rgba(74,222,128,0.7);
@@ -62,17 +62,17 @@ body:not(.collapsed) #pill-bar { background: rgba(255,255,255,0.07); }
 #pill-allow:disabled, #pill-deny:disabled, #pill-pin-submit:disabled {
   opacity: 0.45; cursor: default;
 }
-#pill-buttons { display: flex; gap: 2px; flex: 0 0 auto; }
+#pill-buttons { display: flex; gap: 4px; flex: 0 0 auto; }
 #pill-buttons button {
   background: transparent; color: #d1d5db; border: 1px solid transparent;
-  border-radius: 999px; width: 28px; height: 28px; font-size: 14px; cursor: pointer;
+  border-radius: 999px; width: 42px; height: 42px; font-size: 20px; cursor: pointer;
   padding: 0;
 }
 #pill-buttons button:hover { background: rgba(255,255,255,0.16); }
 /* ピル表示中も承認コンソールは裏で生かしておく（検知と操作のため）。
    ウィンドウの外へはみ出させて見えなくし、レイアウトは保つ。 */
 body.collapsed main {
-  position: absolute; top: 56px; left: 0; right: 0; height: 344px;
+  position: absolute; top: 84px; left: 0; right: 0; height: 344px;
   visibility: hidden; pointer-events: none;
 }
 main { position: relative; flex: 1 1 auto; background: rgba(255,255,255,0.92); }

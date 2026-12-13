@@ -830,6 +830,8 @@ let speechQueue = [];
 let speechPlaying = false;
 let speechGeneration = 0;
 let speechEnabled = localStorage.getItem('museDisplaySpeechEnabled') !== '0'; // 既定オン
+let speechStartupCycleActive = false;
+let speechStartupCycleTimer = null;
 let speechEngine = localStorage.getItem('museDisplaySpeechEngine') || 'edge-tts';
 if (!SPEECH_ENGINES.some(([id]) => id === speechEngine)) speechEngine = 'edge-tts';
 let speechVolume = 80;
@@ -883,6 +885,10 @@ function renderSpeechToggle() {
     : '返信の読み上げ：オフ（クリックでオン）';
 }
 speechToggleBtn.addEventListener('click', () => {
+  // 起動直後の一時停止中に手動操作したら、その操作を優先して自動復帰を取り消す。
+  speechStartupCycleActive = false;
+  if (speechStartupCycleTimer) clearTimeout(speechStartupCycleTimer);
+  speechStartupCycleTimer = null;
   speechEnabled = !speechEnabled;
   localStorage.setItem('museDisplaySpeechEnabled', speechEnabled ? '1' : '0');
   renderSpeechToggle();
@@ -897,6 +903,17 @@ if (window.museDisplay.onSettingsChanged) {
   window.museDisplay.onSettingsChanged(() => {
     const wasEnabled = speechEnabled;
     loadSpeechSettings();
+    if (speechStartupCycleActive) {
+      if (speechEnabled) {
+        // 保存値がオンの間は、起動直後の一時停止をタイマーまで続ける。
+        speechEnabled = false;
+      } else {
+        // 設定でオフにされたら、自動でオンへ戻さない。
+        speechStartupCycleActive = false;
+        if (speechStartupCycleTimer) clearTimeout(speechStartupCycleTimer);
+        speechStartupCycleTimer = null;
+      }
+    }
     renderSpeechToggle();
     if (wasEnabled && !speechEnabled) stopSpeech();
     const savedZoom = Number(localStorage.getItem('museDisplayChatZoomPercent'));
@@ -916,6 +933,27 @@ if (window.museDisplay.onSettingsChanged) {
 }
 loadSpeechSettings();
 renderSpeechToggle();
+
+// 起動時は、保存値がオンの場合だけ読み上げを一度止めてからオンへ戻す。
+// 中間のオフは保存しないため、この間に終了しても次回起動時の設定は変わらない。
+// 保存値がオフの場合は、勝手にオンにしない。
+if (speechEnabled) {
+  speechStartupCycleActive = true;
+  speechEnabled = false;
+  stopSpeech();
+  renderSpeechToggle();
+  speechStartupCycleTimer = setTimeout(() => {
+    speechStartupCycleTimer = null;
+    if (!speechStartupCycleActive) return;
+    speechStartupCycleActive = false;
+    if (localStorage.getItem('museDisplaySpeechEnabled') === '0') {
+      speechEnabled = false;
+    } else {
+      speechEnabled = true;
+    }
+    renderSpeechToggle();
+  }, 1000);
+}
 
 // 読み上げ用テキスト整形：URL・パス・記号を自然に省略する
 function cleanSpeechText(raw) {

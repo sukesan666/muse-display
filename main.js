@@ -147,7 +147,7 @@ function createSettingsWindow(tab) {
 // ピルの中でそのまま許可／拒否のクリックとPIN入力ができる（⤢で詳細表示）。
 // 中身は既存の承認コンソール（/approval）埋め込みで、agent token は使わない。
 // 承認待ちが無くなったらフロート側の検知で閉じる（複数残っている間は閉じない）。
-const APPROVAL_FLOAT_PILL = { width: 560, height: 56 };
+const APPROVAL_FLOAT_PILL = { width: 760, height: 84 };
 const APPROVAL_FLOAT_DEFAULT = { width: 440, height: 400 };
 const APPROVAL_FLOAT_EXPANDED = { width: 560, height: 660 };
 let approvalFloatSize = { ...APPROVAL_FLOAT_PILL };
@@ -217,9 +217,10 @@ function positionApprovalFloat() {
 function createApprovalFloatWindow() {
   approvalFloatWin = new BrowserWindow({
     ...approvalFloatAnchor(),
-    minWidth: 360,
-    minHeight: 48,
-    parent: win && !win.isDestroyed() ? win : undefined,
+    minWidth: 520,
+    minHeight: 72,
+    // 親ウィンドウに付けると、メインがMuseLinkの後ろにあるときに
+    // ピルも一緒に隠れる場合があるため、独立した最前面ウィンドウにする
     modal: false,
     frame: false,
     show: false,
@@ -270,6 +271,15 @@ function createApprovalFloatWindow() {
   return approvalFloatWin;
 }
 
+// MuseLink本体の承認ダイアログが後から最前面に出ると、表示中のピルが
+// その後ろに残る。表示中でも最前面を主張し直して前に出す（フォーカスは
+// 奪わない。PIN入力中やチャット入力中の邪魔をしないため）。
+function raiseApprovalFloat() {
+  if (!approvalFloatWin || approvalFloatWin.isDestroyed() || !approvalFloatWin.isVisible()) return;
+  approvalFloatWin.setAlwaysOnTop(true, 'screen-saver');
+  if (typeof approvalFloatWin.moveTop === 'function') approvalFloatWin.moveTop();
+}
+
 function showApprovalFloat({ auto = true } = {}) {
   const existed = Boolean(approvalFloatWin && !approvalFloatWin.isDestroyed());
   if (!existed) createApprovalFloatWindow();
@@ -285,7 +295,12 @@ function showApprovalFloat({ auto = true } = {}) {
   if (approvalFloatWin.isMinimized()) approvalFloatWin.restore();
   approvalFloatWin.show();
   applyApprovalFloatShape();
+  raiseApprovalFloat();
   approvalFloatWin.focus();
+  // MuseLink側のダイアログが少し遅れて最前面に出る競合に備え、
+  // 表示直後にもう一度だけ前に出し直す
+  setTimeout(raiseApprovalFloat, 350);
+  setTimeout(raiseApprovalFloat, 1200);
   // 隠れていた既存フロートは最新の承認状態を読み直す。
   // 表示中のフロートはパスコード入力等を消さないよう再読み込みしない。
   const reload = existed && !wasVisible;
@@ -1153,8 +1168,14 @@ app.whenReady().then(() => {
     // 表示中はフォーカスを奪い直さず、手動で閉じた同じ承認も出し直さない。
     const floatVisible = approvalFloatWin && !approvalFloatWin.isDestroyed() &&
       approvalFloatWin.isVisible();
-    if (!floatVisible && approvalPendingSignature !== approvalFloatSuppressSignature) {
-      showApprovalFloat({ auto: true });
+    if (approvalPendingSignature !== approvalFloatSuppressSignature) {
+      if (!floatVisible) {
+        showApprovalFloat({ auto: true });
+      } else {
+        // 表示中でもMuseLink本体の後ろに隠れている場合があるため、
+        // 承認待ちの間は定期通知のたびに最前面へ出し直す
+        raiseApprovalFloat();
+      }
     }
     return true;
   });
