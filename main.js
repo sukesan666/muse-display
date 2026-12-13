@@ -26,6 +26,7 @@ function readApprovalUrl() {
 }
 const APPROVAL_URL = readApprovalUrl();
 const CHAT_URL = 'https://muse.ai/';
+const APP_ICON = path.join(__dirname, 'assets', 'icon.png');
 
 // Windowsのトースト通知にアプリ名・アイコンを正しく出すため
 app.setAppUserModelId('jp.yukki.muse-display');
@@ -108,6 +109,7 @@ function showApprovalNotification(payload) {
   const notification = new Notification({
     title: 'MuseLink 承認リクエスト',
     body: body || '承認待ちのリクエストが来てるよ。MuseDisplayで確認してね。',
+    icon: APP_ICON,
     silent: true,
     urgency: 'critical',
     timeoutType: 'never',
@@ -132,6 +134,7 @@ function createWindow() {
     autoHideMenuBar: true,
     backgroundColor: '#111827',
     title: 'MuseDisplay',
+    icon: APP_ICON,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -244,7 +247,7 @@ function ensureStartMenuShortcut() {
     );
     fs.mkdirSync(programsDir, { recursive: true });
     const shortcutPath = path.join(programsDir, 'MuseDisplay.lnk');
-    shell.writeShortcutLink(shortcutPath, 'create', {
+    shell.writeShortcutLink(shortcutPath, 'replace', {
       target: process.execPath,
       cwd: path.dirname(process.execPath),
       description: 'MuseLink専用 Muse表示アプリ',
