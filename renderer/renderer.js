@@ -680,6 +680,9 @@ const DETECT_SCRIPT = `(() => {
     pin: pin ? 1 : 0,
     cards: pendingCards.length,
     bodyLen: (document.body && document.body.innerText || '').length,
+    // 承認コンソールが裏で通信しているか（ポーリング先のパスだけ）
+    resources: performance.getEntriesByType('resource').slice(-6)
+      .map((r) => { try { return new URL(r.name).pathname; } catch { return '?'; } }).join(','),
   };
   if (!allow || !denyBtns.length) {
     if (pin) {
@@ -842,7 +845,12 @@ async function detectApprovalInner() {
     // 承認コンソール側の更新が止まっていると、承認待ちがDOMに
     // 出てこない。待ちが無い間は定期的に読み込み直して最新化する
     // （待ちの間はPIN入力等を消さないよう読み込み直さない）。
-    if (Date.now() - lastApprovalReloadAt >= 30000) {
+    // 承認コンソールは非表示WebViewの中で自力更新しない場合がある
+    // （診断ログで、承認中もカード0件のままだった）。待ちが無い間は
+    // 短い間隔で読み込み直し、数秒以内にカードを拾えるようにする。
+    let approvalLoading = false;
+    try { approvalLoading = webview.isLoading(); } catch { approvalLoading = false; }
+    if (!approvalLoading && Date.now() - lastApprovalReloadAt >= 4000) {
       lastApprovalReloadAt = Date.now();
       try { webview.reload(); } catch { /* 準備前は次回 */ }
     }

@@ -39,7 +39,7 @@ function approvalDiag(event, data = {}) {
     const safe = {};
     for (const [k, v] of Object.entries(data || {})) {
       if (typeof v === 'number' || typeof v === 'boolean') safe[k] = v;
-      else if (typeof v === 'string') safe[k] = v.slice(0, 80);
+      else if (typeof v === 'string') safe[k] = v.slice(0, k === 'resources' ? 300 : 80);
     }
     fs.appendFileSync(file, JSON.stringify({ t: new Date().toISOString(), event, ...safe }) + '\n');
   } catch { /* 診断ログの失敗で落とさない */ }
