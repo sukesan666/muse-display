@@ -713,6 +713,98 @@ function showApprovalNotification(payload) {
   });
 }
 
+// ---- 承認コンソールAPIの直接監視 ----
+// 非表示WebViewの中では承認コンソールが自力更新せず、承認中もカードが
+// DOMに出てこないことが診断ログで分かった。コンソール自身が読む
+// /approval/api/state を、ペアリング済みセッション（persist:approval の
+// クッキー）で直接監視する。agentトークンは使わない。読み取り専用で、
+// 許可／拒否の操作は従来どおりピル（コンソール埋め込み）で行う。
+let approvalApiPendingCount = 0;
+let approvalApiPendingAt = 0;
+let approvalApiSignature = '';
+let approvalApiBusy = false;
+let approvalApiDiagKey = '';
+function approvalApiStateUrl() {
+  try {
+    if (APPROVAL_URL === 'https://example.invalid/approval') return '';
+    return new URL('/approval/api/state', APPROVAL_URL).toString();
+  } catch { return ''; }
+}
+function extractPendingFromState(data) {
+  // 形が変わっても拾えるよう、候補キーの配列を再帰的に探す。
+  // 戻り値は {count, signature}。署名は内部の重複判定用でログに出さない。
+  let best = null;
+  const visit = (node, depth) => {
+    if (!node || typeof node !== 'object' || depth > 4) return;
+    if (Array.isArray(node)) return;
+    for (const [key, value] of Object.entries(node)) {
+      if (Array.isArray(value) && /pending|request|approval/i.test(key)) {
+        if (!best || value.length > best.count) {
+          const first = value[0] && typeof value[0] === 'object' ? value[0] : {};
+          const id = first.id || first.request_id || first.requestId || '';
+          best = { count: value.length, signature: 'api:' + (id || value.length) };
+        }
+      } else if (value && typeof value === 'object') {
+        visit(value, depth + 1);
+      }
+    }
+  };
+  visit(data, 0);
+  return best || { count: 0, signature: '' };
+}
+async function pollApprovalApi() {
+  if (approvalApiBusy) return;
+  const url = approvalApiStateUrl();
+  if (!url) return;
+  approvalApiBusy = true;
+  try {
+    const ses = session.fromPartition('persist:approval');
+    const res = await ses.fetch(url, { headers: { accept: 'application/json' } });
+    if (!res.ok) {
+      const key = 'http' + res.status;
+      if (key !== approvalApiDiagKey) {
+        approvalApiDiagKey = key;
+        approvalDiag('api-error', { status: res.status });
+      }
+      return;
+    }
+    const data = await res.json().catch(() => null);
+    const { count, signature } = extractPendingFromState(data);
+    const keys = data && typeof data === 'object' ? Object.keys(data).join(',') : '';
+    const diagKey = count + '|' + keys;
+    if (diagKey !== approvalApiDiagKey) {
+      approvalApiDiagKey = diagKey;
+      approvalDiag('api-state', { count, keys });
+    }
+    approvalApiPendingCount = count;
+    if (count > 0) {
+      approvalApiPendingAt = Date.now();
+      const changed = signature !== approvalApiSignature;
+      approvalApiSignature = signature;
+      if (!approvalPendingState || changed) {
+        approvalPendingState = true;
+        approvalPendingSignature = signature;
+        approvalDiag('api-pending-on', { count });
+        ensureApprovalRaiseTimer();
+        if (!isApprovalSuppressed(signature)) {
+          showApprovalFloat({ auto: true });
+          if (changed) showApprovalNotification({ body: '' });
+        }
+      }
+    } else {
+      approvalApiSignature = '';
+    }
+  } catch (err) {
+    const key = 'err:' + String(err && err.message || err).slice(0, 60);
+    if (key !== approvalApiDiagKey) {
+      approvalApiDiagKey = key;
+      approvalDiag('api-error', { error: key.slice(4) });
+    }
+  } finally {
+    approvalApiBusy = false;
+  }
+}
+
 // 作業状態の状況通知。顔アイコン（APP_ICON）付きのWindows通知で出す。
 function showStatusNotification(payload) {
   return showNotification({
@@ -1280,6 +1372,11 @@ app.whenReady().then(() => {
       win.flashFrame(Boolean(pending) && !win.isFocused());
     }
     if (!pending) {
+      // API監視で承認待ちが見えている間は、古いDOMを見たrendererの
+      // 「無し」で待ち状態を消さない（ピルが出なくなる原因になる）。
+      if (approvalApiPendingCount > 0 && Date.now() - approvalApiPendingAt < 3000) {
+        return true;
+      }
       if (wasPending) approvalDiag('pending-off', {});
       approvalPendingSignature = '';
       clearApprovalSuppress();
@@ -1408,6 +1505,8 @@ app.whenReady().then(() => {
     if (contents.getType() === 'webview') setupGuestContents(contents);
   });
   ensureStartMenuShortcut();
+  setInterval(pollApprovalApi, 1000);
+  pollApprovalApi();
   approvalDiag('app-start', {
     version: app.getVersion(),
     approvalUrlConfigured: APPROVAL_URL !== 'https://example.invalid/approval',
