@@ -1147,6 +1147,17 @@ let speechConsecutiveFailures = 0;
 let speechEnabled = localStorage.getItem('museDisplaySpeechEnabled') !== '0'; // 既定オン
 let speechStartupCycleActive = false;
 let speechStartupCycleTimer = null;
+// 起動直後の履歴を読み上げないための抑制。基準化が終わるまで続け、
+// 基準化できない場合でもこの上限で自動復帰する。
+const SPEECH_STARTUP_SUPPRESS_MAX_MS = 20 * 1000;
+function finishSpeechStartupCycle() {
+  if (!speechStartupCycleActive) return;
+  speechStartupCycleActive = false;
+  if (speechStartupCycleTimer) clearTimeout(speechStartupCycleTimer);
+  speechStartupCycleTimer = null;
+  speechEnabled = localStorage.getItem('museDisplaySpeechEnabled') !== '0';
+  renderSpeechToggle();
+}
 let speechEngine = localStorage.getItem('museDisplaySpeechEngine') || 'edge-tts';
 if (!SPEECH_ENGINES.some(([id]) => id === speechEngine)) speechEngine = 'edge-tts';
 let speechVolume = 80;
@@ -1253,6 +1264,8 @@ loadSpeechSettings();
 renderSpeechToggle();
 
 // 起動時は、保存値がオンの場合だけ読み上げを一度止めてからオンへ戻す。
+// 復帰は履歴の基準化が終わった時点（上限20秒）。固定1秒だと、遅れて
+// 描画された履歴が復帰後に新着返信として読まれてしまうため。
 // 中間のオフは保存しないため、この間に終了しても次回起動時の設定は変わらない。
 // 保存値がオフの場合は、勝手にオンにしない。
 if (speechEnabled) {
@@ -1260,17 +1273,7 @@ if (speechEnabled) {
   speechEnabled = false;
   stopSpeech();
   renderSpeechToggle();
-  speechStartupCycleTimer = setTimeout(() => {
-    speechStartupCycleTimer = null;
-    if (!speechStartupCycleActive) return;
-    speechStartupCycleActive = false;
-    if (localStorage.getItem('museDisplaySpeechEnabled') === '0') {
-      speechEnabled = false;
-    } else {
-      speechEnabled = true;
-    }
-    renderSpeechToggle();
-  }, 1000);
+  speechStartupCycleTimer = setTimeout(finishSpeechStartupCycle, SPEECH_STARTUP_SUPPRESS_MAX_MS);
 }
 
 // 読み上げ用テキスト整形：URL・パス・記号を自然に省略する
@@ -1331,6 +1334,11 @@ function stopSpeech() {
   if (resolve) resolve();
 }
 function enqueueSpeech(rawText, force = false) {
+  if (!force && speechStartupCycleActive) {
+    // 起動抑制中に溜まった読み上げ待ちは履歴として捨てる。
+    replyDiag('enqueue-suppressed', null, { toReadLen: String(rawText || '').length });
+    return;
+  }
   if (!force && !speechEnabled) return;
   const text = cleanSpeechText(rawText);
   if (!text) return;
@@ -1512,8 +1520,20 @@ let replyBaselineStartedAt = 0;
 let replyBaselineUserKey = null;
 let replyUserKey = null;
 let replyAwaitingReply = false; // このセッションでユーザーの送信を見たか
-let replyPendingConfirmed = false; // 生成中・送信のいずれかを見たか
+let replyAwaitingSince = 0; // 送信を見た時刻（失効判定用）
+const REPLY_AWAITING_EXPIRY_MS = 15 * 60 * 1000;
+let replyPendingConfirmed = false; // 送信、または生成中の複数回成長を見たか
 let replyPendingSawGenerating = false;
+let replyPendingGrowthScans = 0; // 読みかけ本文が伸びたスキャン数
+let replyBaselineGrowthScans = 0; // 基準化中に増分が伸びたスキャン数
+function clearReplyAwaiting() {
+  replyAwaitingReply = false;
+  replyAwaitingSince = 0;
+}
+function markReplyAwaiting(now) {
+  replyAwaitingReply = true;
+  replyAwaitingSince = now;
+}
 
 // 読み上げ判定の診断ログ（本文は残さず、件数と長さだけ）。
 // 再起動後に履歴を読んでしまう問題の証拠を残すため、直近80件を保持する。
@@ -1530,6 +1550,10 @@ function replyDiag(event, result, extra = {}) {
       generating: result ? Boolean(result.generating) : null,
       pendingLen: replyPending.length,
       confirmed: replyPendingConfirmed,
+      awaiting: replyAwaitingReply,
+      growthScans: replyPendingGrowthScans,
+      baselineGrowthScans: replyBaselineGrowthScans,
+      startupSuppressed: speechStartupCycleActive,
       ...extra,
     });
     localStorage.setItem(key, JSON.stringify(log.slice(-80)));
@@ -1546,9 +1570,11 @@ function resetReplyState() {
   replyBaselineStartedAt = 0;
   replyBaselineUserKey = null;
   replyUserKey = null;
-  replyAwaitingReply = false;
+  clearReplyAwaiting();
   replyPendingConfirmed = false;
   replyPendingSawGenerating = false;
+  replyPendingGrowthScans = 0;
+  replyBaselineGrowthScans = 0;
 }
 
 let detectChatReplyBusy = false;
@@ -1575,8 +1601,14 @@ async function detectChatReplyInner() {
     const fromEmptyChat = replyBaselineDone && replySnapshot === '';
     replyLastUrl = result.url;
     resetReplyState();
-    replyAwaitingReply = fromEmptyChat;
+    if (fromEmptyChat) markReplyAwaiting(now);
     replyDiag('url-change', result, { fromEmptyChat });
+  }
+
+  if (replyAwaitingReply && replyAwaitingSince &&
+      now - replyAwaitingSince > REPLY_AWAITING_EXPIRY_MS) {
+    clearReplyAwaiting();
+    replyDiag('awaiting-expired', result);
   }
 
   if (!replyBaselineDone) {
@@ -1586,6 +1618,7 @@ async function detectChatReplyInner() {
       replyBaselineStartText = null;
       replyBaselineStartedAt = 0;
       replyBaselineUserKey = null;
+      replyBaselineGrowthScans = 0;
       return;
     }
     if (replyBaselineStartText === null) {
@@ -1599,25 +1632,36 @@ async function detectChatReplyInner() {
     // ため送信扱いにしない。
     const userSent =
       Boolean(replyBaselineUserKey) && Boolean(userKey) && userKey !== replyBaselineUserKey;
-    if (userSent) replyAwaitingReply = true;
+    if (userSent) markReplyAwaiting(now);
 
-    // 基準化の途中で生成・送信を見たら、その増分は新しい返信として
-    // 通常の読みかけ処理へ渡す。証拠が無い増分は履歴として基準に含める。
+    // 基準化の途中で送信を見た増分、または生成中に複数スキャンで
+    // 実際に伸び続けた増分だけを新しい返信として読みかけ処理へ渡す。
+    // 「生成中」表示だけでは確定しない（再起動直後に履歴が一括描画
+    // されたタイミングで生成中と判定され、履歴を読んでしまうため）。
+    // 起動抑制中は、送信を見ていない増分を履歴として基準に含める。
     const start = replyBaselineStartText;
     const added = current.startsWith(start) ? current.slice(start.length).trim() : '';
-    const grew = Boolean(added) && replyBaselineCandidate !== null &&
+    const candidateAdded = replyBaselineCandidate !== null &&
+      replyBaselineCandidate.startsWith(start)
+      ? replyBaselineCandidate.slice(start.length).trim() : '';
+    const grew = Boolean(added) && Boolean(candidateAdded) &&
       current.length > replyBaselineCandidate.length &&
       current.startsWith(replyBaselineCandidate);
-    if (added && (result.generating || replyAwaitingReply) &&
+    if (grew) replyBaselineGrowthScans += 1;
+    else if (!added) replyBaselineGrowthScans = 0;
+    const growthConfirmed = Boolean(result.generating) && replyBaselineGrowthScans >= 2;
+    if (added && (replyAwaitingReply || (growthConfirmed && !speechStartupCycleActive)) &&
         !(added.length > 4000 && !result.generating)) {
       replyBaselineDone = true;
       replySnapshot = start;
       replyPending = added;
       replyPendingConfirmed = true;
       replyPendingSawGenerating = Boolean(result.generating);
+      replyPendingGrowthScans = replyBaselineGrowthScans;
       replyStableScans = 0;
       replyUserKey = userKey;
       replyDiag('baseline-to-pending', result, { grew });
+      finishSpeechStartupCycle();
       return;
     }
 
@@ -1634,22 +1678,28 @@ async function detectChatReplyInner() {
       replySnapshot = current;
       replyUserKey = userKey;
       replyDiag('baseline-done', result);
+      finishSpeechStartupCycle();
     }
     return;
   }
 
   if (replyUserKey && userKey && userKey !== replyUserKey) {
-    replyAwaitingReply = true;
+    markReplyAwaiting(now);
     replyDiag('user-sent', result);
   }
   if (userKey) replyUserKey = userKey;
 
   if (current === replySnapshot) {
     if (replyPending) {
+      // 読みかけが消えて基準に戻った。古い送信観測も一緒に捨てる。
+      // （送信直後で返信がまだ無い間は読みかけが無いので消さない）
       replyPending = '';
       replyPendingConfirmed = false;
       replyPendingSawGenerating = false;
+      replyPendingGrowthScans = 0;
       replyStableScans = 0;
+      clearReplyAwaiting();
+      replyDiag('pending-vanished', result);
     }
     return;
   }
@@ -1659,13 +1709,17 @@ async function detectChatReplyInner() {
     if (!added) return;
     if (!replyPending && added.length > 4000 && !replyAwaitingReply && !result.generating) {
       replySnapshot = current;
+      replyPendingGrowthScans = 0;
+      clearReplyAwaiting();
       replyDiag('absorb-large', result);
       return;
     }
     if (added === replyPending) {
       if (result.generating) {
-        replyPendingConfirmed = true;
+        // 生成中表示だけでは確定しない。確定は送信観測か、
+        // 生成中の複数回成長（下の増分処理）でのみ行う。
         replyPendingSawGenerating = true;
+        if (replyAwaitingReply) replyPendingConfirmed = true;
         replyStableScans = 0;
         return;
       }
@@ -1681,9 +1735,10 @@ async function detectChatReplyInner() {
         replyPending = '';
         replyPendingConfirmed = false;
         replyPendingSawGenerating = false;
+        replyPendingGrowthScans = 0;
         replyStableScans = 0;
+        clearReplyAwaiting();
         if (confirmed) {
-          replyAwaitingReply = false;
           replyDiag('enqueue', result, { toReadLen: toRead.length });
           enqueueSpeech(toRead);
         } else {
@@ -1691,13 +1746,18 @@ async function detectChatReplyInner() {
         }
       }
     } else {
-      if (!replyPending) {
-        replyPendingConfirmed = Boolean(result.generating || replyAwaitingReply);
-        replyPendingSawGenerating = Boolean(result.generating);
-      } else if (result.generating || replyAwaitingReply) {
+      const grew = Boolean(replyPending) && added.length > replyPending.length &&
+        added.startsWith(replyPending);
+      if (grew) replyPendingGrowthScans += 1;
+      else replyPendingGrowthScans = 0;
+      if (result.generating) replyPendingSawGenerating = true;
+      // 初出の増分は、送信を見ていない限り未確認のままにする。
+      // 生成中に複数スキャンで伸び続けた場合だけ新しい返信と確定する。
+      if (replyAwaitingReply ||
+          (replyPendingSawGenerating && replyPendingGrowthScans >= 2)) {
         replyPendingConfirmed = true;
-        if (result.generating) replyPendingSawGenerating = true;
       }
+      replyDiag('pending-change', result, { grew, addedLen: added.length });
       replyPending = added;
       replyStableScans = 0;
     }
@@ -1711,14 +1771,15 @@ async function detectChatReplyInner() {
   if (replyPending && replyPendingConfirmed) {
     replyDiag('enqueue-nonprefix', result, { toReadLen: replyPending.length });
     enqueueSpeech(replyPending);
-    replyAwaitingReply = false;
   } else if (replyPending) {
     replyDiag('absorb-nonprefix', result, { absorbedLen: replyPending.length });
   }
   replyPending = '';
   replyPendingConfirmed = false;
   replyPendingSawGenerating = false;
+  replyPendingGrowthScans = 0;
   replyStableScans = 0;
+  clearReplyAwaiting();
   replySnapshot = current;
 }
 
