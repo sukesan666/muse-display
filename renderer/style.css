@@ -21,13 +21,18 @@ main { position: relative; width: 100%; height: 100%; background: #fff; }
   padding: 16px; color: #111827; font-size: 13px; background: #fff;
 }
 /* タイトルバー・タブバーは廃止。ボタン類（アイコンウィンドウ）は
-   チャット画面の右側中央に縦並びで浮かせる（右サイドパネルの閉じるボタンは上端なので隠れない）。
-   ユーザー依頼でボタンウィンドウも従来の2倍サイズ。 */
+   メインウィンドウの外・右側の別ウィンドウ（renderer/icon-window.html）に
+   出す。メイン画面側のボタン列は、状態（バッジ・オン／オフ等）と
+   既存のクリック処理をそのまま使うための保持用で、表示はしない。
+   外側ウィンドウのボタン操作はここへ転送され、状態は外側へ同期される。 */
 #window-buttons {
+  display: none !important;
   position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  width: 86px;
   max-height: calc(100vh - 12px); overflow-y: auto; overflow-x: hidden; z-index: 10;
-  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  flex-direction: column; align-items: center; gap: 4px;
   padding: 8px 6px;
+  transition: width 0.18s ease;
   /* フォルダーアイコン等の後ろのグレーを消し、すりガラス風に透かす */
   background: rgba(17, 24, 39, 0.28);
   backdrop-filter: blur(14px) saturate(1.4);
@@ -48,8 +53,41 @@ main { position: relative; width: 100%; height: 100%; background: #fff; }
   padding: 0;
 }
 #window-buttons button:hover { background: rgba(255, 255, 255, 0.18); }
+/* 畳む／広げるボタン。畳んだときは細い帯になり、帯全体がこのボタン
+   （クリックで広がる）。長さ（高さ）は広げたときと同じに保つ（JSで固定）。 */
+#btn-buttons-fold { width: 56px; height: 32px; font-size: 24px; line-height: 1; color: #9ca3af; }
+#window-buttons.folded { width: 44px; overflow: hidden; }
+#window-buttons.folded > :not(#btn-buttons-fold) { display: none; }
+#window-buttons.folded #btn-buttons-fold { flex: 1; width: 100%; height: auto; font-size: 28px; }
+/* 畳んでいても承認待ち・音声入力中は帯の色で分かるようにする */
+#window-buttons.folded:has(#approval-badge:not([hidden])) #btn-buttons-fold {
+  background: rgba(245, 158, 11, 0.45); color: #fff7ed; animation: pulse 0.8s infinite;
+}
+#window-buttons.folded:has(#btn-voice-input.listening) #btn-buttons-fold {
+  background: rgba(127, 29, 29, 0.75); color: #fee2e2;
+}
 #btn-folders { background: transparent !important; width: 72px; height: 64px; font-size: 42px; line-height: 1; }
 #window-buttons button.active { border-color: #6366f1; background: #312e81; color: #e0e7ff; }
+/* 音声入力（入れっぱなし）中はマイクボタンを赤く光らせる */
+#btn-voice-input.listening { border-color: #f87171; background: #7f1d1d; color: #fee2e2; animation: voice-input-pulse 1.4s ease-in-out infinite; }
+@keyframes voice-input-pulse { 50% { background: #991b1b; } }
+/* 途中経過は入力欄の上の中央に大きく出す（左下だとサイドバーや
+   入力欄と重なって確認できないため）。ドラッグで移動でき、位置は
+   保存される。ダブルクリックでこの既定位置に戻る（JS側）。 */
+#voice-input-interim {
+  position: absolute; left: 50%; bottom: 118px; transform: translateX(-50%);
+  z-index: 25;
+  width: max-content; max-width: min(720px, calc(100vw - 140px));
+  padding: 10px 16px; border-radius: 14px;
+  background: rgba(17, 24, 39, 0.88); color: #e5e7eb;
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  font-size: 17px; line-height: 1.5; text-align: center;
+  overflow-wrap: anywhere;
+  cursor: move; user-select: none; touch-action: none;
+}
+#voice-input-interim[hidden] { display: none; }
+body.icon-mode #voice-input-interim { display: none; }
 #approval-badge {
   position: absolute; top: -8px; right: -8px;
   min-width: 30px; height: 30px; line-height: 30px;
@@ -67,8 +105,8 @@ main { position: relative; width: 100%; height: 100%; background: #fff; }
    ネイティブメニューは文字サイズを変えられないため、大きい文字で
    読めるカスタム表示にする。アイコンウィンドウの左隣、右側中央に出す。 */
 #folder-dropdown {
-  position: absolute; top: 50%; right: 104px; transform: translateY(-50%); z-index: 20;
-  width: min(1120px, calc(100vw - 116px));
+  position: absolute; top: 50%; right: 12px; transform: translateY(-50%); z-index: 20;
+  width: min(1120px, calc(100vw - 24px));
   max-height: calc(100vh - 12px);
   overflow-y: auto;
   padding: 16px;

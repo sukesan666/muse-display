@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ずっと音声入力</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: "Yu Gothic UI", "Meiryo", sans-serif; margin: 0; padding: 16px; }
+  h1 { font-size: 18px; margin: 0 0 12px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  button { font-size: 15px; padding: 8px 16px; border-radius: 8px; cursor: pointer; }
+  #toggle.on { background: #d33; color: #fff; border-color: #d33; }
+  #status { font-size: 13px; opacity: .8; }
+  #dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #999; margin-right: 6px; }
+  #dot.live { background: #e33; animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  textarea { width: 100%; box-sizing: border-box; min-height: 45vh; font-size: 17px; line-height: 1.6; padding: 10px; }
+  #interim { min-height: 1.6em; font-size: 15px; opacity: .65; margin: 6px 0; }
+  label { font-size: 13px; }
+  .note { font-size: 12px; opacity: .7; margin-top: 10px; line-height: 1.7; }
+</style>
+</head>
+<body>
+<h1>🎤 ずっと音声入力</h1>
+<div class="row">
+  <button id="toggle">▶ 入れっぱなし開始</button>
+  <span><span id="dot"></span><span id="status">停止中</span></span>
+</div>
+<div class="row">
+  <button id="copy">📋 コピー</button>
+  <button id="clear">🗑 消す</button>
+  <label><input type="checkbox" id="newline" checked> 文ごとに改行</label>
+  <label><input type="checkbox" id="autocopy"> 確定したら自動コピー</label>
+</div>
+<div id="interim"></div>
+<textarea id="text" placeholder="ここに文字起こしが出ます"></textarea>
+<p class="note">
+  ・開始を押すとマイクが入りっぱなしになります。無音で止まっても自動で入れ直します。<br>
+  ・止めるのは「停止」ボタンを押したときだけです。<br>
+  ・Chromeで開いてください（音声認識はブラウザの機能を使います。ネット接続が必要です）。<br>
+  ・最初だけマイク許可が出ます。「許可」を選んでください。
+</p>
+<script>
+(function () {
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var toggleBtn = document.getElementById('toggle');
+  var statusEl = document.getElementById('status');
+  var dotEl = document.getElementById('dot');
+  var textEl = document.getElementById('text');
+  var interimEl = document.getElementById('interim');
+  var newlineEl = document.getElementById('newline');
+  var autocopyEl = document.getElementById('autocopy');
+
+  if (!SR) {
+    statusEl.textContent = 'このブラウザは音声認識に対応していません。Chromeで開いてください。';
+    toggleBtn.disabled = true;
+    return;
+  }
+
+  var wantOn = false;      // ユーザーが「入れっぱなし」を希望しているか
+  var rec = null;
+  var restartTimer = null;
+  var restartCount = 0;
+
+  function setStatus(s, live) {
+    statusEl.textContent = s;
+    dotEl.className = live ? 'live' : '';
+    toggleBtn.textContent = wantOn ? '⏹ 停止' : '▶ 入れっぱなし開始';
+    toggleBtn.className = wantOn ? 'on' : '';
+  }
+
+  function scheduleRestart(delay) {
+    if (!wantOn) return;
+    clearTimeout(restartTimer);
+    restartTimer = setTimeout(start, delay);
+  }
+
+  function start() {
+    if (!wantOn || rec) return;
+    rec = new SR();
+    rec.lang = 'ja-JP';
+    rec.continuous = true;       // 喋り終わっても止まらない
+    rec.interimResults = true;   // 途中経過も表示
+
+    rec.onstart = function () {
+      restartCount = 0;
+      setStatus('聞き取り中（入れっぱなし）', true);
+    };
+
+    rec.onresult = function (ev) {
+      var interim = '';
+      for (var i = ev.resultIndex; i < ev.results.length; i++) {
+        var r = ev.results[i];
+        if (r.isFinal) {
+          var t = r[0].transcript.trim();
+          if (t) {
+            textEl.value += t + (newlineEl.checked ? '\n' : '');
+            textEl.scrollTop = textEl.scrollHeight;
+            if (autocopyEl.checked) copyText();
+          }
+        } else {
+          interim += r[0].transcript;
+        }
+      }
+      interimEl.textContent = interim;
+    };
+
+    rec.onerror = function (ev) {
+      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+        wantOn = false;
+        setStatus('マイクが許可されていません。アドレスバーのマイクアイコンから許可してください。', false);
+        return;
+      }
+      // no-speech / network / aborted などは自動で入れ直す
+      setStatus('いったん止まりました（' + ev.error + '）— 自動で入れ直します', false);
+    };
+
+    rec.onend = function () {
+      rec = null;
+      interimEl.textContent = '';
+      if (wantOn) {
+        restartCount++;
+        // すぐ再開。連続で落ちる場合は少し待ってから
+        scheduleRestart(restartCount > 3 ? 1000 : 150);
+      } else {
+        setStatus('停止中', false);
+      }
+    };
+
+    try {
+      rec.start();
+    } catch (e) {
+      rec = null;
+      scheduleRestart(500);
+    }
+  }
+
+  function copyText() {
+    if (!textEl.value) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(textEl.value).catch(function () {});
+    } else {
+      textEl.select();
+      document.execCommand('copy');
+    }
+  }
+
+  toggleBtn.addEventListener('click', function () {
+    wantOn = !wantOn;
+    if (wantOn) {
+      setStatus('開始しています…', false);
+      start();
+    } else {
+      clearTimeout(restartTimer);
+      if (rec) { try { rec.stop(); } catch (e) {} }
+      setStatus('停止中', false);
+    }
+  });
+
+  document.getElementById('copy').addEventListener('click', function () {
+    copyText();
+    setStatus(wantOn ? 'コピーしました（聞き取り中）' : 'コピーしました', wantOn);
+  });
+  document.getElementById('clear').addEventListener('click', function () {
+    textEl.value = '';
+    interimEl.textContent = '';
+  });
+
+  setStatus('停止中', false);
+})();
+</script>
+</body>
+</html>

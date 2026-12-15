@@ -17,6 +17,8 @@ const jsFiles = [
   'main.js',
   'preload.js',
   'tts.js',
+  'voice-input.js',
+  'voice-worker.js',
   ...fs.readdirSync(rendererDir).filter((f) => f.endsWith('.js')).map((f) => path.join('renderer', f)),
   path.join('scripts', 'check.js'),
 ];

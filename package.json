@@ -9,6 +9,8 @@
       "main.js",
       "preload.js",
       "tts.js",
+      "voice-input.js",
+      "voice-worker.js",
       "renderer/**",
       "assets/**",
       "package.json"
@@ -19,10 +21,16 @@
       "target": [
         "dir"
       ]
-    }
+    },
+    "asarUnpack": [
+      "voice-worker.js",
+      "node_modules/sherpa-onnx-node/**",
+      "node_modules/sherpa-onnx-win-x64/**"
+    ]
   },
   "dependencies": {
-    "msedge-tts": "^2.1.1"
+    "msedge-tts": "^2.1.1",
+    "sherpa-onnx-node": "^2.0.4"
   },
   "description": "MuseLink専用 Muse表示アプリ（チャット＋承認フロート＋設定／Windows通知）",
   "devDependencies": {
@@ -42,5 +50,5 @@
     "dist:dir": "electron-builder --win dir",
     "start": "electron ."
   },
-  "version": "0.3.65"
+  "version": "0.3.80"
 }

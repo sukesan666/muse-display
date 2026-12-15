@@ -48,5 +48,19 @@ contextBridge.exposeInMainWorld('museDisplay', {
   closeSettings: () => ipcRenderer.invoke('settings:close'),
   notifySettingsChanged: () => ipcRenderer.invoke('settings:changed'),
   onSettingsChanged: (cb) => ipcRenderer.on('settings:changed', () => cb()),
+  setVoiceInput: (on, engine) => ipcRenderer.invoke('voice-input:set', on, engine),
+  voiceHasGeminiKey: () => ipcRenderer.invoke('voice-input:has-gemini-key'),
+  voiceSetGeminiKey: (key) => ipcRenderer.invoke('voice-input:set-gemini-key', key),
+  setVoiceInputPaused: (paused) => ipcRenderer.invoke('voice-input:pause', paused),
+  sendVoiceAudio: (chunk) => ipcRenderer.send('voice-input:audio', chunk),
+  onVoiceInputEvent: (cb) => ipcRenderer.on('voice-input:event', (_event, ev) => cb(ev)),
   onChatZoomKey: (cb) => ipcRenderer.on('chat:zoom-key', (_event, action) => cb(action)),
+  // アイコンウィンドウ（メインウィンドウ右外の別ウィンドウ）との橋渡し。
+  // ボタン操作はメイン画面へ転送して既存の処理をそのまま使う。
+  sendIconWindowAction: (action) => ipcRenderer.invoke('icon-window:action', action),
+  onIconWindowAction: (cb) => ipcRenderer.on('icon-window:action', (_event, action) => cb(action)),
+  sendIconWindowState: (state) => ipcRenderer.invoke('icon-window:state', state),
+  onIconWindowState: (cb) => ipcRenderer.on('icon-window:state', (_event, state) => cb(state)),
+  requestIconWindowState: () => ipcRenderer.invoke('icon-window:request-state'),
+  dragMainWindow: (dx, dy) => ipcRenderer.send('icon-window:drag', { dx, dy }),
 });

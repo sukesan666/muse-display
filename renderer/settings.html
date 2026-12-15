@@ -115,6 +115,27 @@
     </div>
   </div>
   <div id="speech-status" class="hint"></div>
+  <div class="field">
+    <label for="voice-input-engine">🎤 音声入力エンジン（入れっぱなし）</label>
+    <select id="voice-input-engine">
+      <option value="reazon">ReazonSpeech（既定・軽くて速い、句読点なし）</option>
+      <option value="whisper-turbo">Whisper large-v3-turbo（高精度・句読点あり）</option>
+      <option value="gemini-transcribe">Gemini Transcribe 1（クラウド・最高精度・有料）</option>
+    </select>
+    <div class="hint">ReazonSpeech と Whisper はローカル認識で音声はPCの外へ出ません。Whisperは初回だけモデル（約1GB）をダウンロードし、文ごとに数秒かかることがあります。Gemini は話した区間の音声を Google へ送って文字にします（ネット接続とAPIキーが必要、有料：1時間あたり約0.19ドル、無料枠あり）。切り替えは音声入力中でも即時反映されます。</div>
+  </div>
+  <div class="field">
+    <label for="voice-gemini-key">Gemini APIキー（音声入力で Gemini を使うとき）</label>
+    <div class="row">
+      <input id="voice-gemini-key" type="password" autocomplete="off" placeholder="Gemini用（未設定）">
+      <button id="btn-save-gemini-key">キーを保存</button>
+    </div>
+    <div class="hint">Google AI Studio で発行したキー。暗号化して保存します（空で保存すると削除）。</div>
+  </div>
+  <div class="field row">
+    <label class="check"><input id="voice-input-auto-send" type="checkbox"> 喋り終わって5秒無音でEnter送信する</label>
+  </div>
+  <div class="hint">音声入力で入った文だけが対象です。途中で喋ると数え直し、入力欄を手で直した場合は自動送信しません。</div>
 </section>
 <section id="panel-phrases" role="tabpanel" hidden>
   <div class="field">

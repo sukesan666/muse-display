@@ -4,6 +4,7 @@ const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const tts = require('./tts');
+const { createVoiceInput } = require('./voice-input');
 
 // 承認コンソールのURLは個人の接続先を含むため、コードには埋め込まない。
 // 環境変数 MUSE_DISPLAY_APPROVAL_URL、または approval-url.txt
@@ -135,6 +136,11 @@ let chatBounds = null;
 let iconBounds = null;
 let settingsWin = null;
 let approvalFloatWin = null;
+// アイコンウィンドウ（ボタン列）。メインウィンドウの外・右側に別ウィンドウで
+// 出し、メインの移動・リサイズに追従させる。ボタン処理の実体はメイン画面側。
+let iconWindow = null;
+let iconWindowFolded = false;
+let lastIconWindowState = null;
 let approvalPendingState = false;
 let approvalPendingSignature = '';
 // 手動で閉じた承認と同じ署名の間は、定期通知でピルを出し直さない。
@@ -1041,32 +1047,38 @@ function saveTtsSettings(settings) {
     fs.writeFileSync(ttsSettingsPath(), JSON.stringify(settings, null, 2));
   } catch { /* 保存失敗で落とさない */ }
 }
-let openaiKeyMemory = '';
-function getOpenaiApiKey() {
-  if (openaiKeyMemory) return openaiKeyMemory;
-  const enc = loadTtsSettings().openaiKeyEnc;
-  if (!enc) return '';
-  try {
-    if (safeStorage.isEncryptionAvailable()) {
-      openaiKeyMemory = safeStorage.decryptString(Buffer.from(enc, 'base64'));
-    }
-  } catch { openaiKeyMemory = ''; }
-  return openaiKeyMemory;
+// APIキー（OpenAI TTS 用・Gemini 文字起こし用）は safeStorage で暗号化して
+// tts-settings.json に保存する。暗号化できない環境では平文保存せず、
+// この起動中だけ保持する。
+function createSecretKey(field) {
+  let memory = '';
+  return {
+    get() {
+      if (memory) return memory;
+      const enc = loadTtsSettings()[field];
+      if (!enc) return '';
+      try {
+        if (safeStorage.isEncryptionAvailable()) {
+          memory = safeStorage.decryptString(Buffer.from(enc, 'base64'));
+        }
+      } catch { memory = ''; }
+      return memory;
+    },
+    set(key) {
+      memory = String(key || '').trim();
+      const settings = loadTtsSettings();
+      if (memory && safeStorage.isEncryptionAvailable()) {
+        settings[field] = safeStorage.encryptString(memory).toString('base64');
+      } else {
+        delete settings[field];
+      }
+      saveTtsSettings(settings);
+      return Boolean(memory);
+    },
+  };
 }
-function setOpenaiApiKey(key) {
-  openaiKeyMemory = String(key || '').trim();
-  const settings = loadTtsSettings();
-  if (!openaiKeyMemory) {
-    delete settings.openaiKeyEnc;
-  } else if (safeStorage.isEncryptionAvailable()) {
-    settings.openaiKeyEnc = safeStorage.encryptString(openaiKeyMemory).toString('base64');
-  } else {
-    // 暗号化できない環境では平文保存せず、この起動中だけ保持する
-    delete settings.openaiKeyEnc;
-  }
-  saveTtsSettings(settings);
-  return Boolean(openaiKeyMemory);
-}
+const openaiApiKey = createSecretKey('openaiKeyEnc');
+const geminiApiKey = createSecretKey('geminiKeyEnc');
 
 // OSにインストールされているフォント全部（ファミリー名）を取得する。
 // Windowsでは System.Drawing の InstalledFontCollection を使う。結果はキャッシュする。
@@ -1099,6 +1111,107 @@ function listOsFonts() {
   });
 }
 
+// ---- アイコンウィンドウ（メインウィンドウ右外） ----
+const ICON_WINDOW_WIDTH = 98;
+const ICON_WINDOW_FOLDED_WIDTH = 56;
+const ICON_WINDOW_GAP = 6;
+const ICON_WINDOW_MAX_HEIGHT = 980;
+function iconWindowBounds() {
+  const main = win.getBounds();
+  const area = screen.getDisplayMatching(main).workArea;
+  const width = iconWindowFolded ? ICON_WINDOW_FOLDED_WIDTH : ICON_WINDOW_WIDTH;
+  const height = Math.max(200, Math.min(main.height, area.height, ICON_WINDOW_MAX_HEIGHT));
+  // メインウィンドウの右外へ。画面右端に収まらないとき（最大化時など）は
+  // 見えなくならないよう作業領域の右端に寄せる（その場合は右端に重なる）。
+  let x = main.x + main.width + ICON_WINDOW_GAP;
+  if (x + width > area.x + area.width) x = area.x + area.width - width;
+  x = Math.max(area.x, x);
+  let y = Math.round(main.y + (main.height - height) / 2);
+  y = Math.min(Math.max(y, area.y), area.y + area.height - height);
+  return { x: Math.round(x), y, width, height: Math.round(height) };
+}
+// raise=false は1秒ごとの見張りから。そのときは前面へ出し直さない。
+function positionIconWindow(raise = true) {
+  if (!iconWindow || iconWindow.isDestroyed()) return;
+  if (!win || win.isDestroyed() || iconMode || win.isMinimized() || !win.isVisible()) {
+    if (iconWindow.isVisible()) iconWindow.hide();
+    return;
+  }
+  // 1秒ごとに呼ばれるので、変わったときだけ触る。毎回 setAlwaysOnTop・
+  // moveTop でウィンドウの重なり順を変えると、設定ウィンドウ等で開いた
+  // 選択欄（<select>）の一覧がすぐ閉じてしまう（2026-12-15 実機で再現）。
+  const onTop = win.isAlwaysOnTop();
+  if (iconWindow.isAlwaysOnTop() !== onTop) iconWindow.setAlwaysOnTop(onTop);
+  const next = iconWindowBounds();
+  const cur = iconWindow.getBounds();
+  // 画面の拡大率によっては設定値と読み戻しが1px程度ずれるので、差が
+  // 小さいときは動いていない扱いにする（毎秒動かし直さないため）
+  const off = (a, b) => Math.abs(a - b) > 2;
+  const moved = off(next.x, cur.x) || off(next.y, cur.y)
+    || off(next.width, cur.width) || off(next.height, cur.height);
+  if (moved) iconWindow.setBounds(next);
+  const wasHidden = !iconWindow.isVisible();
+  if (wasHidden) iconWindow.showInactive();
+  // メインが前面に来た後でも右外／右端で見えるよう、前面へ戻す
+  // （フォーカスは奪わない）。動いた・出し直したとき、または
+  // ウィンドウ操作（フォーカス・表示・移動など）のときだけ行う。
+  if (raise || moved || wasHidden) {
+    try { iconWindow.moveTop(); } catch { /* 続行 */ }
+  }
+}
+function createIconWindow() {
+  if (iconWindow && !iconWindow.isDestroyed()) { positionIconWindow(); return iconWindow; }
+  if (!win || win.isDestroyed()) return null;
+  iconWindow = new BrowserWindow({
+    ...iconWindowBounds(),
+    // 親ウィンドウにすると、最大化時など右端に重なってもメインの
+    // 後ろに隠れない（別ウィンドウのままだとメインを前面に出した
+    // 瞬間にアイコンウィンドウが裏へ回って消えたように見えた）。
+    parent: win,
+    frame: false,
+    titleBarStyle: 'hidden',
+    transparent: true,
+    backgroundMaterial: 'none',
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    roundedCorners: false,
+    thickFrame: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    skipTaskbar: true,
+    show: false,
+    alwaysOnTop: win.isAlwaysOnTop(),
+    autoHideMenuBar: true,
+    title: 'MuseDisplay アイコン',
+    icon: APP_ICON,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      webviewTag: false,
+      backgroundThrottling: false,
+    },
+  });
+  iconWindow.setMenuBarVisibility(false);
+  setupHostContents(iconWindow.webContents);
+  iconWindow.loadFile(path.join(__dirname, 'renderer', 'icon-window.html'));
+  iconWindow.once('ready-to-show', () => positionIconWindow());
+  // ready-to-show が来ない環境でも出しっぱなしにしないための保険
+  iconWindow.webContents.once('did-finish-load', () => positionIconWindow());
+  setTimeout(() => positionIconWindow(), 800);
+  setTimeout(() => positionIconWindow(), 2500);
+  iconWindow.on('closed', () => {
+    iconWindow = null;
+    // メインが生きているのに外側だけ閉じられたら出し直す
+    // （メイン終了時は win が先に null になるので復活しない）
+    if (win && !win.isDestroyed() && !iconMode) {
+      setTimeout(() => { if (win && !win.isDestroyed()) createIconWindow(); }, 500);
+    }
+  });
+  return iconWindow;
+}
+
 // アイコンだけのモードへ切り替える。小さいウィンドウに縮め、戻るときは
 // チャット表示時の位置・大きさへ復元する。モード自体も保存するので、
 // 次回起動時も同じモードで開く。
@@ -1128,6 +1241,8 @@ function setIconMode(enabled) {
     win.setMinimumSize(CHAT_MIN_WIDTH, CHAT_MIN_HEIGHT);
   }
   saveWindowState(true);
+  // アイコンモード中はアイコンウィンドウを隠し、チャット表示で右外へ戻す
+  positionIconWindow();
   return iconMode;
 }
 
@@ -1194,21 +1309,33 @@ function createWindow() {
   win.on('unmaximize', notifyMaximized);
   const onMainBoundsChanged = () => {
     saveWindowState();
+    positionIconWindow();
     if (approvalFloatWin && !approvalFloatWin.isDestroyed() && approvalFloatWin.isVisible()) {
       positionApprovalFloat();
     }
   };
   win.on('move', onMainBoundsChanged);
   win.on('resize', onMainBoundsChanged);
+  win.on('minimize', () => positionIconWindow());
   win.on('restore', () => {
+    positionIconWindow();
     if (approvalPendingState && !isApprovalSuppressed(approvalPendingSignature)) {
       showApprovalFloat({ auto: true });
     }
   });
+  win.on('show', () => positionIconWindow());
+  win.on('hide', () => positionIconWindow());
+  // アイコンウィンドウをメイン右外に出す（アイコンモード時は隠れたまま）
+  createIconWindow();
   win.on('close', () => saveWindowState(true));
-  win.on('focus', () => win.flashFrame(false));
+  win.on('focus', () => { win.flashFrame(false); positionIconWindow(); });
+  // 遷移時だけに頼らず、表示すべき間は定期的に出し直す
+  // （裏へ回る／隠れたままになる取りこぼし対策）。
+  const iconWindowTimer = setInterval(() => positionIconWindow(false), 1000);
+  win.once('closed', () => clearInterval(iconWindowTimer));
   win.on('closed', () => {
     win = null;
+    if (iconWindow && !iconWindow.isDestroyed()) iconWindow.close();
     if (settingsWin && !settingsWin.isDestroyed()) settingsWin.close();
     if (approvalFloatWin && !approvalFloatWin.isDestroyed()) approvalFloatWin.close();
   });
@@ -1372,7 +1499,7 @@ async function insertPhraseToChat(text, contents, params) {
         const pointed = atPoint && atPoint.closest ? atPoint.closest('input, textarea') : null;
         const el = pointed || document.activeElement;
         if (!el) return false;
-        if (el.id === 'speech-openai-key') return false;
+        if (el.id === 'speech-openai-key' || el.id === 'voice-gemini-key') return false;
         if (el.tagName === 'TEXTAREA') return true;
         if (el.tagName !== 'INPUT') return false;
         if (['text', 'search', ''].includes(el.type || '')) return true;
@@ -1598,8 +1725,39 @@ function customSoundData(name) {
   }
 }
 
+
+// マイク許可：音声入力（入れっぱなし）のマイク取得はメイン画面（file://）が
+// 行うのでそれを許可し、チャット側（muse.ai）のマイクボタンも使えるよう
+// そのオリジンも許可する。それ以外のオリジン・許可種別は許可しない。
+function setupMediaPermissions() {
+  const allowed = (permission, url) => permission === 'media'
+    && (String(url || '').startsWith('https://muse.ai/')
+      || String(url || '').startsWith('file://'));
+  for (const ses of [session.defaultSession, session.fromPartition('persist:chat')]) {
+    ses.setPermissionRequestHandler((_contents, permission, callback, details) => {
+      callback(allowed(permission, details && details.requestingUrl));
+    });
+    ses.setPermissionCheckHandler((_contents, permission, requestingOrigin, details) => (
+      allowed(permission, (details && details.requestingUrl) || requestingOrigin)
+    ));
+  }
+}
+
+// 音声入力（入れっぱなし）。認識結果はメイン画面へ 'voice-input:event' で送る
+const voiceInput = createVoiceInput((event) => {
+  if (win && !win.isDestroyed()) win.webContents.send('voice-input:event', event);
+}, app.getPath('userData'), () => geminiApiKey.get());
+ipcMain.handle('voice-input:set', (_event, on, engine) => { voiceInput.setOn(on, engine); });
+ipcMain.handle('voice-input:pause', (_event, paused) => { voiceInput.setPaused(paused); });
+// メイン画面で取得したマイク音声（16kHz mono Float32 PCM）を受け取る
+ipcMain.on('voice-input:audio', (_event, chunk) => {
+  if (chunk && chunk.byteLength) voiceInput.acceptAudio(Buffer.from(chunk));
+});
+app.on('will-quit', () => voiceInput.stop());
+
 app.whenReady().then(() => {
   if (!gotSingleInstanceLock) return;
+  setupMediaPermissions();
   // 起動時に MuseLink のファイル権限とフォルダー指定を読み取る
   refreshMuseLinkPolicy();
   loadRegisteredFolders(); // 古いフォルダー登録が残っていれば消す
@@ -1633,15 +1791,17 @@ app.whenReady().then(() => {
         baseUrl: payload && payload.baseUrl,
         voiceId: payload && payload.voiceId,
         text: payload && payload.text,
-        openaiApiKey: getOpenaiApiKey(),
+        openaiApiKey: openaiApiKey.get(),
       });
       return { ok: true, ...result };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   });
-  ipcMain.handle('tts:has-openai-key', () => Boolean(getOpenaiApiKey()));
-  ipcMain.handle('tts:set-openai-key', (_event, key) => setOpenaiApiKey(key));
+  ipcMain.handle('tts:has-openai-key', () => Boolean(openaiApiKey.get()));
+  ipcMain.handle('tts:set-openai-key', (_event, key) => openaiApiKey.set(key));
+  ipcMain.handle('voice-input:has-gemini-key', () => Boolean(geminiApiKey.get()));
+  ipcMain.handle('voice-input:set-gemini-key', (_event, key) => geminiApiKey.set(key));
   ipcMain.handle('approval:pending', (_event, pending, signature) => {
     const wasPending = approvalPendingState;
     const previousSignature = approvalPendingSignature;
@@ -1790,7 +1950,38 @@ app.whenReady().then(() => {
     if (!win) return false;
     win.setAlwaysOnTop(!win.isAlwaysOnTop());
     saveWindowState(true);
+    positionIconWindow(); // アイコンウィンドウの最前面も合わせる
     return win.isAlwaysOnTop();
+  });
+  // アイコンウィンドウ（右外）: 操作をメイン画面へ転送し、状態を外側へ同期する
+  ipcMain.handle('icon-window:action', (_event, action) => {
+    if (typeof action !== 'string' || !win || win.isDestroyed()) return false;
+    win.webContents.send('icon-window:action', action);
+    return true;
+  });
+  ipcMain.handle('icon-window:state', (_event, state) => {
+    if (!state || typeof state !== 'object') return false;
+    lastIconWindowState = state;
+    const folded = state.folded === true;
+    const foldedChanged = folded !== iconWindowFolded;
+    iconWindowFolded = folded;
+    if (iconWindow && !iconWindow.isDestroyed()) {
+      iconWindow.webContents.send('icon-window:state', state);
+    }
+    // 畳む／広げるで幅が変わる。長さ（高さ）は変えない
+    if (foldedChanged) positionIconWindow();
+    return true;
+  });
+  ipcMain.handle('icon-window:request-state', () => lastIconWindowState);
+  ipcMain.on('icon-window:drag', (_event, delta) => {
+    // アイコンウィンドウのドラッグハンドルでメインウィンドウごと動かす
+    if (!win || win.isDestroyed() || iconMode || win.isMaximized() || win.isMinimized()) return;
+    const dx = delta && Number.isFinite(delta.dx) ? Math.round(delta.dx) : 0;
+    const dy = delta && Number.isFinite(delta.dy) ? Math.round(delta.dy) : 0;
+    if (!dx && !dy) return;
+    const b = win.getBounds();
+    win.setBounds({ ...b, x: b.x + dx, y: b.y + dy });
+    positionIconWindow();
   });
   ipcMain.handle('window:always-on-top', () => (win ? win.isAlwaysOnTop() : false));
   ipcMain.handle('shell:open-approval', () => shell.openExternal(APPROVAL_URL));

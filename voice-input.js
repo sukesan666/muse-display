@@ -1,0 +1,419 @@
+'use strict';
+// 音声入力（入れっぱなし）：ローカル認識 sherpa-onnx + Silero VAD。
+// エンジンは選択式で、既定は ReazonSpeech k2 v2（日本語専用・int8、軽くて速い）、
+// 高精度は Whisper large-v3-turbo（int8、句読点あり、文ごとに数秒かかることがある）。
+// この2つは無料・オフラインで、音声はPCの外へ出ない。
+// 3つ目の Gemini Transcribe 1 はクラウド（有料・APIキー必須）で、区切った
+// 区間の音声を Google の Gemini API へ送って文字にする（下の transcribeWithGemini）。
+//
+// 以前の方式が使えなかった理由（2026-12-15 確認）：
+// - Chromium の音声認識（webkitSpeechRecognition）は Electron では
+//   「network」エラーになり使えない（GoogleのサービスはChrome本体向け）。
+// - Windows標準の音声認識（System.Speech）は日本語エンジンが無い環境では
+//   起動できず、精度も低い。
+//
+// 構成：
+// - マイク取得はメイン画面（renderer）が getUserMedia で行い、16kHz mono
+//   Float32 PCM を IPC 経由でここへ送る（acceptAudio）。
+// - 認識は子プロセス（voice-worker.js、ELECTRON_RUN_AS_NODE）で行い、
+//   VADで文を切って確定文を返す。デコードでメインを止めない。
+// - モデルは初回だけダウンロードして userData/voice-models に置く
+//   （ReazonSpeech 約160MB／Whisper large-v3-turbo 約1GB）。配布物には
+//   含めない。2回目以降はオフラインで動く。
+const { spawn } = require('child_process');
+const fs = require('fs');
+const https = require('https');
+const path = require('path');
+
+const MODEL_NAME = 'sherpa-onnx-zipformer-ja-reazonspeech-2024-08-01';
+// 公式アーカイブ（.tar.bz2）は fp32 も含んで約713MBあるため、必要な
+// ファイルだけを Hugging Face の同名モデルリポジトリから個別に取る（約170MB）。
+const MODEL_BASE = 'https://huggingface.co/DeL-TaiseiOzaki/sherpa-onnx-zipformer-ja-reazonspeech-2024-08-01/resolve/main';
+const VAD_URL = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx';
+// [保存名, ダウンロード元ファイル名]
+const MODEL_FILES = [
+  ['encoder-epoch-99-avg-1.int8.onnx', 'encoder-epoch-99-avg-1.int8.onnx'],
+  ['decoder-epoch-99-avg-1.onnx', 'decoder-epoch-99-avg-1.onnx'],
+  ['joiner-epoch-99-avg-1.onnx', 'joiner-epoch-99-avg-1.onnx'],
+  ['tokens.txt', 'tokens.txt'],
+];
+// Whisper large-v3-turbo（多言語・int8）。公式の sherpa-onnx 向け変換
+// （csukuangfj/sherpa-onnx-whisper-turbo）から必要なファイルだけ取る。
+// whisper.cpp サイドカー案も検討したが、既存の sherpa-onnx ワーカー＋VAD を
+// そのまま使えるこちらにした（別バイナリの同梱・管理が不要で壊れにくい）。
+const ENGINES = {
+  reazon: {
+    label: 'ReazonSpeech',
+    dir: MODEL_NAME,
+    base: MODEL_BASE,
+    files: MODEL_FILES,
+    sizeLabel: '約160MB',
+  },
+  'whisper-turbo': {
+    label: 'Whisper large-v3-turbo',
+    dir: 'sherpa-onnx-whisper-turbo',
+    base: 'https://huggingface.co/csukuangfj/sherpa-onnx-whisper-turbo/resolve/main',
+    files: [
+      ['turbo-encoder.int8.onnx', 'turbo-encoder.int8.onnx'],
+      ['turbo-decoder.int8.onnx', 'turbo-decoder.int8.onnx'],
+      ['turbo-tokens.txt', 'turbo-tokens.txt'],
+    ],
+    sizeLabel: '約1GB',
+  },
+  // クラウド（Google の Gemini API、有料・APIキー必須・音声は Google へ送られる）。
+  // 区切り（VAD）はローカルで行い、話した区間の音声だけを送る。
+  'gemini-transcribe': {
+    label: 'Gemini Transcribe 1',
+    dir: 'gemini-transcribe', // モデル不要（VADだけ使う）
+    base: '',
+    files: [],
+    sizeLabel: '',
+    cloud: true,
+  },
+};
+
+// ---- Gemini Transcribe 1（2026-12 公開）----
+// 確認済み（AI Studio の Gemini API ドキュメント）：モデル名 gemini-transcribe-1、
+// POST /v1beta/interactions、ヘッダー x-goog-api-key、
+// generation_config.transcription_config.language_codes（BCP-47、日本語は ja-JP）、
+// mode は "smart"（句読点・整形あり）か verbatim（既定）、
+// 応答の本文は steps[0].content[0].text（SDKでは output_text）。
+// 未確認（推測）：音声をリクエストに直接入れる書き方。ドキュメントの REST 例は
+// Files API の uri 渡しだけなので、まず Interactions に { type:'audio', data, mime_type }
+// で送り、形が合わず 400 になったら generateContent の inline_data で送り直す。
+const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta';
+const GEMINI_MODEL = 'gemini-transcribe-1';
+let geminiRoute = 'interactions'; // 通った方を覚える
+
+function geminiText(json) {
+  if (!json || typeof json !== 'object') return '';
+  if (typeof json.output_text === 'string') return json.output_text;
+  const parts = [];
+  for (const step of json.steps || []) {
+    for (const c of step.content || []) if (typeof c.text === 'string') parts.push(c.text);
+  }
+  for (const cand of json.candidates || []) {
+    for (const part of (cand.content && cand.content.parts) || []) {
+      if (typeof part.text === 'string') parts.push(part.text);
+    }
+  }
+  return parts.join('');
+}
+
+async function geminiPost(url, apiKey, body) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    let json = null;
+    try { json = await res.json(); } catch { json = null; }
+    return { status: res.status, json };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function transcribeWithGemini(wavBase64, apiKey) {
+  const viaInteractions = () => geminiPost(`${GEMINI_API}/interactions`, apiKey, {
+    model: GEMINI_MODEL,
+    input: [{ type: 'audio', data: wavBase64, mime_type: 'audio/wav' }],
+    generation_config: { transcription_config: { language_codes: ['ja-JP'], mode: 'smart' } },
+  });
+  const viaGenerateContent = () => geminiPost(
+    `${GEMINI_API}/models/${GEMINI_MODEL}:generateContent`, apiKey, {
+      contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/wav', data: wavBase64 } }] }],
+    });
+  let r = geminiRoute === 'interactions' ? await viaInteractions() : await viaGenerateContent();
+  if (r.status === 400 || r.status === 404) {
+    // リクエストの形が合わない可能性。もう一方の書き方で送り直す
+    const other = geminiRoute === 'interactions' ? viaGenerateContent : viaInteractions;
+    const r2 = await other();
+    if (r2.status === 200) geminiRoute = geminiRoute === 'interactions' ? 'generateContent' : 'interactions';
+    r = r2.status === 200 ? r2 : r;
+  }
+  if (r.status !== 200) {
+    const msg = r.json && r.json.error && r.json.error.message ? r.json.error.message : '';
+    const err = new Error(`HTTP ${r.status}${msg ? ' ' + msg : ''}`);
+    err.status = r.status;
+    throw err;
+  }
+  return geminiText(r.json).trim();
+}
+const DEFAULT_ENGINE = 'reazon';
+
+function download(url, dest, onProgress) {
+  return new Promise((resolve, reject) => {
+    const request = (target, redirects) => {
+      https.get(target, { headers: { 'User-Agent': 'MuseDisplay' } }, (res) => {
+        if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
+          res.resume();
+          if (redirects >= 5) { reject(new Error('リダイレクトが多すぎます')); return; }
+          request(res.headers.location, redirects + 1);
+          return;
+        }
+        if (res.statusCode !== 200) {
+          res.resume();
+          reject(new Error(`HTTP ${res.statusCode}`));
+          return;
+        }
+        const total = Number(res.headers['content-length'] || 0);
+        let received = 0;
+        let lastPct = -1;
+        const tmp = dest + '.part';
+        const out = fs.createWriteStream(tmp);
+        res.on('data', (chunk) => {
+          received += chunk.length;
+          if (total && onProgress) {
+            const pct = Math.floor((received / total) * 100);
+            if (pct !== lastPct) { lastPct = pct; onProgress(pct); }
+          }
+        });
+        res.pipe(out);
+        out.on('finish', () => {
+          out.close(() => {
+            try { fs.renameSync(tmp, dest); resolve(); } catch (err) { reject(err); }
+          });
+        });
+        out.on('error', reject);
+        res.on('error', reject);
+      }).on('error', reject);
+    };
+    request(url, 0);
+  });
+}
+
+// send(event) でメイン画面へ送る。setOn/setPaused/acceptAudio/stop を返す。
+// getGeminiKey() は Gemini APIキー（未設定なら空文字）を返す。
+function createVoiceInput(send, userDataDir, getGeminiKey = () => '') {
+  const modelsRoot = path.join(userDataDir, 'voice-models');
+  const vadPath = path.join(modelsRoot, 'silero_vad.onnx');
+
+  let engine = DEFAULT_ENGINE;
+  let generation = 0; // エンジン切替で増やし、古い起動処理を無効化する
+  let proc = null;
+  let wantOn = false;
+  let paused = false;
+  let preparing = null;
+  let restartTimer = null;
+  let restartDelay = 1000;
+
+  function engineConfig() { return ENGINES[engine] || ENGINES[DEFAULT_ENGINE]; }
+  function modelDir() { return path.join(modelsRoot, engineConfig().dir); }
+
+  // Gemini の結果は届いた順に出す（区間ごとの通信は直列にする）
+  let cloudChain = Promise.resolve();
+  function transcribeSegment(ev, gen) {
+    cloudChain = cloudChain.then(async () => {
+      if (gen !== generation || !wantOn) return;
+      const apiKey = getGeminiKey();
+      if (!apiKey) {
+        send({ type: 'error', error: 'no-key', message: 'Gemini APIキーが設定されていません' });
+        return;
+      }
+      try {
+        const text = await transcribeWithGemini(String(ev.wav || ''), apiKey);
+        if (gen !== generation || !wantOn) return;
+        if (text) send({ type: 'final', text });
+      } catch (err) {
+        const status = err && err.status;
+        send({
+          type: 'error',
+          // キーが無効な場合、Gemini API は 400（API key not valid）を返すこともある
+          error: status === 401 || status === 403 || /api key/i.test(String(err && err.message))
+            ? 'bad-key' : status === 429 ? 'quota' : 'cloud',
+          message: String(err && err.message || err).slice(0, 200),
+        });
+      }
+    });
+  }
+
+  function modelFileExists(file) {
+    if (fs.existsSync(path.join(modelDir(), file))) return true;
+    // joiner は int8 版が置いてあればそれでよい（ワーカー側で選ぶ）
+    if (file === 'joiner-epoch-99-avg-1.onnx') {
+      return fs.existsSync(path.join(modelDir(), 'joiner-epoch-99-avg-1.int8.onnx'));
+    }
+    return false;
+  }
+
+  function modelsReady() {
+    return fs.existsSync(vadPath)
+      && engineConfig().files.every(([f]) => modelFileExists(f));
+  }
+
+  async function ensureModels() {
+    if (modelsReady()) return;
+    fs.mkdirSync(modelsRoot, { recursive: true });
+    if (!fs.existsSync(vadPath)) {
+      send({ type: 'status', text: '音声認識モデルをダウンロードしています（VAD）' });
+      await download(VAD_URL, vadPath);
+    }
+    const cfg = engineConfig();
+    fs.mkdirSync(modelDir(), { recursive: true });
+    for (const [file, remote] of cfg.files) {
+      const dest = path.join(modelDir(), file);
+      if (modelFileExists(file)) continue;
+      const label = `${cfg.label}モデルをダウンロードしています（${cfg.sizeLabel}、初回だけ）`;
+      send({ type: 'status', text: `${label} ${file} 0%` });
+      await download(`${cfg.base}/${remote}`, dest, (pct) => {
+        send({ type: 'status', text: `${label} ${file} ${pct}%` });
+      });
+    }
+    if (!modelsReady()) throw new Error('モデルファイルが揃いませんでした');
+  }
+
+  function workerScriptPath() {
+    // パッケージ時は asar の外（app.asar.unpacked）の実ファイルを実行する
+    const here = __dirname;
+    const unpacked = here.replace(/app\.asar(?=$|[\\/])/, 'app.asar.unpacked');
+    const candidate = path.join(unpacked, 'voice-worker.js');
+    return fs.existsSync(candidate) ? candidate : path.join(here, 'voice-worker.js');
+  }
+
+  function writeControl(line) {
+    if (proc && proc.stdio[3] && proc.stdio[3].writable) {
+      try { proc.stdio[3].write(line + '\n'); } catch { /* 終了間際なら無視 */ }
+    }
+  }
+
+  function scheduleRestart() {
+    if (!wantOn || restartTimer) return;
+    send({ type: 'restarting', delayMs: restartDelay });
+    restartTimer = setTimeout(() => {
+      restartTimer = null;
+      start();
+    }, restartDelay);
+    restartDelay = Math.min(30000, restartDelay * 2);
+  }
+
+  async function start() {
+    if (!wantOn || proc || preparing) return;
+    const gen = generation;
+    const startEngine = engine;
+    preparing = (async () => {
+      try {
+        await ensureModels();
+      } catch (err) {
+        send({ type: 'error', error: 'model', message: String(err && err.message || err) });
+        scheduleRestart();
+        return;
+      }
+      if (!wantOn || proc || gen !== generation) return;
+      const startedAt = Date.now();
+      let child;
+      try {
+        child = spawn(process.execPath, [workerScriptPath(), startEngine, modelDir(), vadPath], {
+          windowsHide: true,
+          stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
+          env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+        });
+      } catch (err) {
+        send({ type: 'error', error: 'spawn', message: String(err && err.message || err) });
+        scheduleRestart();
+        return;
+      }
+      proc = child;
+      let buf = '';
+      let stderrTail = '';
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk) => {
+        buf += chunk;
+        let nl;
+        while ((nl = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line.startsWith('{')) continue;
+          let ev;
+          try { ev = JSON.parse(line); } catch { continue; }
+          if (ev.type === 'ready' && paused) writeControl('pause');
+          if (ev.type === 'segment') { transcribeSegment(ev, gen); continue; }
+          send(ev);
+        }
+      });
+      child.stdin.on('error', () => {});
+      if (child.stdio[3]) child.stdio[3].on('error', () => {});
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', (chunk) => { stderrTail = (stderrTail + chunk).slice(-500); });
+      child.on('error', (err) => {
+        send({ type: 'error', error: 'spawn', message: String(err && err.message || err) });
+      });
+      child.on('exit', (code) => {
+        if (proc !== child) return;
+        proc = null;
+        if (!wantOn) return;
+        if (Date.now() - startedAt > 30000) restartDelay = 1000;
+        send({ type: 'error', error: 'exited', message: `code=${code} ${stderrTail.trim()}`.trim() });
+        scheduleRestart();
+      });
+    })();
+    try { await preparing; } finally {
+      preparing = null;
+      // ダウンロード中にエンジンが切り替わっていたら、新しい方で起動し直す
+      if (wantOn && !proc && !restartTimer && gen !== generation) start();
+    }
+  }
+
+  function stopProcess() {
+    clearTimeout(restartTimer);
+    restartTimer = null;
+    const child = proc;
+    proc = null;
+    if (child) {
+      try { child.stdin.end(); } catch { /* 無視 */ }
+      setTimeout(() => { try { child.kill(); } catch { /* 無視 */ } }, 1500);
+    }
+  }
+
+  return {
+    // エンジン切替。オンの最中なら止めて新しいエンジンで起動し直す
+    // （モデルの初回ダウンロードが要る場合は進捗が status で出る）。
+    setEngine(next) {
+      if (!ENGINES[next] || next === engine) return;
+      engine = next;
+      generation += 1;
+      restartDelay = 1000;
+      stopProcess();
+      if (wantOn) start();
+    },
+    setOn(on, nextEngine) {
+      if (ENGINES[nextEngine] && nextEngine !== engine) {
+        engine = nextEngine;
+        generation += 1;
+        stopProcess();
+      }
+      wantOn = Boolean(on);
+      paused = false;
+      if (wantOn) {
+        restartDelay = 1000;
+        if (proc) {
+          writeControl('resume');
+          send({ type: 'ready' });
+        } else {
+          start();
+        }
+      } else {
+        stopProcess();
+      }
+    },
+    setPaused(value) {
+      paused = Boolean(value);
+      writeControl(paused ? 'pause' : 'resume');
+    },
+    // renderer から届く 16kHz mono Float32 PCM をワーカーへ流す
+    acceptAudio(buffer) {
+      if (!wantOn || paused || !proc || !proc.stdin.writable) return;
+      try { proc.stdin.write(buffer); } catch { /* 終了間際なら無視 */ }
+    },
+    stop() {
+      wantOn = false;
+      stopProcess();
+    },
+  };
+}
+
+module.exports = { createVoiceInput };

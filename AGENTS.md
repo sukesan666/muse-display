@@ -58,6 +58,8 @@
 | `main.js` | メインプロセス。ウィンドウ管理、通知、IPC、TTSの中継、MuseLink設定の読み取り、右クリックメニュー |
 | `preload.js` | `window.museDisplay` として画面側にAPIを公開。IPCを足したら・消したらここも直す |
 | `tts.js` | 音声合成（11種のエンジン） |
+| `voice-input.js` | 音声入力（入れっぱなし）。モデルの準備、認識ワーカーの起動、Gemini Transcribe 1（クラウド）への送信。Electronでは Chromium の音声認識（webkitSpeechRecognition）が `network` エラーで使えない（2026-12-15 確認） |
+| `voice-worker.js` | 音声入力の子プロセス。Silero VAD で区切り、ReazonSpeech / Whisper でローカル認識（Gemini のときは区切った音声を返すだけ） |
 | `renderer/renderer.js` | メイン画面。チャット、承認検知、選択肢検知、読み上げ、📁一覧 |
 | `renderer/approval-float.js` | 承認フロート（ピル） |
 | `renderer/settings.js` | 設定ウィンドウ |

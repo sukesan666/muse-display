@@ -1,0 +1,64 @@
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font-family: "Segoe UI", "Yu Gothic UI", sans-serif;
+  background: transparent;
+  color: #e5e7eb;
+  overflow: hidden;
+}
+/* メインウィンドウ右外のアイコンウィンドウ。ウィンドウ自体は角丸のため
+   透明だが、背景は不透明にする。半透明だと、右端でメインと重なったとき
+   上部にメインのタイトルバー等が透けて見えてしまう。 */
+#window-buttons {
+  position: absolute; inset: 0;
+  overflow-y: auto; overflow-x: hidden;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 8px 6px;
+  background: #111827;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  border-radius: 20px;
+  user-select: none;
+  scrollbar-width: none;
+}
+#window-buttons::-webkit-scrollbar { width: 0; height: 0; }
+#drag-handle {
+  width: 40px; height: 56px; line-height: 56px; flex: none;
+  text-align: center; color: #9ca3af; font-size: 26px; cursor: move;
+  touch-action: none;
+}
+#window-buttons button {
+  position: relative; flex: none;
+  background: transparent; color: #d1d5db; border: 1px solid transparent;
+  border-radius: 12px; width: 56px; height: 56px; font-size: 28px; cursor: pointer;
+  padding: 0;
+}
+#window-buttons button:hover { background: rgba(255, 255, 255, 0.18); }
+/* 畳む／広げる。畳むとウィンドウごと細い帯になり（メインプロセス側で
+   幅だけ変更、長さは同じ）、帯全体がこのボタンでクリックで広がる。 */
+#btn-buttons-fold { width: 56px; height: 32px; font-size: 24px; line-height: 1; color: #9ca3af; }
+#window-buttons.folded { overflow: hidden; padding: 8px 4px; }
+#window-buttons.folded > :not(#btn-buttons-fold) { display: none; }
+#window-buttons.folded #btn-buttons-fold { flex: 1; width: 100%; height: auto; font-size: 28px; }
+/* 畳んでいても承認待ち・音声入力中は帯の色で分かるようにする */
+#window-buttons.folded:has(#approval-badge:not([hidden])) #btn-buttons-fold {
+  background: rgba(245, 158, 11, 0.45); color: #fff7ed; animation: pulse 0.8s infinite;
+}
+#window-buttons.folded:has(#btn-voice-input.listening) #btn-buttons-fold {
+  background: rgba(127, 29, 29, 0.75); color: #fee2e2;
+}
+#btn-folders { background: transparent !important; width: 72px; height: 64px; font-size: 42px; line-height: 1; }
+#window-buttons button.active { border-color: #6366f1; background: #312e81; color: #e0e7ff; }
+#btn-voice-input.listening { border-color: #f87171; background: #7f1d1d; color: #fee2e2; animation: voice-input-pulse 1.4s ease-in-out infinite; }
+@keyframes voice-input-pulse { 50% { background: #991b1b; } }
+#approval-badge {
+  position: absolute; top: -8px; right: -8px;
+  min-width: 30px; height: 30px; line-height: 30px;
+  border-radius: 16px; background: #f59e0b; color: #111827;
+  font-size: 20px; font-weight: 800; text-align: center;
+  animation: pulse 0.8s infinite;
+}
+@keyframes pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.25); }
+}
+#btn-icon-mode img { width: 42px; height: 42px; border-radius: 10px; display: block; margin: auto; }

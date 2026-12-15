@@ -569,6 +569,45 @@ renderNotificationVolume();
 renderAudio();
 refreshVoices();
 
+// ---- 音声タブ：🎤音声入力エンジン（選択式、既定 ReazonSpeech） ----
+const voiceInputEngineSel = $('voice-input-engine');
+if (voiceInputEngineSel) {
+  const savedVoiceEngine = localStorage.getItem('museDisplayVoiceInputEngine');
+  voiceInputEngineSel.value = ['whisper-turbo', 'gemini-transcribe'].includes(savedVoiceEngine)
+    ? savedVoiceEngine : 'reazon';
+  voiceInputEngineSel.addEventListener('change', () => {
+    localStorage.setItem('museDisplayVoiceInputEngine', voiceInputEngineSel.value);
+    notifyChanged();
+  });
+}
+const geminiKeyInput = $('voice-gemini-key');
+if (geminiKeyInput && window.museDisplay.voiceSetGeminiKey) {
+  $('btn-save-gemini-key').addEventListener('click', async () => {
+    const key = geminiKeyInput.value.trim();
+    try {
+      const saved = await window.museDisplay.voiceSetGeminiKey(key);
+      geminiKeyInput.value = '';
+      geminiKeyInput.placeholder = saved ? 'Gemini用（設定済み）' : 'Gemini用（未設定）';
+      setStatus(saved ? 'Gemini APIキーを保存しました。' : 'Gemini APIキーを削除しました。');
+    } catch {
+      setStatus('Gemini APIキーの保存に失敗しました。');
+    }
+  });
+  window.museDisplay.voiceHasGeminiKey().then((has) => {
+    if (has) geminiKeyInput.placeholder = 'Gemini用（設定済み）';
+  }).catch(() => {});
+}
+const voiceInputAutoSendChk = $('voice-input-auto-send');
+if (voiceInputAutoSendChk) {
+  voiceInputAutoSendChk.checked =
+    localStorage.getItem('museDisplayVoiceInputAutoSend') !== '0';
+  voiceInputAutoSendChk.addEventListener('change', () => {
+    localStorage.setItem('museDisplayVoiceInputAutoSend',
+      voiceInputAutoSendChk.checked ? '1' : '0');
+    notifyChanged();
+  });
+}
+
 
 // ---- 入力文タブ：右クリックメニュー一番上の入力文 ----
 // localStorage に JSON 配列で保存し、変更をメイン画面へ通知する

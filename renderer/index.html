@@ -17,10 +17,12 @@
     <p>↻で再読み込みするか、↗でブラウザで開いてください。</p>
   </div>
   <div id="window-buttons">
+    <button id="btn-buttons-fold" title="アイコンウィンドウを畳む" aria-expanded="true">›</button>
     <div id="drag-handle" title="ドラッグで移動／ダブルクリックで最大化">⠿</div>
     <button id="btn-approval" title="承認フロートを開く">🛡️<span id="approval-badge" hidden>!</span></button>
     <button id="btn-speech-toggle" title="Museの返信の読み上げ オン／オフ">🗣</button>
     <button id="btn-speech-stop" title="読み上げを止める">⏹</button>
+    <button id="btn-voice-input" title="音声入力を入れっぱなしにする" aria-pressed="false">🎤</button>
     <button id="btn-folders" title="登録フォルダー（クリックで一覧、項目クリックでパスをチャットへ）">📁</button>
     <button id="btn-icon-mode" title="アイコンだけのモード（ミューズ君の絵＋状況説明）"><img src="../assets/icon.png" alt=""></button>
     <button id="btn-settings" title="設定">⚙</button>
@@ -35,6 +37,8 @@
   <!-- 登録フォルダーの一覧。ウィンドウは開かず、右上ボタン列の下に
        大きい文字のドロップダウンとして出す -->
   <div id="folder-dropdown" hidden role="menu" aria-label="登録フォルダー"></div>
+  <!-- 音声入力（入れっぱなし）の途中経過。確定した文はチャット入力欄へ入る -->
+  <div id="voice-input-interim" hidden aria-live="polite"></div>
   <!-- アイコンだけのモード。手元用の打鍵動画（assets/icon-typing.mp4、
        公開リポジトリには含めない）をループ再生し、無ければアイコン画像を出す。
        status.json の状況説明を一緒に出す。チャットWebViewは裏で生かしたまま
