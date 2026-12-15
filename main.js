@@ -90,6 +90,14 @@ function windowStatePath() {
   return path.join(app.getPath('userData'), 'window-state.json');
 }
 
+// 最小サイズはモード別。アイコンモードは絵＋状況説明だけなので
+// チャット表示（300×380）よりずっと小さくできる。共通の最小値のままだと
+// アイコンモードで 300×380 より縮められず、小さくした保存値も復元時に
+// 300×380 へ戻されてしまう。
+const CHAT_MIN_WIDTH = 300;
+const CHAT_MIN_HEIGHT = 380;
+const ICON_MIN_WIDTH = 160;
+const ICON_MIN_HEIGHT = 220;
 function loadWindowState() {
   try {
     const parsed = JSON.parse(fs.readFileSync(windowStatePath(), 'utf8'));
@@ -99,11 +107,11 @@ function loadWindowState() {
     parsed.height = clampDim(parsed.height, 380, 4320);
     if (!Number.isFinite(parsed.x) || Math.abs(parsed.x) >= 20000) delete parsed.x;
     if (!Number.isFinite(parsed.y) || Math.abs(parsed.y) >= 20000) delete parsed.y;
-    const sanitizeBounds = (b) => {
+    const sanitizeBounds = (b, minWidth, minHeight) => {
       if (!b || typeof b !== 'object' || Array.isArray(b)) return null;
       const out = {
-        width: clampDim(b.width, 300, 7680),
-        height: clampDim(b.height, 380, 4320),
+        width: clampDim(b.width, minWidth, 7680),
+        height: clampDim(b.height, minHeight, 4320),
       };
       if (!out.width || !out.height) return null;
       if (Number.isFinite(b.x) && Math.abs(b.x) < 20000) out.x = Math.round(b.x);
@@ -111,8 +119,8 @@ function loadWindowState() {
       return out;
     };
     parsed.iconMode = parsed.iconMode === true;
-    parsed.chatBounds = sanitizeBounds(parsed.chatBounds);
-    parsed.iconBounds = sanitizeBounds(parsed.iconBounds);
+    parsed.chatBounds = sanitizeBounds(parsed.chatBounds, CHAT_MIN_WIDTH, CHAT_MIN_HEIGHT);
+    parsed.iconBounds = sanitizeBounds(parsed.iconBounds, ICON_MIN_WIDTH, ICON_MIN_HEIGHT);
     return parsed;
   } catch {
     return {};
@@ -1111,11 +1119,13 @@ function setIconMode(enabled) {
       target.x = Math.min(Math.max(target.x ?? area.x, area.x), area.x + area.width - target.width);
       target.y = Math.min(Math.max(target.y ?? area.y, area.y), area.y + area.height - target.height);
     } catch { /* 画面情報が取れなければそのまま使う */ }
+    win.setMinimumSize(ICON_MIN_WIDTH, ICON_MIN_HEIGHT);
     win.setBounds(target);
   } else {
     iconBounds = win.getNormalBounds();
     iconMode = false;
     if (chatBounds) win.setBounds(chatBounds);
+    win.setMinimumSize(CHAT_MIN_WIDTH, CHAT_MIN_HEIGHT);
   }
   saveWindowState(true);
   return iconMode;
@@ -1148,8 +1158,8 @@ function createWindow() {
     height: initial.height || 620,
     x: initial.x,
     y: initial.y,
-    minWidth: 300,
-    minHeight: 380,
+    minWidth: iconMode ? ICON_MIN_WIDTH : CHAT_MIN_WIDTH,
+    minHeight: iconMode ? ICON_MIN_HEIGHT : CHAT_MIN_HEIGHT,
     frame: false,
     alwaysOnTop: saved.alwaysOnTop !== false,
     autoHideMenuBar: true,

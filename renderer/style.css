@@ -144,7 +144,7 @@ main { position: relative; width: 100%; height: 100%; background: #fff; }
   -webkit-app-region: drag;
   position: absolute; inset: 0; z-index: 30;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 10px; padding: 18px 16px;
+  gap: clamp(4px, 2.5vh, 10px); padding: clamp(8px, 4vh, 18px) clamp(8px, 5vw, 16px);
   background: #0a2a5e; color: #e5e7eb;
   user-select: none; text-align: center;
 }
@@ -202,16 +202,16 @@ body.icon-mode #window-buttons, body.icon-mode #folder-dropdown { display: none;
 @media (prefers-reduced-motion: reduce) {
   #icon-mode-figure, #icon-mode-image, #icon-mode-shadow { animation: none; }
 }
-#icon-mode-state { font-size: 28px; font-weight: 800; line-height: 1.2; }
+#icon-mode-state { font-size: clamp(15px, 8vw, 28px); font-weight: 800; line-height: 1.2; }
 #icon-mode-message {
-  font-size: 19px; line-height: 1.45; color: #dbeafe;
+  font-size: clamp(11px, 5vw, 19px); line-height: 1.45; color: #dbeafe;
   overflow-wrap: anywhere; white-space: pre-wrap;
 }
 #btn-icon-mode-exit {
   -webkit-app-region: no-drag;
-  margin-top: 4px; padding: 8px 16px;
+  margin-top: 4px; padding: clamp(4px, 2vh, 8px) clamp(10px, 5vw, 16px);
   background: rgba(255, 255, 255, 0.14); color: #e5e7eb;
   border: 1px solid rgba(191, 219, 254, 0.55); border-radius: 999px;
-  font-family: inherit; font-size: 16px; font-weight: 700; cursor: pointer;
+  font-family: inherit; font-size: clamp(12px, 4.5vw, 16px); white-space: nowrap; font-weight: 700; cursor: pointer;
 }
 #btn-icon-mode-exit:hover { background: rgba(255, 255, 255, 0.26); }
