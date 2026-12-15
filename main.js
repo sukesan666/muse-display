@@ -724,6 +724,7 @@ let approvalApiPendingAt = 0;
 let approvalApiSignature = '';
 let approvalApiBusy = false;
 let approvalApiDiagKey = '';
+let approvalApiUnauthShown = false;
 function approvalApiStateUrl() {
   try {
     if (APPROVAL_URL === 'https://example.invalid/approval') return '';
@@ -759,7 +760,7 @@ async function pollApprovalApi() {
   approvalApiBusy = true;
   try {
     const ses = session.fromPartition('persist:approval');
-    const res = await ses.fetch(url, { headers: { accept: 'application/json' } });
+    const res = await ses.fetch(url, { headers: { accept: 'application/json' }, cache: 'no-store' });
     if (!res.ok) {
       const key = 'http' + res.status;
       if (key !== approvalApiDiagKey) {
@@ -771,10 +772,20 @@ async function pollApprovalApi() {
     const data = await res.json().catch(() => null);
     const { count, signature } = extractPendingFromState(data);
     const keys = data && typeof data === 'object' ? Object.keys(data).join(',') : '';
-    const diagKey = count + '|' + keys;
+    const authenticated = Boolean(data && data.authenticated);
+    const diagKey = count + '|' + keys + '|' + authenticated;
     if (diagKey !== approvalApiDiagKey) {
       approvalApiDiagKey = diagKey;
-      approvalDiag('api-state', { count, keys });
+      approvalDiag('api-state', { count, keys, authenticated });
+    }
+    // ペアリングが切れていると、承認待ちがあっても状態に出てこない。
+    // その場合はピルではなく詳細表示でペアリングし直せるよう、
+    // 起動後1回だけフロートを開く（毎回開いて邪魔しない）。
+    if (!authenticated && !approvalApiUnauthShown) {
+      approvalApiUnauthShown = true;
+      approvalDiag('api-unauthenticated', {});
+      showApprovalFloat({ auto: false });
+      setApprovalFloatCollapsed(false);
     }
     approvalApiPendingCount = count;
     if (count > 0) {
