@@ -150,20 +150,78 @@ main { position: relative; width: 100%; height: 100%; background: #fff; }
 }
 #icon-mode[hidden] { display: none; }
 body.icon-mode #window-buttons, body.icon-mode #folder-dropdown { display: none; }
-/* ミューズ君の動き。外側（figure）で浮遊＋揺れ、絵自体で瞬き代わりの
-   短い潰し、足元の影は浮き具合に合わせて伸縮する。公式画像は使わず
-   自作アイコンにCSSアニメーションだけを付ける。 */
+/* ミューズ君の動き。絵の下にキーボードと両手を重ね、左右の手が交互に
+   キーを叩く動画っぽいアニメーションにする。公式画像は使わず自作アイコンと
+   CSSだけで描く。外側（figure）で小さく揺れ、絵自体で瞬き代わりの短い
+   潰し、足元の影は浮き具合に合わせて伸縮する。 */
 #icon-mode-figure {
+  position: relative;
   display: flex; flex-direction: column; align-items: center;
+  width: min(78vw, 320px);
   animation: muse-float 3.4s ease-in-out infinite;
   will-change: transform;
 }
 #icon-mode-image {
-  width: min(72vw, 300px); height: auto; max-height: 52vh;
+  width: 100%; height: auto; max-height: 46vh;
   object-fit: contain; border-radius: 28px;
   pointer-events: none;
   transform-origin: 50% 85%;
   animation: muse-blink 4.8s ease-in-out infinite;
+}
+
+/* キーボード。絵の手前に重ねて、ミューズ君が打っているように見せる */
+#icon-mode-laptop {
+  position: relative; z-index: 2;
+  width: 92%; margin-top: -16%;
+  padding: 4.5% 5% 5%;
+  border-radius: 10px 10px 16px 16px;
+  background: linear-gradient(180deg, #334155, #0f172a);
+  border: 1px solid rgba(191, 219, 254, 0.45);
+  box-shadow: 0 14px 24px rgba(2, 6, 23, 0.45), inset 0 1px 0 rgba(255,255,255,0.25);
+  transform: perspective(420px) rotateX(18deg);
+  transform-origin: 50% 0;
+}
+#icon-mode-keys {
+  display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px;
+}
+#icon-mode-keys span {
+  height: clamp(7px, 2.2vh, 13px); border-radius: 3px;
+  background: #e2e8f0;
+  box-shadow: 0 2px 0 #64748b;
+  animation: muse-key 0.9s steps(1, end) infinite;
+}
+#icon-mode-keys .key-wide { grid-column: span 2; }
+#icon-mode-keys .key-space { grid-column: span 6; }
+/* キーが順に光って、打鍵が進んでいるように見せる */
+#icon-mode-keys span:nth-child(3n) { animation-delay: 0.15s; }
+#icon-mode-keys span:nth-child(3n+1) { animation-delay: 0.45s; }
+#icon-mode-keys span:nth-child(4n) { animation-delay: 0.65s; }
+#icon-mode-keys span:nth-child(5n) { animation-delay: 0.3s; }
+@keyframes muse-key {
+  0%, 82%, 100% { background: #e2e8f0; transform: translateY(0); }
+  88%, 94% { background: #7dd3fc; transform: translateY(1px); }
+}
+/* 両手。左右交互に上下してキーを叩く */
+#icon-mode-hand-left, #icon-mode-hand-right {
+  position: absolute; top: -18%;
+  width: 17%; aspect-ratio: 1.25;
+  border-radius: 50% 50% 46% 46%;
+  background: radial-gradient(circle at 35% 30%, #ffffff, #bfdbfe 72%);
+  border: 2px solid rgba(30, 64, 175, 0.35);
+  box-shadow: 0 5px 8px rgba(2, 6, 23, 0.35);
+  will-change: transform;
+}
+#icon-mode-hand-left { left: 13%; animation: muse-type-left 0.42s ease-in-out infinite; }
+#icon-mode-hand-right { right: 13%; animation: muse-type-right 0.42s ease-in-out infinite; }
+@keyframes muse-type-left {
+  0%, 100% { transform: translate(0, 0) rotate(-7deg); }
+  35% { transform: translate(4%, 22%) rotate(3deg); }
+  62% { transform: translate(-3%, 7%) rotate(-3deg); }
+}
+@keyframes muse-type-right {
+  0%, 100% { transform: translate(-4%, 22%) rotate(-3deg); }
+  38% { transform: translate(3%, 4%) rotate(5deg); }
+  68% { transform: translate(0, 18%) rotate(-5deg); }
 }
 #icon-mode-shadow {
   width: 46%; height: 14px; margin-top: 10px;
@@ -190,6 +248,9 @@ body.icon-mode #window-buttons, body.icon-mode #folder-dropdown { display: none;
    揺れを大きく、エラー時は止める */
 #icon-mode[data-state="working"] #icon-mode-figure,
 #icon-mode[data-state="working"] #icon-mode-shadow { animation-duration: 2.1s; }
+#icon-mode[data-state="working"] #icon-mode-hand-left,
+#icon-mode[data-state="working"] #icon-mode-hand-right { animation-duration: 0.26s; }
+#icon-mode[data-state="working"] #icon-mode-keys span { animation-duration: 0.55s; }
 #icon-mode[data-state="waiting_approval"] #icon-mode-figure { animation: muse-float-call 1.7s ease-in-out infinite; }
 #icon-mode[data-state="waiting_approval"] #icon-mode-shadow { animation-duration: 1.7s; }
 @keyframes muse-float-call {
@@ -198,9 +259,13 @@ body.icon-mode #window-buttons, body.icon-mode #folder-dropdown { display: none;
 }
 #icon-mode[data-state="error"] #icon-mode-figure,
 #icon-mode[data-state="error"] #icon-mode-image,
-#icon-mode[data-state="error"] #icon-mode-shadow { animation: none; }
+#icon-mode[data-state="error"] #icon-mode-shadow,
+#icon-mode[data-state="error"] #icon-mode-hand-left,
+#icon-mode[data-state="error"] #icon-mode-hand-right,
+#icon-mode[data-state="error"] #icon-mode-keys span { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  #icon-mode-figure, #icon-mode-image, #icon-mode-shadow { animation: none; }
+  #icon-mode-figure, #icon-mode-image, #icon-mode-shadow,
+  #icon-mode-hand-left, #icon-mode-hand-right, #icon-mode-keys span { animation: none; }
 }
 #icon-mode-state { font-size: clamp(15px, 8vw, 28px); font-weight: 800; line-height: 1.2; }
 #icon-mode-message {
