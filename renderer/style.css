@@ -161,10 +161,14 @@ body.icon-mode #window-buttons, body.icon-mode #folder-dropdown { display: none;
   animation: muse-float 3.4s ease-in-out infinite;
   will-change: transform;
 }
-#icon-mode-image {
+#icon-mode-image, #icon-mode-video {
   width: 100%; height: auto; max-height: 46vh;
   object-fit: contain; border-radius: 28px;
   pointer-events: none;
+}
+#icon-mode-video { background: #fff; }
+#icon-mode-video[hidden], #icon-mode-image[hidden] { display: none; }
+#icon-mode-image {
   transform-origin: 50% 85%;
   animation: muse-icon-type 0.84s ease-in-out infinite;
 }

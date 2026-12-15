@@ -26,6 +26,8 @@ const iconModeStateEl = document.getElementById('icon-mode-state');
 const iconModeMessageEl = document.getElementById('icon-mode-message');
 const iconModeBtn = document.getElementById('btn-icon-mode');
 const iconModeExitBtn = document.getElementById('btn-icon-mode-exit');
+const iconModeVideoEl = document.getElementById('icon-mode-video');
+const iconModeImageEl = document.getElementById('icon-mode-image');
 
 // ---- 承認音（同梱の音声ファイル） ----
 let soundMuted = localStorage.getItem('museDisplaySoundMuted') === '1';
@@ -661,8 +663,20 @@ let fileStatus = null; // status.json の内容
 // アイコンだけのモード（ミューズ君の絵＋状況説明）。モードの保存と
 // ウィンドウの縮小・復元はメインプロセス側。ここでは表示だけ切り替える。
 let iconMode = false;
+// 打鍵動画は手元用ファイル（公開版には無い）。読めなければアイコン画像に戻す
+let iconModeVideoOk = true;
+function showIconModeFallback() {
+  iconModeVideoOk = false;
+  iconModeVideoEl.hidden = true;
+  iconModeImageEl.hidden = false;
+}
+iconModeVideoEl.addEventListener('error', showIconModeFallback, true);
 function renderIconMode() {
   iconModeEl.hidden = !iconMode;
+  if (iconModeVideoOk) {
+    if (iconMode) iconModeVideoEl.play().catch(() => {});
+    else iconModeVideoEl.pause();
+  }
   document.body.classList.toggle('icon-mode', iconMode);
   iconModeBtn.classList.toggle('active', iconMode);
   iconModeBtn.setAttribute('aria-pressed', String(iconMode));

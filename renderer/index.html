@@ -35,12 +35,14 @@
   <!-- 登録フォルダーの一覧。ウィンドウは開かず、右上ボタン列の下に
        大きい文字のドロップダウンとして出す -->
   <div id="folder-dropdown" hidden role="menu" aria-label="登録フォルダー"></div>
-  <!-- アイコンだけのモード。アプリのアイコン（ミューズ君の絵）をそのまま出し、
+  <!-- アイコンだけのモード。手元用の打鍵動画（assets/icon-typing.mp4、
+       公開リポジトリには含めない）をループ再生し、無ければアイコン画像を出す。
        status.json の状況説明を一緒に出す。チャットWebViewは裏で生かしたまま
        なので、承認検知・読み上げ・通知はそのまま動く。 -->
   <div id="icon-mode" hidden>
     <div id="icon-mode-figure">
-      <img id="icon-mode-image" src="../assets/icon.png" alt="ミューズ君">
+      <video id="icon-mode-video" src="../assets/icon-typing.mp4" poster="../assets/icon.png" muted loop playsinline preload="auto" aria-label="パソコンを打つミューズ君"></video>
+      <img id="icon-mode-image" src="../assets/icon.png" alt="ミューズ君" hidden>
       <div id="icon-mode-shadow" aria-hidden="true"></div>
     </div>
     <div id="icon-mode-state">待機中</div>
