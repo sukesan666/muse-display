@@ -636,9 +636,20 @@ function focusWindow() {
 // 後から通知をクリックしてもイベントが届かなくなることがある。
 const activeNotifications = new Set();
 const ACTIVE_NOTIFICATIONS_MAX = 30;
+// 同じ内容のトーストが短時間に繰り返し出ないようにする（検知側の署名の
+// 揺れや定期通知で同じ通知が連続するのを防ぐ最後の歯止め）。
+const recentNotificationAt = new Map();
+const NOTIFICATION_DEDUPE_MS = 60 * 1000;
 function showNotification({ title, body, fallbackBody, urgency, timeoutType, onClick }) {
   if (!Notification.isSupported()) return false;
   const text = (body ? String(body) : '').slice(0, 160);
+  const dedupeKey = title + '|' + (text || fallbackBody || '');
+  const now = Date.now();
+  if (now - (recentNotificationAt.get(dedupeKey) || 0) < NOTIFICATION_DEDUPE_MS) return false;
+  recentNotificationAt.set(dedupeKey, now);
+  for (const [key, at] of recentNotificationAt) {
+    if (now - at >= NOTIFICATION_DEDUPE_MS) recentNotificationAt.delete(key);
+  }
   const notification = new Notification({
     title,
     body: text || fallbackBody,
@@ -1222,8 +1233,15 @@ app.whenReady().then(() => {
   ipcMain.handle('tts:has-openai-key', () => Boolean(getOpenaiApiKey()));
   ipcMain.handle('tts:set-openai-key', (_event, key) => setOpenaiApiKey(key));
   ipcMain.handle('approval:pending', (_event, pending, signature) => {
+    const wasPending = approvalPendingState;
+    const previousSignature = approvalPendingSignature;
     approvalPendingState = Boolean(pending);
-    if (win && !win.isDestroyed()) win.flashFrame(Boolean(pending) && !win.isFocused());
+    // 承認待ちの間は1秒ごとに届くので、毎回点滅させ直さない。
+    // 新しく待ちになった／別の承認に変わったときだけ点滅させる。
+    if (win && !win.isDestroyed() &&
+        (!pending || !wasPending || previousSignature !== (typeof signature === 'string' ? signature : ''))) {
+      win.flashFrame(Boolean(pending) && !win.isFocused());
+    }
     if (!pending) {
       approvalPendingSignature = '';
       clearApprovalSuppress();

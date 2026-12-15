@@ -426,8 +426,10 @@ if (window.museDisplay.onChatZoomKey) {
 applyChatZoom();
 
 // ---- 右上の「招待」を消す（設定の表示タブ） ----
-// チャットWebView内の右上にある招待アイコンだけを隠す。
+// チャットWebView内の右上にある招待アイコンと、上部の「チャット」を隠す。
 // 左サイドパネルの「チャット」アイコンは表示する（2026-12-15 ユーザー依頼で戻した）。
+// 以前の版は上部と左サイドパネルの両方を隠していたため、戻す処理を
+// 左サイドパネルだけに絞らないと上部の「チャット」まで戻ってしまう。
 // 招待はアイコンのみで文字がないため、aria-label/title等と右上の位置でも判定する。Reactで再描画されても効くよう定期的に適用し、
 // 設定をオフに戻したら隠した要素を元へ戻す。
 const HIDE_CHAT_INVITE_SCRIPT = (hide) => `(() => {
@@ -439,12 +441,15 @@ const HIDE_CHAT_INVITE_SCRIPT = (hide) => `(() => {
       el.removeAttribute('data-muse-display-hidden');
       el.removeAttribute('data-muse-display-prev-display');
       el.removeAttribute('data-muse-display-invite-icon');
+      el.removeAttribute('data-muse-display-top-chat');
     });
     return 0;
   }
-  // 以前の版で隠した「チャット」（招待マークの無い非表示要素）は表示に戻す。
+  // 以前の版で隠した左サイドパネルの「チャット」だけ表示に戻す。
+  // 上部の「チャット」（top-chatマーク付き）と招待は隠したままにする。
   marked.forEach((el) => {
     if (el.getAttribute('data-muse-display-invite-icon') === '1') return;
+    if (el.getAttribute('data-muse-display-top-chat') === '1') return;
     el.style.display = el.getAttribute('data-muse-display-prev-display') || '';
     el.removeAttribute('data-muse-display-hidden');
     el.removeAttribute('data-muse-display-prev-display');
@@ -515,6 +520,18 @@ const HIDE_CHAT_INVITE_SCRIPT = (hide) => `(() => {
     // 招待を文字・属性で見つけて隠せたら、下のアイコン推定では隠さない
     if (kind === 'invite') target.setAttribute('data-muse-display-invite-icon', '1');
   }
+  // 上部（ヘッダー）の「チャット」だけ隠す。左サイドパネル内（aside/nav
+  // の中、または左端寄り）の「チャット」アイコンは表示したままにする。
+  document.querySelectorAll('button, a, [role="button"], [role="tab"]').forEach((el) => {
+    if (norm(el.textContent) !== 'チャット' && norm(el.textContent) !== 'Chat') return;
+    if (el.closest('aside, [role="navigation"]')) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    if (rect.top > 88) return; // 上部ヘッダーだけ
+    if (rect.left < 260) return; // 左サイドパネル側は残す
+    hideEl(el);
+    el.setAttribute('data-muse-display-top-chat', '1');
+  });
   // 右上ヘッダーのアイコンのみのボタン＝招待アイコンとして隠す。
   // 属性が何も無くても効くよう、右上端に最も近いSVGアイコンのみの
   // ボタン1つだけを対象にする。アバター画像（img）や必要なボタンは除外する。
@@ -641,7 +658,14 @@ const DETECT_SCRIPT = `(() => {
 
 let lastSignature = '';
 let lastNotifiedAt = 0;
+let approvalAbsentSince = 0;
 const RENOTIFY_MS = 60 * 1000; // 同じ承認が残っていたら1分ごとに再通知（有効期限3分）
+// 承認コンソールは状態更新のたびにカードを作り直すため、検知が一瞬だけ
+// 「無し」に振れたり、要約文（署名）が少し変わったりすることがある。
+// そのたびに音＋トーストを出すと通知が連続するので、一時的な不在では
+// 通知済み記録を消さず、署名が変わっても短時間は再通知しない。
+const APPROVAL_ABSENT_CLEAR_MS = 5000;
+const APPROVAL_NOTIFY_MIN_INTERVAL_MS = 30000;
 
 // ---- チャット入力欄の位置（承認ピルをその上に出すため） ----
 // 画面下部の一番下にある入力欄を探し、ウィンドウ下端からの距離・横位置・幅を
@@ -728,10 +752,17 @@ async function detectApprovalInner() {
     // 遷移時だけでなく毎回知らせる。メインプロセス側の抑止や
     // 定期出し直しが、見逃した遷移で残ったままにならないようにする。
     window.museDisplay.setApprovalPending(false).catch(() => {});
-    lastSignature = '';
-    lastNotifiedAt = 0;
+    // カード再描画中の一時的な「無し」で通知済み記録を消すと、直後に
+    // 同じ承認を新規として音＋トーストで知らせ直してしまう。不在が
+    // 続いたときだけ記録を消す。
+    if (!approvalAbsentSince) approvalAbsentSince = Date.now();
+    if (Date.now() - approvalAbsentSince >= APPROVAL_ABSENT_CLEAR_MS) {
+      lastSignature = '';
+      lastNotifiedAt = 0;
+    }
     return;
   }
+  approvalAbsentSince = 0;
   // カウントダウンの数字で署名が変わらないよう数字を除いて比較する
   const signature = (result.summary || 'approval').replace(/\d+/g, '#');
   // 承認が連続すると「待ち→無し」の遷移を2秒間隔の監視が見逃し、
@@ -744,8 +775,14 @@ async function detectApprovalInner() {
   window.museDisplay.setApprovalPending(true, signature).catch(() => {});
   reportChatInputLayout().catch(() => {});
   const now = Date.now();
-  if (signature !== lastSignature || now - lastNotifiedAt >= RENOTIFY_MS) {
+  const signatureChanged = signature !== lastSignature;
+  const renotifyDue = now - lastNotifiedAt >= RENOTIFY_MS;
+  if (signatureChanged || renotifyDue) {
     lastSignature = signature;
+    // 署名の揺れや承認の連続で音＋トーストが連打にならないよう、
+    // 前回の通知から短時間はピル表示だけにして再通知しない。
+    // lastNotifiedAt は進めないので、残っていれば1分後に再通知される。
+    if (lastNotifiedAt && now - lastNotifiedAt < APPROVAL_NOTIFY_MIN_INTERVAL_MS) return;
     lastNotifiedAt = now;
     playApprovalSound();
     const body = (result.summary || '').replace(/\s+/g, ' ').slice(0, 140);
@@ -832,6 +869,8 @@ let knownChatPrompts = new Map(); // signature -> 最後に見えた時刻
 const CHAT_PROMPT_SUPPRESS_MS = 10 * 60 * 1000; // 同じ選択肢の再表示では鳴らさない
 
 let detectChatPromptBusy = false;
+let lastChatPromptNotifiedAt = 0;
+const CHAT_PROMPT_NOTIFY_MIN_INTERVAL_MS = 15000; // 署名の揺れで通知が連続しないようにする
 async function detectChatPrompt() {
   if (detectChatPromptBusy) return;
   detectChatPromptBusy = true;
@@ -858,6 +897,8 @@ async function detectChatPromptInner() {
     const lastSeen = knownChatPrompts.get(p.signature);
     knownChatPrompts.set(p.signature, now);
     if (lastSeen && now - lastSeen <= CHAT_PROMPT_SUPPRESS_MS) continue;
+    if (lastChatPromptNotifiedAt && now - lastChatPromptNotifiedAt < CHAT_PROMPT_NOTIFY_MIN_INTERVAL_MS) continue;
+    lastChatPromptNotifiedAt = now;
     // 新しく現れた選択肢・確認。チャットを見ている最中でも鳴らす
     // （承認通知と同じ扱い。音は🔊トグルを尊重する）。
     playApprovalSound();
