@@ -51,7 +51,7 @@ MuseLink専用の Muse 表示アプリです。常駐の小さいウィンドウ
 
 ### 通知音
 
-- 同梱の8種類から選べます：「承認お願いします」（音声、既定）、従来のチャイム、ポップ、ベル、マリンバ、ソフト、キラキラ、ピピッ
+- 同梱の8種類から選べます：「承認お願いします」（既定）、従来のチャイム、ポップ、ベル、マリンバ、ソフト、キラキラ、ピピッ。「承認お願いします」は `assets/approval.wav` を自分の音声ファイルに差し替えて使う想定で、同梱版はチャイム音です。差し替えた音声は個人用なので、公開リポジトリへはコミットしません
 - 自分の音声ファイル（wav / mp3 / ogg / m4a / aac / flac / webm、10MBまで）を追加できます。追加したファイルはアプリ内にコピーして保存します
 - 音量を調整できます。🔊ボタンで通知音のオン／オフを切り替えられます
 
@@ -178,7 +178,7 @@ npm run dist:dir   # ビルド（release\win-unpacked\MuseDisplay.exe）
 | `renderer/approval-float.*` | 承認フロート |
 | `renderer/settings.*` | 設定ウィンドウ |
 | `renderer/notification-sounds.js` | 同梱の通知音の一覧 |
-| `assets/` | アイコン、通知音（`approval.wav`、`approval-original.wav`、`sounds/*.wav`） |
+| `assets/` | アイコン、通知音（`approval.wav`、`sounds/*.wav`） |
 
 ### 保存場所
 

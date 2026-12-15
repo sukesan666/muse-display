@@ -7,6 +7,8 @@ out/
 
 # 個人設定・接続先（承認コンソールURL等）
 approval-url.txt
+# 個人の音声ファイル（公開リポジトリに入れない。assets/approval.wav の手元での差し替えもコミットしない）
+assets/approval-original.wav
 .env
 .env.*
 
