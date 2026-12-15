@@ -1618,6 +1618,7 @@ app.whenReady().then(() => {
     }
     return true;
   });
+  ipcMain.handle('window:focus-main', () => { focusWindow(); return true; });
   ipcMain.handle('window:minimize', () => win && win.minimize());
   ipcMain.handle('window:toggle-maximize', () => {
     if (!win || win.isDestroyed()) return false;

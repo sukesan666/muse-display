@@ -449,10 +449,13 @@ const HIDE_CHAT_INVITE_SCRIPT = (hide) => `(() => {
   // 上部の「チャット」（top-chatマーク付き）と招待は隠したままにする。
   marked.forEach((el) => {
     if (el.getAttribute('data-muse-display-invite-icon') === '1') return;
-    if (el.getAttribute('data-muse-display-top-chat') === '1') return;
+    // 上部「チャット」も毎回いったん戻して再判定する。サイドパネルを
+    // 開いたときに、パネル側の「チャット」アイコンが隠れたままに
+    // ならないようにするため（同じ実行内で隠し直すのでちらつかない）。
     el.style.display = el.getAttribute('data-muse-display-prev-display') || '';
     el.removeAttribute('data-muse-display-hidden');
     el.removeAttribute('data-muse-display-prev-display');
+    el.removeAttribute('data-muse-display-top-chat');
   });
   // 「招待」は右上のアイコンのみ（文字・aria-labelなし）のことがある。
   // 表示文字／属性で判定するのに加え、右上ヘッダーのアイコンのみのボタンも対象にする。
@@ -528,17 +531,26 @@ const HIDE_CHAT_INVITE_SCRIPT = (hide) => `(() => {
   // 広げる。サイドパネル側は aside/nav の中か、左寄りでヘッダー行より
   // 下（検索の下の行）にあるものとして残す。
   const chatLabel = /^(チャット|Chat)$/i;
+  // 開いている左サイドパネルの右端。パネル内の「チャット」は隠さない。
+  let sidePanelRight = 0;
+  document.querySelectorAll('aside, nav, [role="navigation"], [role="complementary"]').forEach((el) => {
+    const r = el.getBoundingClientRect();
+    if (r.left < 60 && r.width >= 180 && r.width <= 520 && r.height > window.innerHeight * 0.5) {
+      sidePanelRight = Math.max(sidePanelRight, r.right);
+    }
+  });
   document.querySelectorAll(
     'button, a, [role="button"], [role="tab"], [role="menuitem"], div, span, h1, h2'
   ).forEach((el) => {
     const labels = [norm(el.textContent), ...attrText(el)];
     if (!labels.some((t) => chatLabel.test(t))) return;
-    if (el.closest('aside, [role="navigation"]')) return;
+    if (el.closest('aside, nav, [role="navigation"], [role="complementary"]')) return;
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
+    if (sidePanelRight && rect.left < sidePanelRight) return; // サイドパネル内は残す
     if (rect.top > 110) return; // 上部ヘッダーだけ
     if (rect.width > 220 || rect.height > 72) return;
-    if (rect.left < 280 && rect.top > 56) return; // 左サイドパネルの行は残す
+    if (rect.left < 320 && rect.top > 40) return; // 左サイドパネルの行は残す
     const target = el.closest('button, a, [role="button"], [role="tab"]') || el;
     if (target.getAttribute('data-muse-display-hidden') === '1') {
       target.setAttribute('data-muse-display-top-chat', '1');

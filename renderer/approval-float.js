@@ -55,6 +55,9 @@ document.getElementById('btn-close').addEventListener('click', () => {
   }
 });
 document.getElementById('btn-reload').addEventListener('click', () => approvalWebview.reload());
+document.getElementById('btn-focus-main').addEventListener('click', () => {
+  if (window.museDisplay.focusMain) window.museDisplay.focusMain().catch(() => {});
+});
 
 // 承認コンソール側の共通部品（検知と操作で同じ判定を使う）
 const APPROVAL_COMMON_SCRIPT = `

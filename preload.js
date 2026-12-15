@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('museDisplay', {
   setApprovalPending: (pending, signature) => ipcRenderer.invoke('approval:pending', pending, signature),
   approvalDiag: (event, data) => ipcRenderer.invoke('approval:diag', event, data),
   setChatInputLayout: (layout) => ipcRenderer.invoke('approval:chat-input-layout', layout),
+  focusMain: () => ipcRenderer.invoke('window:focus-main'),
   minimize: () => ipcRenderer.invoke('window:minimize'),
   toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),
   isMaximized: () => ipcRenderer.invoke('window:is-maximized'),
