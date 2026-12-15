@@ -132,6 +132,7 @@ function approvalActionScript(action) {
 }
 
 // ピルのPIN入力：承認コンソールのPIN欄へ入れて送信する。
+// MuseLinkの承認カード内のPIN欄なら、入力してそのまま許可まで行う。
 function approvalPinScript(pin) {
   return `(() => {
     ${APPROVAL_COMMON_SCRIPT}
@@ -145,9 +146,15 @@ function approvalPinScript(pin) {
     input.dispatchEvent(new InputEvent('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
     // 承認カード内のPIN欄（MuseLink）は送信ボタンが無く、許可を押したときに
-    // 一緒に送られる。入力だけして、ほかのボタンは押さない。
+    // 一緒に送られる。OK＝PIN入力＋許可として、そのカードの許可ボタンを押す。
+    // 押すボタンはピルの「許可」と同じ決め方（一致した最初の許可ボタン）で、
+    // 判定を変えない（ユーザー判断）。
     const card = input.closest('article, form, section');
-    if (card && __allowBtns().some((b) => card.contains(b))) return true;
+    const cardAllow = card ? __allowBtns().find((b) => card.contains(b)) : null;
+    if (cardAllow) {
+      cardAllow.click();
+      return true;
+    }
     const submit = __buttons().find(
       (b) => !/(許可|承認|拒否|allow|approve|deny|reject)/i.test(b.textContent || '') &&
         (b.type === 'submit' ||
@@ -229,6 +236,17 @@ pillPin.addEventListener('keydown', (event) => {
   }
 });
 
+// executeJavaScript が返ってこないと検知が止まったままになるため、
+// 時間切れで次回に回す。
+function withDetectTimeout(promise, ms) {
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('detect timeout')), ms);
+  });
+  Promise.resolve(promise).catch(() => {});
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 let detectInFloatBusy = false;
 async function detectApprovalInFloat() {
   if (detectInFloatBusy) return;
@@ -238,7 +256,7 @@ async function detectApprovalInFloat() {
 async function detectApprovalInFloatInner() {
   let result = null;
   try {
-    result = await approvalWebview.executeJavaScript(APPROVAL_DETECT_SCRIPT, true);
+    result = await withDetectTimeout(approvalWebview.executeJavaScript(APPROVAL_DETECT_SCRIPT, true), 3000);
   } catch {
     return; // ページ遷移中などは次回に回す
   }
@@ -278,7 +296,7 @@ async function detectApprovalInFloatInner() {
       // 次の定期監視を待たず、その場で再確認する。
       let latest = null;
       try {
-        latest = await approvalWebview.executeJavaScript(APPROVAL_DETECT_SCRIPT, true);
+        latest = await withDetectTimeout(approvalWebview.executeJavaScript(APPROVAL_DETECT_SCRIPT, true), 3000);
       } catch {
         return; // 確認できないときは閉じない（次回監視で再判定される）
       }

@@ -9,70 +9,83 @@ body {
   backdrop-filter: blur(22px) saturate(1.5);
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.14);
 }
-/* ピル表示：チャット入力欄上の「メッセージ○件」と同じ丸いバー。
-   バーの中で許可／拒否クリックとPIN入力がそのままできる。 */
+/* ピル表示：チャット入力欄のすぐ上に出る大きい2段のバー。
+   上段に承認内容、下段に大きい許可／拒否ボタン。
+   角の丸みは main.js の APPROVAL_FLOAT_PILL_RADIUS（ウィンドウの切り抜き）と合わせる。 */
 body.collapsed {
-  border-radius: 999px;
-  border-color: rgba(245, 158, 11, 0.45);
-  /* すりガラス透過を強め、背面がよく透けるようにする */
-  background: linear-gradient(145deg, rgba(245,158,11,0.05), rgba(15,23,42,0.08) 55%, rgba(30,41,59,0.11));
+  border-radius: 30px;
+  border: 2px solid rgba(245, 158, 11, 0.75);
+  /* 見落とさないよう、ピルはしっかり色を付けて背面を少しだけ透かす */
+  background: linear-gradient(145deg, rgba(120,53,15,0.78), rgba(15,23,42,0.86) 55%, rgba(30,41,59,0.88));
   backdrop-filter: blur(24px) saturate(1.6);
 }
 #pill-bar {
   -webkit-app-region: drag;
-  display: flex; align-items: center; gap: 10px;
-  padding: 10px 12px 10px 22px; user-select: none;
-  flex: 0 0 auto; min-height: 68px;
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 12px 14px 14px 22px; user-select: none;
+  flex: 0 0 auto;
 }
-body:not(.collapsed) #pill-bar { background: rgba(255,255,255,0.07); }
-#pill-icon { font-size: 26px; line-height: 1; animation: approval-pulse 1.6s ease-in-out infinite; }
+body:not(.collapsed) #pill-bar { background: rgba(255,255,255,0.07); padding: 10px 12px 10px 18px; gap: 8px; }
+#pill-row-info, #pill-row-actions { display: flex; align-items: center; gap: 10px; min-width: 0; }
+#pill-icon { font-size: 30px; line-height: 1; animation: approval-pulse 1.6s ease-in-out infinite; }
 @keyframes approval-pulse {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.14); }
 }
-#pill-label { font-weight: 700; white-space: nowrap; }
+#pill-label { font-weight: 700; font-size: 22px; white-space: nowrap; color: #fde68a; }
 #pill-summary {
   flex: 1 1 auto; min-width: 0;
-  color: #cbd5e1; font-size: 16px;
+  color: #e2e8f0; font-size: 17px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 #pill-bar button, #pill-bar input { -webkit-app-region: no-drag; }
 #pill-pin {
-  width: 124px; height: 46px; flex: 0 0 auto;
-  background: rgba(2,6,23,0.55); color: #f8fafc;
-  border: 1px solid rgba(245,158,11,0.6); border-radius: 999px;
-  padding: 0 16px; font-size: 20px; letter-spacing: 3px; outline: none;
+  width: auto; height: 58px; flex: 1 1 120px; min-width: 80px; max-width: 170px;
+  background: rgba(2,6,23,0.6); color: #f8fafc;
+  border: 2px solid rgba(245,158,11,0.7); border-radius: 999px;
+  padding: 0 18px; font-size: 22px; letter-spacing: 3px; outline: none;
 }
-#pill-pin:focus { border-color: rgba(245,158,11,0.95); }
+#pill-pin:focus { border-color: rgba(245,158,11,1); }
+/* 下段の許可／拒否は押しやすいよう大きく、幅いっぱいに並べる */
 #pill-allow, #pill-deny, #pill-pin-submit {
-  height: 46px; flex: 0 0 auto; border-radius: 999px;
-  padding: 0 24px; font-size: 18px; font-weight: 700; cursor: pointer;
+  height: 58px; flex: 1 1 0; min-width: 76px; border-radius: 999px; white-space: nowrap;
+  padding: 0 12px; font-size: 22px; font-weight: 700; cursor: pointer;
 }
+#pill-pin-submit { flex: 0 0 auto; min-width: 0; padding: 0 16px; }
 #pill-allow {
-  background: rgba(22,163,74,0.85); color: #f0fdf4; border: 1px solid rgba(74,222,128,0.7);
+  background: rgba(22,163,74,0.92); color: #f0fdf4; border: 2px solid rgba(74,222,128,0.8);
 }
 #pill-allow:hover:not(:disabled) { background: rgba(22,163,74,1); }
 #pill-deny {
-  background: rgba(185,28,28,0.75); color: #fef2f2; border: 1px solid rgba(248,113,113,0.65);
+  background: rgba(185,28,28,0.85); color: #fef2f2; border: 2px solid rgba(248,113,113,0.75);
 }
-#pill-deny:hover:not(:disabled) { background: rgba(185,28,28,0.95); }
+#pill-deny:hover:not(:disabled) { background: rgba(185,28,28,1); }
 #pill-pin-submit {
-  background: rgba(245,158,11,0.9); color: #1c1005; border: 1px solid rgba(251,191,36,0.8);
+  background: rgba(245,158,11,0.9); color: #1c1005; border: 2px solid rgba(251,191,36,0.85);
 }
 #pill-allow:disabled, #pill-deny:disabled, #pill-pin-submit:disabled {
   opacity: 0.45; cursor: default;
 }
-#pill-buttons { display: flex; gap: 4px; flex: 0 0 auto; }
+#pill-buttons { display: flex; gap: 4px; flex: 0 0 auto; margin-left: auto; }
 #pill-buttons button {
   background: transparent; color: #d1d5db; border: 1px solid transparent;
-  border-radius: 999px; width: 42px; height: 42px; font-size: 20px; cursor: pointer;
+  border-radius: 999px; width: 40px; height: 40px; font-size: 20px; cursor: pointer;
   padding: 0;
 }
 #pill-buttons button:hover { background: rgba(255,255,255,0.16); }
+/* 詳細表示（承認コンソールを開いた状態）では、上のバーは小さめにする */
+body:not(.collapsed) #pill-icon { font-size: 22px; }
+body:not(.collapsed) #pill-label { font-size: 17px; }
+body:not(.collapsed) #pill-summary { font-size: 14px; }
+body:not(.collapsed) #pill-pin,
+body:not(.collapsed) #pill-allow,
+body:not(.collapsed) #pill-deny,
+body:not(.collapsed) #pill-pin-submit { height: 40px; font-size: 16px; }
 /* ピル表示中も承認コンソールは裏で生かしておく（検知と操作のため）。
-   ウィンドウの外へはみ出させて見えなくし、レイアウトは保つ。 */
+   ウィンドウの外へはみ出させて見えなくし、レイアウトは保つ。
+   top はピルの高さ（main.js の APPROVAL_FLOAT_PILL.height）以上にする。 */
 body.collapsed main {
-  position: absolute; top: 84px; left: 0; right: 0; height: 344px;
+  position: absolute; top: 160px; left: 0; right: 0; height: 344px;
   visibility: hidden; pointer-events: none;
 }
 main { position: relative; flex: 1 1 auto; background: rgba(255,255,255,0.92); }

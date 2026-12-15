@@ -11,19 +11,24 @@
      ピルの中でそのまま許可／拒否のクリックとPIN入力ができる。
      実際の操作は下の承認コンソール（/approval）埋め込みに対して行う。 -->
 <header id="pill-bar">
-  <span id="pill-icon" aria-hidden="true">🛡️</span>
-  <span id="pill-label">承認待ち</span>
-  <span id="pill-summary" title=""></span>
-  <input id="pill-pin" type="password" inputmode="numeric" autocomplete="one-time-code"
-         placeholder="PIN" aria-label="承認PIN" hidden>
-  <button id="pill-pin-submit" title="PINを送信" hidden>OK</button>
-  <button id="pill-allow" title="許可する">許可</button>
-  <button id="pill-deny" title="拒否する">拒否</button>
-  <span id="pill-buttons">
-    <button id="btn-expand" title="詳細（承認コンソール）を開く／ピルに戻す" aria-pressed="false">⤢</button>
-    <button id="btn-reload" title="承認コンソールを再読み込み">↻</button>
-    <button id="btn-close" title="閉じる（承認はそのまま残ります）">×</button>
-  </span>
+  <!-- 上段：承認の内容。下段：大きい許可／拒否ボタン（ピル表示時） -->
+  <div id="pill-row-info">
+    <span id="pill-icon" aria-hidden="true">🛡️</span>
+    <span id="pill-label">承認待ち</span>
+    <span id="pill-summary" title=""></span>
+    <span id="pill-buttons">
+      <button id="btn-expand" title="詳細（承認コンソール）を開く／ピルに戻す" aria-pressed="false">⤢</button>
+      <button id="btn-reload" title="承認コンソールを再読み込み">↻</button>
+      <button id="btn-close" title="閉じる（承認はそのまま残ります）">×</button>
+    </span>
+  </div>
+  <div id="pill-row-actions">
+    <input id="pill-pin" type="password" inputmode="numeric" autocomplete="one-time-code"
+           placeholder="PIN" aria-label="承認PIN" hidden>
+    <button id="pill-pin-submit" title="PINを入れて許可する" hidden>OK</button>
+    <button id="pill-allow" title="許可する">許可</button>
+    <button id="pill-deny" title="拒否する">拒否</button>
+  </div>
 </header>
 <main>
   <webview id="approval" partition="persist:approval" allowpopups></webview>

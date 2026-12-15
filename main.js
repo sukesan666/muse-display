@@ -75,9 +75,18 @@ let settingsWin = null;
 let approvalFloatWin = null;
 let approvalPendingState = false;
 let approvalPendingSignature = '';
-// 手動で閉じた／処理済みの承認と同じ署名の間は、定期通知でピルを
-// 出し直さない。別の承認（署名が変わる）が来たら出し直す。
+// 手動で閉じた承認と同じ署名の間は、定期通知でピルを出し直さない。
+// 別の承認（署名が変わる）が来たら出し直す。
 let approvalFloatSuppressSignature = '';
+// 処理済み（approval:done）の抑止は短時間だけにする。同じ内容の承認が
+// 続けて来たとき、「待ち→無し」の遷移を見逃すと、処理済みと同じ署名の
+// 新しい承認まで抑止されてピルが出なくなるため。
+let approvalFloatDoneSuppressSignature = '';
+let approvalFloatDoneSuppressUntil = 0;
+// 承認待ちの間、メインプロセス側でも定期的にピルを出し直すタイマー。
+// renderer の検知通知だけに頼ると、検知が止まったときにピルが
+// MuseLink本体の後ろに隠れたまま／閉じたままになる。
+let approvalRaiseTimer = null;
 let saveTimer = null;
 function saveWindowState(immediate = false) {
   if (!win || win.isDestroyed()) return;
@@ -105,7 +114,7 @@ function saveWindowState(immediate = false) {
 // 設定ウィンドウ（表示タブ／音声タブ）。既に開いていれば前面に出す。
 // 承認操作はチャットバー上のフロートウィンドウに一本化した。
 function createSettingsWindow(tab) {
-  if (tab === 'approval') { approvalFloatSuppressSignature = ''; return showApprovalFloat({ auto: false }); }
+  if (tab === 'approval') { clearApprovalSuppress(); return showApprovalFloat({ auto: false }); }
   if (settingsWin && !settingsWin.isDestroyed()) {
     if (settingsWin.isMinimized()) settingsWin.restore();
     settingsWin.setAlwaysOnTop(win && !win.isDestroyed() ? win.isAlwaysOnTop() : false);
@@ -147,7 +156,18 @@ function createSettingsWindow(tab) {
 // ピルの中でそのまま許可／拒否のクリックとPIN入力ができる（⤢で詳細表示）。
 // 中身は既存の承認コンソール（/approval）埋め込みで、agent token は使わない。
 // 承認待ちが無くなったらフロート側の検知で閉じる（複数残っている間は閉じない）。
-const APPROVAL_FLOAT_PILL = { width: 760, height: 84 };
+// ピルは2段（上段：承認内容、下段：大きい許可／拒否ボタン）。幅はメイン
+// ウィンドウ（チャット入力欄）に合わせて決めるので、ここの width は既定値。
+const APPROVAL_FLOAT_PILL = { width: 760, height: 140 };
+const APPROVAL_FLOAT_PILL_WIDTH_MIN = 380;
+const APPROVAL_FLOAT_PILL_WIDTH_MAX = 980;
+const APPROVAL_FLOAT_PILL_RADIUS = 30;
+const APPROVAL_FLOAT_INPUT_GAP = 12; // チャット入力欄との間隔
+// チャット入力欄の位置（renderer から届く）。null なら位置不明で既定位置に出す。
+// bottomGap: メインウィンドウ内容の下端から入力欄上端までの距離
+// centerRatio: 入力欄の中心の横位置（内容の幅に対する割合）
+// width: 入力欄の幅
+let chatInputLayout = null;
 const APPROVAL_FLOAT_DEFAULT = { width: 440, height: 400 };
 const APPROVAL_FLOAT_EXPANDED = { width: 560, height: 660 };
 let approvalFloatSize = { ...APPROVAL_FLOAT_PILL };
@@ -180,7 +200,7 @@ function applyRoundedWindowShape(targetWin, radius) {
   }
 }
 function applyApprovalFloatShape() {
-  applyRoundedWindowShape(approvalFloatWin, approvalFloatCollapsed ? 999 : 14);
+  applyRoundedWindowShape(approvalFloatWin, approvalFloatCollapsed ? APPROVAL_FLOAT_PILL_RADIUS : 14);
 }
 
 function approvalFloatAnchor() {
@@ -188,11 +208,28 @@ function approvalFloatAnchor() {
   const main = win && !win.isDestroyed() && !win.isMinimized() ? win.getBounds() : null;
   const display = main ? screen.getDisplayMatching(main) : screen.getPrimaryDisplay();
   const area = display.workArea;
-  const width = Math.min(approvalFloatSize.width, area.width);
+  let width = Math.min(approvalFloatSize.width, area.width);
   const height = Math.min(approvalFloatSize.height, area.height);
   let x;
   let y;
-  if (main) {
+  if (main && approvalFloatCollapsed) {
+    // ピル：チャット入力欄のすぐ上に、入力欄（ウィンドウ）の幅いっぱいで出す
+    const content = win.getContentBounds();
+    const layout = chatInputLayout;
+    const baseWidth = layout && layout.width > 0
+      ? Math.max(layout.width + 24, content.width * 0.6)
+      : content.width - 24;
+    width = Math.round(Math.min(
+      area.width,
+      Math.max(APPROVAL_FLOAT_PILL_WIDTH_MIN, Math.min(APPROVAL_FLOAT_PILL_WIDTH_MAX, baseWidth, content.width - 16))
+    ));
+    const centerX = content.x + (layout ? layout.centerRatio : 0.5) * content.width;
+    x = Math.round(centerX - width / 2);
+    const inputTop = layout
+      ? content.y + content.height - layout.bottomGap
+      : content.y + content.height - 110; // 位置不明時：入力欄があるあたり
+    y = Math.round(inputTop - height - APPROVAL_FLOAT_INPUT_GAP);
+  } else if (main) {
     x = Math.round(main.x + (main.width - width) / 2);
     y = Math.round(main.y + main.height - height - 96);
   } else {
@@ -269,6 +306,35 @@ function createApprovalFloatWindow() {
   });
   approvalFloatWin.on('closed', () => { approvalFloatWin = null; });
   return approvalFloatWin;
+}
+
+function clearApprovalSuppress() {
+  approvalFloatSuppressSignature = '';
+  approvalFloatDoneSuppressSignature = '';
+  approvalFloatDoneSuppressUntil = 0;
+}
+function isApprovalSuppressed(signature) {
+  if (!signature) return false;
+  if (signature === approvalFloatSuppressSignature) return true;
+  return signature === approvalFloatDoneSuppressSignature &&
+    Date.now() < approvalFloatDoneSuppressUntil;
+}
+// 承認待ちの間は1秒ごとに、ピルが無ければ出し、あれば最前面へ出し直す。
+// renderer からの定期通知が止まっても、ここで出し直せるようにする。
+function ensureApprovalRaiseTimer() {
+  if (approvalRaiseTimer) return;
+  approvalRaiseTimer = setInterval(() => {
+    if (!approvalPendingState) {
+      clearInterval(approvalRaiseTimer);
+      approvalRaiseTimer = null;
+      return;
+    }
+    if (isApprovalSuppressed(approvalPendingSignature)) return;
+    const visible = approvalFloatWin && !approvalFloatWin.isDestroyed() &&
+      approvalFloatWin.isVisible() && !approvalFloatWin.isMinimized();
+    if (!visible) showApprovalFloat({ auto: true });
+    else raiseApprovalFloat();
+  }, 1000);
 }
 
 // MuseLink本体の承認ダイアログが後から最前面に出ると、表示中のピルが
@@ -607,7 +673,7 @@ function showApprovalNotification(payload) {
     fallbackBody: '承認待ちのリクエストが来てるよ。MuseDisplayで確認してね。',
     urgency: 'critical',
     timeoutType: 'never',
-    onClick: () => { approvalFloatSuppressSignature = ''; showApprovalFloat({ auto: true }); },
+    onClick: () => { clearApprovalSuppress(); showApprovalFloat({ auto: true }); },
   });
 }
 
@@ -757,7 +823,7 @@ function createWindow() {
   win.on('move', onMainBoundsChanged);
   win.on('resize', onMainBoundsChanged);
   win.on('restore', () => {
-    if (approvalPendingState && approvalPendingSignature !== approvalFloatSuppressSignature) {
+    if (approvalPendingState && !isApprovalSuppressed(approvalPendingSignature)) {
       showApprovalFloat({ auto: true });
     }
   });
@@ -1160,15 +1226,18 @@ app.whenReady().then(() => {
     if (win && !win.isDestroyed()) win.flashFrame(Boolean(pending) && !win.isFocused());
     if (!pending) {
       approvalPendingSignature = '';
-      approvalFloatSuppressSignature = '';
+      clearApprovalSuppress();
       return true;
     }
     approvalPendingSignature = typeof signature === 'string' ? signature : '';
     // 承認待ちの間は定期的に届く。ピルが消えていたら出し直すが、
     // 表示中はフォーカスを奪い直さず、手動で閉じた同じ承認も出し直さない。
+    // あわせてメインプロセス側の定期出し直しも始める（renderer の
+    // 検知が止まってもピルが隠れたままにならないように）。
+    ensureApprovalRaiseTimer();
     const floatVisible = approvalFloatWin && !approvalFloatWin.isDestroyed() &&
-      approvalFloatWin.isVisible();
-    if (approvalPendingSignature !== approvalFloatSuppressSignature) {
+      approvalFloatWin.isVisible() && !approvalFloatWin.isMinimized();
+    if (!isApprovalSuppressed(approvalPendingSignature)) {
       if (!floatVisible) {
         showApprovalFloat({ auto: true });
       } else {
@@ -1179,8 +1248,24 @@ app.whenReady().then(() => {
     }
     return true;
   });
+  ipcMain.handle('approval:chat-input-layout', (_event, layout) => {
+    const valid = layout && typeof layout === 'object' &&
+      Number.isFinite(layout.bottomGap) && Number.isFinite(layout.centerRatio) &&
+      Number.isFinite(layout.width) && layout.bottomGap >= 0 &&
+      layout.centerRatio > 0 && layout.centerRatio < 1;
+    chatInputLayout = valid
+      ? { bottomGap: layout.bottomGap, centerRatio: layout.centerRatio, width: layout.width }
+      : null;
+    // 表示中のピルは入力欄の位置に合わせて動かす
+    if (approvalFloatCollapsed && approvalFloatWin && !approvalFloatWin.isDestroyed() &&
+        approvalFloatWin.isVisible()) {
+      positionApprovalFloat();
+      applyApprovalFloatShape();
+    }
+    return true;
+  });
   ipcMain.handle('approval:open-float', () => {
-    approvalFloatSuppressSignature = '';
+    clearApprovalSuppress();
     showApprovalFloat({ auto: false });
     return true;
   });
@@ -1210,9 +1295,13 @@ app.whenReady().then(() => {
   // 承認類のボタンを押して承認待ちが無くなったら、フロートを閉じて
   // メインウィンドウ（チャット）へ戻る
   ipcMain.handle('approval:done', () => {
-    // 処理済みの承認と同じ署名の定期通知で出し直さない
-    // （次の承認は署名が変わるので出し直される）
-    if (approvalPendingState) approvalFloatSuppressSignature = approvalPendingSignature;
+    // 処理済みの承認と同じ署名の定期通知で出し直さない。ただし抑止は
+    // 10秒だけ。同じ内容の新しい承認が続けて来ても、遷移を見逃した
+    // 場合にピルが出ないままにならないようにする。
+    if (approvalPendingState) {
+      approvalFloatDoneSuppressSignature = approvalPendingSignature;
+      approvalFloatDoneSuppressUntil = Date.now() + 10 * 1000;
+    }
     hideApprovalFloat();
     focusWindow();
     return true;

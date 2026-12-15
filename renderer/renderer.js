@@ -641,6 +641,71 @@ let lastSignature = '';
 let lastNotifiedAt = 0;
 const RENOTIFY_MS = 60 * 1000; // 同じ承認が残っていたら1分ごとに再通知（有効期限3分）
 
+// ---- チャット入力欄の位置（承認ピルをその上に出すため） ----
+// 画面下部の一番下にある入力欄を探し、ウィンドウ下端からの距離・横位置・幅を
+// メインプロセスへ渡す。ウィンドウの高さが変わっても入力欄は下端に付いて
+// 動くので、上端の座標ではなく下端からの距離で渡す。
+const CHAT_INPUT_RECT_SCRIPT = `(() => {
+  const els = [...document.querySelectorAll('textarea, [contenteditable="true"], [role="textbox"]')]
+    .filter((el) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 80 || rect.height < 16) return false;
+      const style = getComputedStyle(el);
+      if (style.visibility === 'hidden' || style.display === 'none') return false;
+      return !el.closest('header, nav, aside, [role="navigation"], [role="banner"]');
+    })
+    .sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom);
+  if (!els.length) return null;
+  // 入力欄の枠（送信ボタン等を含む外側の箱）があれば、その上端を使う
+  let box = els[0];
+  for (let i = 0, node = els[0].parentElement; i < 4 && node; i += 1, node = node.parentElement) {
+    const r = node.getBoundingClientRect();
+    if (r.height > 220 || r.width > window.innerWidth * 0.98) break;
+    box = node;
+  }
+  const r = box.getBoundingClientRect();
+  return { top: r.top, left: r.left, width: r.width, innerWidth: window.innerWidth, innerHeight: window.innerHeight };
+})()`;
+let lastChatInputLayoutKey = '';
+async function reportChatInputLayout() {
+  if (!window.museDisplay.setChatInputLayout) return;
+  let rect = null;
+  try {
+    rect = await chatWebview.executeJavaScript(CHAT_INPUT_RECT_SCRIPT, true);
+  } catch {
+    rect = null;
+  }
+  let layout = null;
+  if (rect && rect.innerWidth > 0 && rect.innerHeight > 0) {
+    // ゲスト側のCSSピクセルを、ホスト側（ウィンドウ）の大きさに合わせる（ズーム分）
+    const zoomX = chatWebview.clientWidth / rect.innerWidth;
+    const zoomY = chatWebview.clientHeight / rect.innerHeight;
+    if (Number.isFinite(zoomX) && Number.isFinite(zoomY) && zoomX > 0 && zoomY > 0) {
+      layout = {
+        bottomGap: Math.round(chatWebview.clientHeight - rect.top * zoomY),
+        centerRatio: (rect.left + rect.width / 2) / rect.innerWidth,
+        width: Math.round(rect.width * zoomX),
+      };
+    }
+  }
+  const key = JSON.stringify(layout);
+  if (key === lastChatInputLayoutKey) return;
+  lastChatInputLayoutKey = key;
+  try { await window.museDisplay.setChatInputLayout(layout); } catch { /* 位置が分からなくても既定位置に出る */ }
+}
+
+// executeJavaScript が返ってこないと検知が止まったままになるため、
+// 時間切れで次回に回す（承認ピルが出なくなる原因の一つ）。
+function withDetectTimeout(promise, ms) {
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('detect timeout')), ms);
+  });
+  // 時間切れ後に元の Promise が失敗しても未処理の拒否にしない
+  Promise.resolve(promise).catch(() => {});
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 let detectApprovalBusy = false;
 async function detectApproval() {
   if (detectApprovalBusy) return;
@@ -650,17 +715,17 @@ async function detectApproval() {
 async function detectApprovalInner() {
   let result = null;
   try {
-    result = await webview.executeJavaScript(DETECT_SCRIPT, true);
+    result = await withDetectTimeout(webview.executeJavaScript(DETECT_SCRIPT, true), 3000);
   } catch {
     return; // ページ遷移中などは次回に回す
   }
   const pending = Boolean(result && result.pending);
-  if (pending !== approvalPending) {
-    approvalPending = pending;
-    approvalBadge.hidden = !pending;
-    if (!pending) window.museDisplay.setApprovalPending(false).catch(() => {});
-  }
+  approvalPending = pending;
+  approvalBadge.hidden = !pending;
   if (!pending) {
+    // 遷移時だけでなく毎回知らせる。メインプロセス側の抑止や
+    // 定期出し直しが、見逃した遷移で残ったままにならないようにする。
+    window.museDisplay.setApprovalPending(false).catch(() => {});
     lastSignature = '';
     lastNotifiedAt = 0;
     return;
@@ -671,7 +736,11 @@ async function detectApprovalInner() {
   // ピルが閉じたまま再表示されなくなる。遷移時だけでなく、承認待ちの
   // 間は毎回メインプロセスへ知らせ、ピルが消えていたら出し直させる
   // （手動で閉じた同じ承認はメインプロセス側で抑止する）。
+  // 先に承認待ちを知らせてピルを出す。入力欄の位置取得を待つと、
+  // チャット側が重いときにピルの表示まで遅れるため、位置は後から渡す
+  // （届いた時点でメインプロセスが表示中のピルを動かす）。
   window.museDisplay.setApprovalPending(true, signature).catch(() => {});
+  reportChatInputLayout().catch(() => {});
   const now = Date.now();
   if (signature !== lastSignature || now - lastNotifiedAt >= RENOTIFY_MS) {
     lastSignature = signature;
@@ -1486,7 +1555,7 @@ async function init() {
 
   refreshStatus();
   setInterval(refreshStatus, 2000);
-  setInterval(detectApproval, 2000);
+  setInterval(detectApproval, 1000);
   setInterval(detectChatPrompt, 2000);
   setInterval(detectChatReply, 1000);
   setInterval(applyHideChatInvite, 2000);
