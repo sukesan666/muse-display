@@ -703,6 +703,16 @@ const ACTIVE_NOTIFICATIONS_MAX = 30;
 // 揺れや定期通知で同じ通知が連続するのを防ぐ最後の歯止め）。
 const recentNotificationAt = new Map();
 const NOTIFICATION_DEDUPE_MS = 60 * 1000;
+// 承認通知は経路（API監視／DOM検知）が違っても同じ承認で重ねて出さない。
+// 文面も一番短い「コマンド承認が必要です」だけに統一する（ユーザー指示
+// 2026-12-15：通知が3種類ほど一気に来るので一番短いやつだけに）。
+let lastApprovalNotificationAt = 0;
+const APPROVAL_NOTIFICATION_COOLDOWN_MS = 10 * 1000;
+const RENOTIFY_APPROVAL_MS = 60 * 1000;
+// API監視が正常な間は、通知はAPI監視側（最短文）だけが出す。DOM検知側は
+// API監視が使えないときの予備に回す。
+let approvalApiAuthenticated = false;
+let approvalApiLastOkAt = 0;
 function showNotification({ title, body, fallbackBody, urgency, timeoutType, onClick, kind, dedupeSuffix }) {
   // 通知は「コマンド承認が必要です」（承認）だけ出す。それ以外（状況・
   // チャット確認・読み上げエラー等）の通知は出さない（ユーザー指示 2026-12-15）。
@@ -744,16 +754,28 @@ function showNotification({ title, body, fallbackBody, urgency, timeoutType, onC
 }
 
 function showApprovalNotification(payload) {
-  return showNotification({
+  const source = payload && payload.source;
+  if (source !== 'api' && approvalApiAuthenticated &&
+      Date.now() - approvalApiLastOkAt < 5000) {
+    return false;
+  }
+  const now = Date.now();
+  if (lastApprovalNotificationAt &&
+      now - lastApprovalNotificationAt < APPROVAL_NOTIFICATION_COOLDOWN_MS) {
+    return false;
+  }
+  const shown = showNotification({
     kind: 'approval',
     title: 'コマンド承認が必要です',
-    body: payload && payload.body,
+    body: '',
     fallbackBody: 'コマンド承認が必要です',
     dedupeSuffix: payload && payload.dedupeSuffix,
     urgency: 'critical',
     timeoutType: 'never',
     onClick: () => { clearApprovalSuppress(); showApprovalFloat({ auto: true }); },
   });
+  if (shown) lastApprovalNotificationAt = now;
+  return shown;
 }
 
 // ---- 承認コンソールAPIの直接監視 ----
@@ -817,6 +839,7 @@ async function pollApprovalApi() {
       clearTimeout(abortTimer);
     }
     if (!res.ok) {
+      approvalApiAuthenticated = false;
       const key = 'http' + res.status;
       if (key !== approvalApiDiagKey) {
         approvalApiDiagKey = key;
@@ -834,6 +857,8 @@ async function pollApprovalApi() {
     const { count, signature } = extractPendingFromState(data);
     const keys = data && typeof data === 'object' ? Object.keys(data).join(',') : '';
     const authenticated = Boolean(data && data.authenticated);
+    approvalApiAuthenticated = authenticated;
+    approvalApiLastOkAt = Date.now();
     const diagKey = count + '|' + keys + '|' + authenticated;
     if (diagKey !== approvalApiDiagKey) {
       approvalApiDiagKey = diagKey;
@@ -863,8 +888,13 @@ async function pollApprovalApi() {
         ensureApprovalRaiseTimer();
         if (!isApprovalSuppressed(signature)) {
           showApprovalFloat({ auto: true });
-          if (changed) showApprovalNotification({ body: '', dedupeSuffix: signature });
+          showApprovalNotification({ source: 'api', dedupeSuffix: signature });
         }
+      } else if (!isApprovalSuppressed(signature) &&
+          (!lastApprovalNotificationAt ||
+            Date.now() - lastApprovalNotificationAt >= RENOTIFY_APPROVAL_MS)) {
+        // 同じ承認が残っていたら1分ごとに、最短文の通知だけ出し直す
+        showApprovalNotification({ source: 'api', dedupeSuffix: signature });
       }
     } else {
       approvalApiSignature = '';
@@ -876,12 +906,14 @@ async function pollApprovalApi() {
           approvalPendingSignature.startsWith('api:')) {
         approvalPendingState = false;
         approvalPendingSignature = '';
+        lastApprovalNotificationAt = 0;
         clearApprovalSuppress();
         if (win && !win.isDestroyed()) win.flashFrame(false);
         approvalDiag('api-pending-off', {});
       }
     }
   } catch (err) {
+    approvalApiAuthenticated = false;
     const key = 'err:' + String(err && err.message || err).slice(0, 60);
     if (key !== approvalApiDiagKey) {
       approvalApiDiagKey = key;
@@ -1513,6 +1545,7 @@ app.whenReady().then(() => {
     if (!pending) {
       if (wasPending) approvalDiag('pending-off', {});
       approvalPendingSignature = '';
+      lastApprovalNotificationAt = 0;
       clearApprovalSuppress();
       return true;
     }

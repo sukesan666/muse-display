@@ -961,8 +961,9 @@ async function detectApprovalInner() {
     lastSignature = signature;
     lastNotifiedAt = now;
     playApprovalSound();
-    const body = (result.summary || '').replace(/\s+/g, ' ').slice(0, 140);
-    window.museDisplay.notifyApproval({ body }).catch(() => {});
+    // トーストは一番短い「コマンド承認が必要です」だけ。API監視が正常な
+    // 間はメインプロセス側でこちらを抑え、API監視側の1件だけにする。
+    window.museDisplay.notifyApproval({ source: 'dom', dedupeSuffix: signature }).catch(() => {});
   }
 }
 
