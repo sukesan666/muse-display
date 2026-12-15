@@ -22,6 +22,7 @@
     <button id="btn-speech-toggle" title="Museの返信の読み上げ オン／オフ">🗣</button>
     <button id="btn-speech-stop" title="読み上げを止める">⏹</button>
     <button id="btn-folders" title="登録フォルダー（クリックで一覧、項目クリックでパスをチャットへ）">📁</button>
+    <button id="btn-icon-mode" title="アイコンだけのモード（ミューズ君の絵＋状況説明）"><img src="../assets/icon.png" alt=""></button>
     <button id="btn-settings" title="設定">⚙</button>
     <button id="btn-sound" title="通知音のオン／オフ">🔊</button>
     <button id="btn-pin" title="常に最前面">📌</button>
@@ -34,6 +35,15 @@
   <!-- 登録フォルダーの一覧。ウィンドウは開かず、右上ボタン列の下に
        大きい文字のドロップダウンとして出す -->
   <div id="folder-dropdown" hidden role="menu" aria-label="登録フォルダー"></div>
+  <!-- アイコンだけのモード。アプリのアイコン（ミューズ君の絵）をそのまま出し、
+       status.json の状況説明を一緒に出す。チャットWebViewは裏で生かしたまま
+       なので、承認検知・読み上げ・通知はそのまま動く。 -->
+  <div id="icon-mode" hidden>
+    <img id="icon-mode-image" src="../assets/icon.png" alt="ミューズ君">
+    <div id="icon-mode-state">待機中</div>
+    <div id="icon-mode-message"></div>
+    <button id="btn-icon-mode-exit" title="チャット表示に戻る">💬 チャットに戻る</button>
+  </div>
 </main>
 <audio id="approval-sound" src="../assets/approval.wav" preload="auto"></audio>
 <script src="notification-sounds.js"></script>

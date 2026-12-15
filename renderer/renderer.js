@@ -21,6 +21,11 @@ const approvalSound = document.getElementById('approval-sound');
 const settingsBtn = document.getElementById('btn-settings');
 const foldersBtn = document.getElementById('btn-folders');
 const folderDropdown = document.getElementById('folder-dropdown');
+const iconModeEl = document.getElementById('icon-mode');
+const iconModeStateEl = document.getElementById('icon-mode-state');
+const iconModeMessageEl = document.getElementById('icon-mode-message');
+const iconModeBtn = document.getElementById('btn-icon-mode');
+const iconModeExitBtn = document.getElementById('btn-icon-mode-exit');
 
 // ---- 承認音（同梱の音声ファイル） ----
 let soundMuted = localStorage.getItem('museDisplaySoundMuted') === '1';
@@ -653,6 +658,35 @@ async function applyHideChatInvite() {
 // 左上の状況表示は廃止。状態やメッセージが変わったら、顔アイコン付きの
 // Windows通知（トースト）で知らせる。起動直後の既存状態では鳴らさない。
 let fileStatus = null; // status.json の内容
+// アイコンだけのモード（ミューズ君の絵＋状況説明）。モードの保存と
+// ウィンドウの縮小・復元はメインプロセス側。ここでは表示だけ切り替える。
+let iconMode = false;
+function renderIconMode() {
+  iconModeEl.hidden = !iconMode;
+  document.body.classList.toggle('icon-mode', iconMode);
+  iconModeBtn.classList.toggle('active', iconMode);
+  iconModeBtn.setAttribute('aria-pressed', String(iconMode));
+}
+async function setIconMode(enabled) {
+  try {
+    iconMode = Boolean(await window.museDisplay.setIconMode(enabled));
+  } catch {
+    iconMode = Boolean(enabled);
+  }
+  renderIconMode();
+  if (iconMode) refreshStatus();
+}
+iconModeBtn.addEventListener('click', () => setIconMode(true));
+iconModeExitBtn.addEventListener('click', () => setIconMode(false));
+iconModeEl.addEventListener('dblclick', (event) => {
+  if (event.target !== iconModeExitBtn) setIconMode(false);
+});
+function renderIconModeStatus(state, message) {
+  // 承認待ちを検知している間は、status.json よりそちらを優先して出す
+  const shownState = approvalPending ? 'waiting_approval' : state;
+  iconModeStateEl.textContent = LABELS[shownState] || LABELS.idle;
+  iconModeMessageEl.textContent = message || '';
+}
 let approvalPending = false; // 承認コンソール側で検知した承認待ち
 let statusBaselineDone = false;
 let lastStatusSignature = '';
@@ -663,9 +697,13 @@ async function refreshStatus() {
   } catch {
     return; // 状態取得失敗で壊さない
   }
-  if (!fileStatus) return;
+  if (!fileStatus) {
+    renderIconModeStatus('idle', '');
+    return;
+  }
   const state = LABELS[fileStatus.state] ? fileStatus.state : 'idle';
   const message = fileStatus.message || '';
+  renderIconModeStatus(state, message);
   const signature = state + '|' + message;
   if (!statusBaselineDone) {
     statusBaselineDone = true;
@@ -917,6 +955,10 @@ async function detectApprovalInner() {
   }
   approvalPending = pending;
   approvalBadge.hidden = !pending;
+  renderIconModeStatus(
+    fileStatus && LABELS[fileStatus.state] ? fileStatus.state : 'idle',
+    (fileStatus && fileStatus.message) || ''
+  );
   if (!pending) {
     // 遷移時だけでなく毎回知らせる。メインプロセス側の抑止や
     // 定期出し直しが、見逃した遷移で残ったままにならないようにする。
@@ -1880,6 +1922,12 @@ async function init() {
   });
   document.getElementById('btn-close').addEventListener('click', () => window.museDisplay.close());
 
+  try {
+    iconMode = Boolean(await window.museDisplay.getIconMode());
+  } catch {
+    iconMode = false;
+  }
+  renderIconMode();
   refreshStatus();
   setInterval(refreshStatus, 2000);
   setInterval(detectApproval, 1000);

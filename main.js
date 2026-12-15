@@ -99,6 +99,20 @@ function loadWindowState() {
     parsed.height = clampDim(parsed.height, 380, 4320);
     if (!Number.isFinite(parsed.x) || Math.abs(parsed.x) >= 20000) delete parsed.x;
     if (!Number.isFinite(parsed.y) || Math.abs(parsed.y) >= 20000) delete parsed.y;
+    const sanitizeBounds = (b) => {
+      if (!b || typeof b !== 'object' || Array.isArray(b)) return null;
+      const out = {
+        width: clampDim(b.width, 300, 7680),
+        height: clampDim(b.height, 380, 4320),
+      };
+      if (!out.width || !out.height) return null;
+      if (Number.isFinite(b.x) && Math.abs(b.x) < 20000) out.x = Math.round(b.x);
+      if (Number.isFinite(b.y) && Math.abs(b.y) < 20000) out.y = Math.round(b.y);
+      return out;
+    };
+    parsed.iconMode = parsed.iconMode === true;
+    parsed.chatBounds = sanitizeBounds(parsed.chatBounds);
+    parsed.iconBounds = sanitizeBounds(parsed.iconBounds);
     return parsed;
   } catch {
     return {};
@@ -106,6 +120,11 @@ function loadWindowState() {
 }
 
 let win = null;
+// アイコンだけのモード（ミューズ君の絵＋状況説明）。チャット表示時の
+// 位置・大きさと、アイコンモード時の位置・大きさを別々に覚える。
+let iconMode = false;
+let chatBounds = null;
+let iconBounds = null;
 let settingsWin = null;
 let approvalFloatWin = null;
 let approvalPendingState = false;
@@ -131,7 +150,16 @@ function saveWindowState(immediate = false) {
   // 保存しない。getNormalBounds() は復元先の位置・大きさを返すので、
   // 最大化したまま閉じても、次回は最大化状態と復元先の両方を再現できる。
   const b = win.getNormalBounds();
-  const state = { ...b, alwaysOnTop: win.isAlwaysOnTop(), maximized: win.isMaximized() };
+  if (iconMode) iconBounds = b;
+  else chatBounds = b;
+  const state = {
+    ...(chatBounds || b),
+    alwaysOnTop: win.isAlwaysOnTop(),
+    maximized: iconMode ? false : win.isMaximized(),
+    iconMode,
+    chatBounds: chatBounds || b,
+    iconBounds: iconBounds || null,
+  };
   const write = () => {
     try {
       fs.mkdirSync(path.dirname(windowStatePath()), { recursive: true });
@@ -1063,22 +1091,63 @@ function listOsFonts() {
   });
 }
 
+// アイコンだけのモードへ切り替える。小さいウィンドウに縮め、戻るときは
+// チャット表示時の位置・大きさへ復元する。モード自体も保存するので、
+// 次回起動時も同じモードで開く。
+function setIconMode(enabled) {
+  if (!win || win.isDestroyed()) return iconMode;
+  const next = Boolean(enabled);
+  if (next === iconMode) return iconMode;
+  if (win.isMinimized()) win.restore();
+  if (next) {
+    if (win.isMaximized()) win.unmaximize();
+    chatBounds = win.getNormalBounds();
+    iconMode = true;
+    const target = { ...(iconBounds || { x: chatBounds.x, y: chatBounds.y, width: 340, height: 460 }) };
+    try {
+      const area = screen.getDisplayMatching(chatBounds).workArea;
+      target.width = Math.min(target.width, area.width);
+      target.height = Math.min(target.height, area.height);
+      target.x = Math.min(Math.max(target.x ?? area.x, area.x), area.x + area.width - target.width);
+      target.y = Math.min(Math.max(target.y ?? area.y, area.y), area.y + area.height - target.height);
+    } catch { /* 画面情報が取れなければそのまま使う */ }
+    win.setBounds(target);
+  } else {
+    iconBounds = win.getNormalBounds();
+    iconMode = false;
+    if (chatBounds) win.setBounds(chatBounds);
+  }
+  saveWindowState(true);
+  return iconMode;
+}
+
 function createWindow() {
   const saved = loadWindowState();
+  // --icon-mode / --chat-mode で起動時のモードを指定できる（指定は保存される）
+  iconMode = process.argv.includes('--icon-mode')
+    ? true
+    : process.argv.includes('--chat-mode') ? false : saved.iconMode === true;
+  chatBounds = saved.chatBounds || {
+    x: saved.x, y: saved.y, width: saved.width || 400, height: saved.height || 620,
+  };
+  iconBounds = saved.iconBounds || null;
+  const initial = iconMode
+    ? (iconBounds || { x: saved.x, y: saved.y, width: 340, height: 460 })
+    : saved;
   // モニター構成が変わって保存位置が画面外になっていたら、位置指定を外す
-  if (Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
-    const w = saved.width || 400;
-    const h = saved.height || 620;
+  if (Number.isFinite(initial.x) && Number.isFinite(initial.y)) {
+    const w = initial.width || 400;
+    const h = initial.height || 620;
     const visible = screen.getAllDisplays().some(({ workArea: a }) =>
-      saved.x < a.x + a.width - 40 && saved.x + w > a.x + 40 &&
-      saved.y < a.y + a.height - 40 && saved.y + 40 > a.y);
-    if (!visible) { delete saved.x; delete saved.y; }
+      initial.x < a.x + a.width - 40 && initial.x + w > a.x + 40 &&
+      initial.y < a.y + a.height - 40 && initial.y + 40 > a.y);
+    if (!visible) { delete initial.x; delete initial.y; }
   }
   win = new BrowserWindow({
-    width: saved.width || 400,
-    height: saved.height || 620,
-    x: saved.x,
-    y: saved.y,
+    width: initial.width || 400,
+    height: initial.height || 620,
+    x: initial.x,
+    y: initial.y,
     minWidth: 300,
     minHeight: 380,
     frame: false,
@@ -1102,7 +1171,10 @@ function createWindow() {
   });
   setupHostContents(win.webContents);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  if (saved.maximized) win.maximize();
+  if (saved.maximized && !iconMode) win.maximize();
+  if (process.argv.includes('--icon-mode') || process.argv.includes('--chat-mode')) {
+    saveWindowState(true);
+  }
   const notifyMaximized = () => {
     if (!win || win.isDestroyed()) return;
     win.webContents.send('window:maximized-changed', win.isMaximized());
@@ -1691,6 +1763,8 @@ app.whenReady().then(() => {
     return true;
   });
   ipcMain.handle('window:focus-main', () => { focusWindow(); return true; });
+  ipcMain.handle('window:get-icon-mode', () => iconMode);
+  ipcMain.handle('window:set-icon-mode', (_event, enabled) => setIconMode(enabled));
   ipcMain.handle('window:minimize', () => win && win.minimize());
   ipcMain.handle('window:toggle-maximize', () => {
     if (!win || win.isDestroyed()) return false;

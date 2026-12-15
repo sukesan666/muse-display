@@ -136,3 +136,35 @@ main { position: relative; width: 100%; height: 100%; background: #fff; }
   border-color: rgba(148, 163, 184, 0.5);
   outline: none;
 }
+
+/* アイコンだけのモード。ミューズ君の絵と状況説明だけを出す。
+   背景はアイコン画像の紺色に合わせる。ドラッグで移動できる。 */
+#btn-icon-mode img { width: 42px; height: 42px; border-radius: 10px; display: block; margin: auto; }
+#icon-mode {
+  -webkit-app-region: drag;
+  position: absolute; inset: 0; z-index: 30;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 18px 16px;
+  background: #0a2a5e; color: #e5e7eb;
+  user-select: none; text-align: center;
+}
+#icon-mode[hidden] { display: none; }
+body.icon-mode #window-buttons, body.icon-mode #folder-dropdown { display: none; }
+#icon-mode-image {
+  width: min(72vw, 300px); height: auto; max-height: 52vh;
+  object-fit: contain; border-radius: 28px;
+  pointer-events: none;
+}
+#icon-mode-state { font-size: 28px; font-weight: 800; line-height: 1.2; }
+#icon-mode-message {
+  font-size: 19px; line-height: 1.45; color: #dbeafe;
+  overflow-wrap: anywhere; white-space: pre-wrap;
+}
+#btn-icon-mode-exit {
+  -webkit-app-region: no-drag;
+  margin-top: 4px; padding: 8px 16px;
+  background: rgba(255, 255, 255, 0.14); color: #e5e7eb;
+  border: 1px solid rgba(191, 219, 254, 0.55); border-radius: 999px;
+  font-family: inherit; font-size: 16px; font-weight: 700; cursor: pointer;
+}
+#btn-icon-mode-exit:hover { background: rgba(255, 255, 255, 0.26); }
