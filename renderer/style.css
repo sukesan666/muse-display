@@ -150,10 +150,57 @@ main { position: relative; width: 100%; height: 100%; background: #fff; }
 }
 #icon-mode[hidden] { display: none; }
 body.icon-mode #window-buttons, body.icon-mode #folder-dropdown { display: none; }
+/* ミューズ君の動き。外側（figure）で浮遊＋揺れ、絵自体で瞬き代わりの
+   短い潰し、足元の影は浮き具合に合わせて伸縮する。公式画像は使わず
+   自作アイコンにCSSアニメーションだけを付ける。 */
+#icon-mode-figure {
+  display: flex; flex-direction: column; align-items: center;
+  animation: muse-float 3.4s ease-in-out infinite;
+  will-change: transform;
+}
 #icon-mode-image {
   width: min(72vw, 300px); height: auto; max-height: 52vh;
   object-fit: contain; border-radius: 28px;
   pointer-events: none;
+  transform-origin: 50% 85%;
+  animation: muse-blink 4.8s ease-in-out infinite;
+}
+#icon-mode-shadow {
+  width: 46%; height: 14px; margin-top: 10px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(2, 6, 23, 0.55), rgba(2, 6, 23, 0) 70%);
+  animation: muse-shadow 3.4s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+@keyframes muse-float {
+  0%, 100% { transform: translateY(0) rotate(-1.1deg); }
+  50% { transform: translateY(-11px) rotate(1.1deg); }
+}
+@keyframes muse-shadow {
+  0%, 100% { transform: scaleX(1); opacity: 0.9; }
+  50% { transform: scaleX(0.78); opacity: 0.55; }
+}
+/* 一体画像なので目だけは動かせない。数秒に一度、全体をほんの少しだけ
+   縦に潰して瞬きっぽい間を作る（潰しは約0.12秒だけ） */
+@keyframes muse-blink {
+  0%, 91%, 95.5%, 100% { transform: scale(1, 1); }
+  93% { transform: scale(1.015, 0.955); }
+}
+/* 状態で動きの速さを変える。作業中は少し速く、承認待ちは呼びかけるように
+   揺れを大きく、エラー時は止める */
+#icon-mode[data-state="working"] #icon-mode-figure,
+#icon-mode[data-state="working"] #icon-mode-shadow { animation-duration: 2.1s; }
+#icon-mode[data-state="waiting_approval"] #icon-mode-figure { animation: muse-float-call 1.7s ease-in-out infinite; }
+#icon-mode[data-state="waiting_approval"] #icon-mode-shadow { animation-duration: 1.7s; }
+@keyframes muse-float-call {
+  0%, 100% { transform: translateY(0) rotate(-2.4deg); }
+  50% { transform: translateY(-8px) rotate(2.4deg); }
+}
+#icon-mode[data-state="error"] #icon-mode-figure,
+#icon-mode[data-state="error"] #icon-mode-image,
+#icon-mode[data-state="error"] #icon-mode-shadow { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  #icon-mode-figure, #icon-mode-image, #icon-mode-shadow { animation: none; }
 }
 #icon-mode-state { font-size: 28px; font-weight: 800; line-height: 1.2; }
 #icon-mode-message {

@@ -684,6 +684,7 @@ iconModeEl.addEventListener('dblclick', (event) => {
 function renderIconModeStatus(state, message) {
   // 承認待ちを検知している間は、status.json よりそちらを優先して出す
   const shownState = approvalPending ? 'waiting_approval' : state;
+  iconModeEl.dataset.state = shownState; // 動きの速さ・揺れをCSS側で切り替える
   iconModeStateEl.textContent = LABELS[shownState] || LABELS.idle;
   iconModeMessageEl.textContent = message || '';
 }
