@@ -2223,19 +2223,41 @@ const CHAT_REPLY_SCRIPT = `(() => {
     const editableOf = (el) => el && el.closest &&
       el.closest('textarea, [contenteditable="true"], [contenteditable=""], [role="textbox"]');
     const textOf = (el) => (typeof el.value === 'string' ? el.value : (el.innerText || el.textContent || ''));
+    // 送った文も覚えておき、画面に出たユーザーの吹き出しを読み上げから外す
+    // （吹き出しの位置での見分けは外れることがある）
+    window.__museDisplaySentTexts = [];
+    const rememberSent = (el) => {
+      const t = el ? textOf(el).replace(/\\s+/g, '') : '';
+      if (!t) return false;
+      const list = window.__museDisplaySentTexts;
+      list.push({ t, at: Date.now() });
+      if (list.length > 20) list.shift();
+      return true;
+    };
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
-      const el = editableOf(e.target);
-      if (el && textOf(el).trim()) window.__museDisplaySendCount += 1;
+      if (rememberSent(editableOf(e.target))) window.__museDisplaySendCount += 1;
     }, true);
     document.addEventListener('click', (e) => {
       const btn = e.target && e.target.closest && e.target.closest('button, [role="button"]');
       if (!btn) return;
       const label = [btn.getAttribute('aria-label'), btn.getAttribute('title'), btn.innerText]
         .filter(Boolean).join(' ');
-      if (/送信|send/i.test(label) || btn.getAttribute('type') === 'submit') window.__museDisplaySendCount += 1;
+      if (/送信|send/i.test(label) || btn.getAttribute('type') === 'submit') {
+        rememberSent(document.querySelector('textarea, [contenteditable="true"], [role="textbox"]'));
+        window.__museDisplaySendCount += 1;
+      }
     }, true);
   }
+  // 30分以内に送った文。短い段落は一致したときだけ、長い段落は送った文に
+  // 含まれていればユーザーの発言とみなす（返信の短い相づちを消さないため）
+  const sentTexts = (window.__museDisplaySentTexts || [])
+    .filter((x) => Date.now() - x.at < 30 * 60 * 1000).map((x) => x.t);
+  const isSentText = (t) => {
+    const k = t.replace(/\\s+/g, '');
+    if (!k) return false;
+    return sentTexts.some((s) => s === k || (k.length >= 8 && s.includes(k)));
+  };
   const norm = (t) => (t || '').replace(/[ \\t]+/g, ' ').trim();
   const blocks = [];
   let userBlocks = 0;
@@ -2278,6 +2300,13 @@ const CHAT_REPLY_SCRIPT = `(() => {
         userBlocks += 1;
         const t = norm(el.innerText || el.textContent);
         if (t) userTexts.push(t);
+        continue;
+      }
+    }
+    if (sentTexts.length && el.tagName !== 'PRE' && el.tagName !== 'TABLE') {
+      const t = norm(el.innerText || el.textContent);
+      if (isSentText(t)) {
+        userTexts.push(t);
         continue;
       }
     }
