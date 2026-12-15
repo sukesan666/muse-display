@@ -520,17 +520,37 @@ const HIDE_CHAT_INVITE_SCRIPT = (hide) => `(() => {
     // 招待を文字・属性で見つけて隠せたら、下のアイコン推定では隠さない
     if (kind === 'invite') target.setAttribute('data-muse-display-invite-icon', '1');
   }
-  // 上部（ヘッダー）の「チャット」だけ隠す。左サイドパネル内（aside/nav
-  // の中、または左端寄り）の「チャット」アイコンは表示したままにする。
-  document.querySelectorAll('button, a, [role="button"], [role="tab"]').forEach((el) => {
-    if (norm(el.textContent) !== 'チャット' && norm(el.textContent) !== 'Chat') return;
+  // 上部（ヘッダー）の「チャット」だけ隠す。左サイドパネルの「チャット」
+  // アイコンは表示したままにする。上部はアイコンのみ（文字なし、aria-label
+  // 等だけ）のことがあり、サイドバー折りたたみ時は左寄りに来るため、
+  // 文字完全一致・ボタン要素・左260px以上に絞ると当たらない（v0.3.40で
+  // 消えなかった）。ラベルは文字／aria-label／title等で判定し、要素種別も
+  // 広げる。サイドパネル側は aside/nav の中か、左寄りでヘッダー行より
+  // 下（検索の下の行）にあるものとして残す。
+  const chatLabel = /^(チャット|Chat)$/i;
+  document.querySelectorAll(
+    'button, a, [role="button"], [role="tab"], [role="menuitem"], div, span, h1, h2'
+  ).forEach((el) => {
+    const labels = [norm(el.textContent), ...attrText(el)];
+    if (!labels.some((t) => chatLabel.test(t))) return;
     if (el.closest('aside, [role="navigation"]')) return;
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    if (rect.top > 88) return; // 上部ヘッダーだけ
-    if (rect.left < 260) return; // 左サイドパネル側は残す
-    hideEl(el);
-    el.setAttribute('data-muse-display-top-chat', '1');
+    if (rect.top > 110) return; // 上部ヘッダーだけ
+    if (rect.width > 220 || rect.height > 72) return;
+    if (rect.left < 280 && rect.top > 56) return; // 左サイドパネルの行は残す
+    const target = el.closest('button, a, [role="button"], [role="tab"]') || el;
+    if (target.getAttribute('data-muse-display-hidden') === '1') {
+      target.setAttribute('data-muse-display-top-chat', '1');
+      return;
+    }
+    const tRect = target.getBoundingClientRect();
+    if (tRect.width > 260 || tRect.height > 80 || tRect.top > 120) return;
+    if (norm(target.textContent).length > 24) return;
+    if (!target.matches('button, a, [role="button"], [role="tab"]')
+        && target.querySelectorAll('button, a, [role="button"], [role="tab"]').length > 1) return;
+    hideEl(target);
+    target.setAttribute('data-muse-display-top-chat', '1');
   });
   // 右上ヘッダーのアイコンのみのボタン＝招待アイコンとして隠す。
   // 属性が何も無くても効くよう、右上端に最も近いSVGアイコンのみの
