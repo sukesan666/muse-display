@@ -58,7 +58,13 @@ document.getElementById('btn-reload').addEventListener('click', () => approvalWe
 
 // 承認コンソール側の共通部品（検知と操作で同じ判定を使う）
 const APPROVAL_COMMON_SCRIPT = `
-  const __visible = (el) => el && el.offsetParent !== null && !el.disabled;
+  // offsetParent は position:fixed 等で null になるため使わない
+  const __shown = (el) => {
+    if (!el || !el.getClientRects || !el.getClientRects().length) return false;
+    const style = getComputedStyle(el);
+    return style.display !== 'none' && style.visibility !== 'hidden';
+  };
+  const __visible = (el) => __shown(el) && !el.disabled;
   const __buttons = () => [...document.querySelectorAll('button')].filter(__visible);
   const __allowBtns = () => __buttons().filter(
     (b) => /(許可|承認|allow|approve)/i.test(b.textContent || '') &&
@@ -106,8 +112,13 @@ const APPROVAL_DETECT_SCRIPT = `(() => {
       .trim()
       .slice(0, 120);
   }
+  const pendingList = document.querySelector('#pending-list');
+  const pendingCards = pendingList
+    ? [...pendingList.children].filter((el) => (el.innerText || '').trim().length > 0)
+    : [];
   return {
-    pending: Boolean((allowBtns.length && denyBtns.length) || pin),
+    pending: Boolean((allowBtns.length && denyBtns.length) || pin || pendingCards.length),
+    cards: pendingCards.length,
     count: allowBtns.length,
     // PIN欄が空のときだけPIN入力を求める。MuseLinkの承認カードのPIN欄には
     // 送信ボタンが無く、許可を押したときに一緒に送られるため、入力済みなら

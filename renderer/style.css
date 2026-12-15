@@ -11,7 +11,10 @@ main { position: relative; width: 100%; height: 100%; background: #fff; }
 /* 承認検知用。表示はしないがDOM監視のためレイアウトは維持する */
 #approval {
   position: absolute; inset: 0; width: 100%; height: 100%;
-  visibility: hidden; pointer-events: none; z-index: 0;
+  /* visibility:hidden にするとゲスト側が「非表示」と判定され、
+     ページ側の更新タイマーが止まって承認待ちがDOMに出てこない
+     場合がある。チャット（z-index:1、不透明）の後ろに置いて隠す。 */
+  pointer-events: none; z-index: 0;
 }
 #chat-fallback {
   position: absolute; inset: 0; z-index: 2;

@@ -644,25 +644,52 @@ const DETECT_SCRIPT = `(() => {
     }, true);
   }
   const clickedAt = window.__museDisplayApprovalClickedAt || 0;
-  const btns = [...document.querySelectorAll('button')].filter(
-    (b) => b.offsetParent !== null && !b.disabled
-  );
-  const allow = btns.find((b) => /(許可|承認|allow|approve)/i.test(b.textContent || '') &&
+  // offsetParent は position:fixed の要素や祖先の都合で null になるため
+  // 使わない。矩形と計算済みスタイルで「出ている」かを判定する。
+  // 無効化された許可ボタン（PIN入力前など）も承認待ちの証拠として数える。
+  const shown = (el) => {
+    if (!el || !el.getClientRects || !el.getClientRects().length) return false;
+    const style = getComputedStyle(el);
+    return style.display !== 'none' && style.visibility !== 'hidden';
+  };
+  const btns = [...document.querySelectorAll('button')].filter(shown);
+  const allowBtns = btns.filter((b) => /(許可|承認|allow|approve)/i.test(b.textContent || '') &&
     !/(しない|拒否|deny|reject)/i.test(b.textContent || ''));
-  const deny = btns.find((b) => /(拒否|許可しない|承認しない|deny|reject)/i.test(b.textContent || ''));
-  if (!allow || !deny) {
-    // パスコード（承認PIN）入力待ちも承認待ちとして扱い、フロートで入力できるようにする
-    const pin = [...document.querySelectorAll('input')].find(
-      (i) => i.offsetParent !== null && !i.disabled &&
-        (i.type === 'password' || i.autocomplete === 'one-time-code' ||
-         i.inputMode === 'numeric' || /pin|passcode|パスコード/i.test(
-           (i.name || '') + ' ' + (i.id || '') + ' ' + (i.placeholder || '') +
-           ' ' + (i.getAttribute('aria-label') || '')))
-    );
+  const denyBtns = btns.filter((b) => /(拒否|許可しない|承認しない|deny|reject)/i.test(b.textContent || ''));
+  const allow = allowBtns[0];
+  const pin = [...document.querySelectorAll('input')].find(
+    (i) => shown(i) &&
+      (i.type === 'password' || i.autocomplete === 'one-time-code' ||
+       i.inputMode === 'numeric' || /pin|passcode|パスコード/i.test(
+         (i.name || '') + ' ' + (i.id || '') + ' ' + (i.placeholder || '') +
+         ' ' + (i.getAttribute('aria-label') || '')))
+  );
+  // 承認待ちカードは #pending-list に並ぶ（MuseLinkの事実）。
+  // ボタン判定が外れても、カードがあれば承認待ちとして扱う。
+  const pendingList = document.querySelector('#pending-list');
+  const pendingCards = pendingList
+    ? [...pendingList.children].filter((el) => (el.innerText || '').trim().length > 0)
+    : [];
+  const diag = {
+    path: location.pathname,
+    ready: document.readyState,
+    hidden: document.hidden,
+    btns: btns.length,
+    allow: allowBtns.length,
+    deny: denyBtns.length,
+    pin: pin ? 1 : 0,
+    cards: pendingCards.length,
+    bodyLen: (document.body && document.body.innerText || '').length,
+  };
+  if (!allow || !denyBtns.length) {
     if (pin) {
-      return { pending: true, summary: '承認コンソールのパスコード入力が必要です', clickedAt };
+      return { pending: true, summary: '承認コンソールのパスコード入力が必要です', clickedAt, diag };
     }
-    return { pending: false, summary: '', clickedAt };
+    if (pendingCards.length) {
+      const summary = (pendingCards[0].innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 300);
+      return { pending: true, summary: summary || '承認待ち', clickedAt, diag };
+    }
+    return { pending: false, summary: '', clickedAt, diag };
   }
   let el = allow;
   let summary = '';
@@ -673,7 +700,10 @@ const DETECT_SCRIPT = `(() => {
     if (t.length > 40 && t.length < 700) { summary = t; break; }
     if (t.length >= 700) break;
   }
-  return { pending: true, summary: summary.slice(0, 300), clickedAt };
+  if (!summary && pendingCards.length) {
+    summary = (pendingCards[0].innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 300);
+  }
+  return { pending: true, summary: summary.slice(0, 300), clickedAt, diag };
 })()`;
 
 let lastSignature = '';
@@ -753,6 +783,15 @@ function withDetectTimeout(promise, ms) {
 }
 
 let detectApprovalBusy = false;
+let lastApprovalDiagAt = 0;
+let lastApprovalDiagKey = '';
+let lastDetectOkAt = Date.now();
+let lastApprovalReloadAt = 0;
+function approvalDiagSend(event, data) {
+  if (window.museDisplay.approvalDiag) {
+    window.museDisplay.approvalDiag(event, data || {}).catch(() => {});
+  }
+}
 async function detectApproval() {
   if (detectApprovalBusy) return;
   detectApprovalBusy = true;
@@ -762,8 +801,33 @@ async function detectApprovalInner() {
   let result = null;
   try {
     result = await withDetectTimeout(webview.executeJavaScript(DETECT_SCRIPT, true), 3000);
-  } catch {
-    return; // ページ遷移中などは次回に回す
+  } catch (err) {
+    // 検知が失敗し続けたら、非表示WebViewを読み込み直して回復させる。
+    // 失敗したまま放置するとピルが一切出なくなる。
+    const now = Date.now();
+    if (now - lastApprovalDiagAt >= 15000) {
+      lastApprovalDiagAt = now;
+      approvalDiagSend('detect-error', { error: String(err && err.message || err).slice(0, 80) });
+    }
+    if (now - lastDetectOkAt >= 20000 && now - lastApprovalReloadAt >= 20000) {
+      lastApprovalReloadAt = now;
+      approvalDiagSend('detect-reload', { staleMs: now - lastDetectOkAt });
+      try { webview.reload(); } catch { /* 準備前は次回 */ }
+    }
+    return;
+  }
+  lastDetectOkAt = Date.now();
+  // 診断ログ：状態が変わったときと15秒ごとの生存確認だけ残す
+  {
+    const diag = (result && result.diag) || {};
+    const key = [Boolean(result && result.pending), diag.path, diag.btns, diag.allow,
+      diag.deny, diag.pin, diag.cards, diag.hidden].join('|');
+    const now = Date.now();
+    if (key !== lastApprovalDiagKey || now - lastApprovalDiagAt >= 15000) {
+      lastApprovalDiagKey = key;
+      lastApprovalDiagAt = now;
+      approvalDiagSend('detect', { pending: Boolean(result && result.pending), ...diag });
+    }
   }
   const pending = Boolean(result && result.pending);
   approvalPending = pending;
@@ -775,6 +839,13 @@ async function detectApprovalInner() {
     // カード再描画中の一時的な「無し」で通知済み記録を消すと、直後に
     // 同じ承認を新規として音＋トーストで知らせ直してしまう。不在が
     // 続いたときだけ記録を消す。
+    // 承認コンソール側の更新が止まっていると、承認待ちがDOMに
+    // 出てこない。待ちが無い間は定期的に読み込み直して最新化する
+    // （待ちの間はPIN入力等を消さないよう読み込み直さない）。
+    if (Date.now() - lastApprovalReloadAt >= 30000) {
+      lastApprovalReloadAt = Date.now();
+      try { webview.reload(); } catch { /* 準備前は次回 */ }
+    }
     if (!approvalAbsentSince) approvalAbsentSince = Date.now();
     if (Date.now() - approvalAbsentSince >= APPROVAL_ABSENT_CLEAR_MS) {
       lastSignature = '';

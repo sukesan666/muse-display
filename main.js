@@ -27,6 +27,23 @@ function readApprovalUrl() {
   return 'https://example.invalid/approval';
 }
 const APPROVAL_URL = readApprovalUrl();
+// 承認ピルが出ない等の切り分け用診断ログ（userData/approval-diag.log）。
+// 件数・真偽値・短いイベント名だけを残し、承認内容の本文やURLは書かない。
+function approvalDiag(event, data = {}) {
+  try {
+    const file = path.join(app.getPath('userData'), 'approval-diag.log');
+    try {
+      const st = fs.statSync(file);
+      if (st.size > 256 * 1024) fs.writeFileSync(file, '');
+    } catch { /* 無ければ追記で作る */ }
+    const safe = {};
+    for (const [k, v] of Object.entries(data || {})) {
+      if (typeof v === 'number' || typeof v === 'boolean') safe[k] = v;
+      else if (typeof v === 'string') safe[k] = v.slice(0, 80);
+    }
+    fs.appendFileSync(file, JSON.stringify({ t: new Date().toISOString(), event, ...safe }) + '\n');
+  } catch { /* 診断ログの失敗で落とさない */ }
+}
 const CHAT_URL = 'https://muse.ai/';
 const APP_ICON = path.join(__dirname, 'assets', 'icon.png');
 
@@ -282,6 +299,8 @@ function createApprovalFloatWindow() {
       nodeIntegration: false,
       webviewTag: true,
       autoplayPolicy: 'no-user-gesture-required',
+      // 非表示・背面でも承認検知のタイマーを止めない
+      backgroundThrottling: false,
     },
   });
   approvalFloatWin.setAlwaysOnTop(true, 'screen-saver');
@@ -362,6 +381,12 @@ function showApprovalFloat({ auto = true } = {}) {
   approvalFloatWin.show();
   applyApprovalFloatShape();
   raiseApprovalFloat();
+  approvalDiag('float-show', {
+    auto, existed, wasVisible,
+    visible: approvalFloatWin.isVisible(),
+    minimized: approvalFloatWin.isMinimized(),
+    ...approvalFloatWin.getBounds(),
+  });
   approvalFloatWin.focus();
   // MuseLink側のダイアログが少し遅れて最前面に出る競合に備え、
   // 表示直後にもう一度だけ前に出し直す
@@ -814,6 +839,10 @@ function createWindow() {
       webviewTag: true,
       // 承認音をユーザー操作なしで鳴らせるように
       autoplayPolicy: 'no-user-gesture-required',
+      // 背面・最小化中でも承認検知（1秒間隔）を止めない。
+      // 既定のままだとタイマーが間引かれ、承認が終わるまで
+      // ピルが出ないことがある。
+      backgroundThrottling: false,
     },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
@@ -866,6 +895,10 @@ function isAuthHost(hostname) {
   return AUTH_HOST_SUFFIXES.some((h) => hostname === h || hostname.endsWith('.' + h));
 }
 function setupGuestContents(contents) {
+  // 承認コンソール／チャットのゲスト側タイマーも止めない。
+  // 非表示の承認検知WebViewは、ページ側の更新が止まると
+  // 承認待ちがDOMに出てこず検知できない。
+  try { contents.setBackgroundThrottling(false); } catch { /* 古い環境では無視 */ }
   // チャットWebViewにフォーカスがあるときも Ctrl+＋/−/0 で文字サイズを変えられるよう、
   // ゲスト側のキー入力を拾ってレンダラーへ伝える（承認フロート側には効かせない）。
   let isChatGuest = false;
@@ -1201,6 +1234,10 @@ app.whenReady().then(() => {
   ipcMain.handle('approval:url', () => APPROVAL_URL);
   ipcMain.handle('chat:url', () => CHAT_URL);
   ipcMain.handle('approval:notify', (_event, payload) => showApprovalNotification(payload));
+  ipcMain.handle('approval:diag', (_event, event, data) => {
+    approvalDiag(typeof event === 'string' ? event.slice(0, 60) : 'renderer', data || {});
+    return true;
+  });
   ipcMain.handle('chat:notify', (_event, payload) => showChatNotification(payload));
   ipcMain.handle('status:notify', (_event, payload) => showStatusNotification(payload));
   ipcMain.handle('fonts:list', () => listOsFonts());
@@ -1243,9 +1280,13 @@ app.whenReady().then(() => {
       win.flashFrame(Boolean(pending) && !win.isFocused());
     }
     if (!pending) {
+      if (wasPending) approvalDiag('pending-off', {});
       approvalPendingSignature = '';
       clearApprovalSuppress();
       return true;
+    }
+    if (!wasPending || previousSignature !== (typeof signature === 'string' ? signature : '')) {
+      approvalDiag('pending-on', { sigLen: typeof signature === 'string' ? signature.length : 0 });
     }
     approvalPendingSignature = typeof signature === 'string' ? signature : '';
     // 承認待ちの間は定期的に届く。ピルが消えていたら出し直すが、
@@ -1367,6 +1408,10 @@ app.whenReady().then(() => {
     if (contents.getType() === 'webview') setupGuestContents(contents);
   });
   ensureStartMenuShortcut();
+  approvalDiag('app-start', {
+    version: app.getVersion(),
+    approvalUrlConfigured: APPROVAL_URL !== 'https://example.invalid/approval',
+  });
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
