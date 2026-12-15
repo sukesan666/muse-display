@@ -20,10 +20,12 @@ main { position: relative; width: 100%; height: 100%; background: #fff; }
   position: absolute; inset: 0; z-index: 2;
   padding: 16px; color: #111827; font-size: 13px; background: #fff;
 }
-/* タイトルバー・タブバーは廃止。ボタン類はチャット画面の右上に浮かせる。
+/* タイトルバー・タブバーは廃止。ボタン類（アイコンウィンドウ）は
+   チャット画面の上部中央に浮かせる（右サイドパネルの閉じるボタンを隠さないため）。
    ユーザー依頼でボタンウィンドウも従来の2倍サイズ。 */
 #window-buttons {
-  position: absolute; top: 6px; right: 6px; z-index: 10;
+  position: absolute; top: 6px; left: 50%; transform: translateX(-50%);
+  max-width: calc(100vw - 12px); overflow-x: auto; z-index: 10;
   display: flex; align-items: center; gap: 4px;
   padding: 6px 8px;
   /* フォルダーアイコン等の後ろのグレーを消し、すりガラス風に透かす */
@@ -63,9 +65,9 @@ main { position: relative; width: 100%; height: 100%; background: #fff; }
 /* 登録フォルダーのドロップダウン（ツールウィンドウ、ウィンドウなし）。
    ユーザー依頼で従来の2倍サイズ（幅・文字・余白）。画面幅を超えないよう上限付き。
    ネイティブメニューは文字サイズを変えられないため、大きい文字で
-   読めるカスタム表示にする。 */
+   読めるカスタム表示にする。アイコンウィンドウに合わせて上部中央に出す。 */
 #folder-dropdown {
-  position: absolute; top: 92px; right: 6px; z-index: 20;
+  position: absolute; top: 92px; left: 50%; transform: translateX(-50%); z-index: 20;
   width: min(1120px, calc(100vw - 12px));
   max-height: calc(100vh - 104px);
   overflow-y: auto;
