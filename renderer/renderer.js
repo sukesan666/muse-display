@@ -674,11 +674,18 @@ async function refreshStatus() {
   }
   if (signature === lastStatusSignature) return;
   lastStatusSignature = signature;
-  // 承認待ちは承認通知（音＋トースト＋承認ウィンドウ表示）で知らせるので重ねない
-  if (state === 'waiting_approval') return;
+  // 承認待ちは承認通知（音＋トースト＋承認ウィンドウ表示）で知らせるので重ねない。
+  // 状況通知は作業完了（done）だけ。最前面かどうかはメインプロセス側で
+  // 判定し、最前面のときは出さない（ユーザー指示 2026-12-15）。
+  if (state !== 'done') return;
   if (window.museDisplay.notifyStatus) {
     window.museDisplay
-      .notifyStatus({ title: 'Muse ' + LABELS[state], body: message })
+      .notifyStatus({
+        title: 'Muse ' + LABELS[state],
+        body: message,
+        state,
+        updatedAt: fileStatus.updatedAt || '',
+      })
       .catch(() => {});
   }
 }

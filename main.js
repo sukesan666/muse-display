@@ -721,9 +721,10 @@ const RENOTIFY_APPROVAL_MS = 60 * 1000;
 let approvalApiAuthenticated = false;
 let approvalApiLastOkAt = 0;
 function showNotification({ title, body, fallbackBody, urgency, timeoutType, onClick, kind, dedupeSuffix }) {
-  // 通知は「コマンド承認が必要です」（承認）だけ出す。それ以外（状況・
-  // チャット確認・読み上げエラー等）の通知は出さない（ユーザー指示 2026-12-15）。
-  if (kind !== 'approval') return false;
+  // 通知は「コマンド承認が必要です」（承認）と、最前面でないときの
+  // 作業完了（done）だけ出す。それ以外（チャット確認・読み上げエラー等）の
+  // 通知は出さない（ユーザー指示 2026-12-15）。
+  if (kind !== 'approval' && kind !== 'done') return false;
   if (!Notification.isSupported()) return false;
   const text = (body ? String(body) : '').slice(0, 160);
   const dedupeKey = title + '|' + (text || fallbackBody || '') + '|' + (dedupeSuffix || '');
@@ -956,11 +957,23 @@ async function pollApprovalApi() {
 }
 
 // 作業状態の状況通知。顔アイコン（APP_ICON）付きのWindows通知で出す。
+// 作業完了（done）のときだけ、しかもメインウィンドウが最前面でない
+// ときだけ出す（ユーザー指示 2026-12-15：最前面じゃない時だけ、
+// 作業終わった時、通知して）。フォーカス中、または最前面固定で
+// 見えている間は画面で分かるので出さない。最小化・非表示なら出す。
+function isMainWindowInFront() {
+  if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized()) return false;
+  return win.isFocused() || win.isAlwaysOnTop();
+}
 function showStatusNotification(payload) {
+  if (!payload || payload.state !== 'done') return false;
+  if (isMainWindowInFront()) return false;
   return showNotification({
-    title: (payload && payload.title) || 'Muse',
-    body: payload && payload.body,
-    fallbackBody: '状況が変わったよ。',
+    kind: 'done',
+    title: payload.title || 'Muse 完了',
+    body: payload.body,
+    fallbackBody: '作業が終わったよ。',
+    dedupeSuffix: payload.updatedAt || '',
     urgency: 'normal',
     timeoutType: 'default',
   });
