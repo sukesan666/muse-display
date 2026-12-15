@@ -707,6 +707,13 @@ const NOTIFICATION_DEDUPE_MS = 60 * 1000;
 // 文面も一番短い「コマンド承認が必要です」だけに統一する（ユーザー指示
 // 2026-12-15：通知が3種類ほど一気に来るので一番短いやつだけに）。
 let lastApprovalNotificationAt = 0;
+let lastApprovalNotificationSignature = '';
+let lastApprovalNotificationSource = '';
+function resetApprovalNotificationCooldown() {
+  lastApprovalNotificationAt = 0;
+  lastApprovalNotificationSignature = '';
+  lastApprovalNotificationSource = '';
+}
 const APPROVAL_NOTIFICATION_COOLDOWN_MS = 10 * 1000;
 const RENOTIFY_APPROVAL_MS = 60 * 1000;
 // API監視が正常な間は、通知はAPI監視側（最短文）だけが出す。DOM検知側は
@@ -774,7 +781,11 @@ function showApprovalNotification(payload) {
     timeoutType: 'never',
     onClick: () => { clearApprovalSuppress(); showApprovalFloat({ auto: true }); },
   });
-  if (shown) lastApprovalNotificationAt = now;
+  if (shown) {
+    lastApprovalNotificationAt = now;
+    lastApprovalNotificationSignature = (payload && payload.dedupeSuffix) || '';
+    lastApprovalNotificationSource = source || '';
+  }
   return shown;
 }
 
@@ -785,7 +796,6 @@ function showApprovalNotification(payload) {
 // クッキー）で直接監視する。agentトークンは使わない。読み取り専用で、
 // 許可／拒否の操作は従来どおりピル（コンソール埋め込み）で行う。
 let approvalApiPendingCount = 0;
-let approvalApiPendingAt = 0;
 let approvalApiSignature = '';
 let approvalApiBusy = false;
 let approvalApiDiagKey = '';
@@ -821,6 +831,19 @@ function extractPendingFromState(data) {
   visit(data, 0);
   return best || { count: 0, signature: '' };
 }
+function noteApprovalApiFailure() {
+  approvalApiAuthenticated = false;
+  approvalApiFailures += 1;
+  if (approvalApiFailures >= 3 && approvalApiPendingCount > 0) {
+    approvalApiPendingCount = 0;
+    approvalApiSignature = '';
+    if (approvalPendingSignature.startsWith('api:')) {
+      approvalPendingState = false;
+      approvalPendingSignature = '';
+      if (win && !win.isDestroyed()) win.flashFrame(false);
+    }
+  }
+}
 async function pollApprovalApi() {
   if (approvalApiBusy) return;
   const url = approvalApiStateUrl();
@@ -839,7 +862,9 @@ async function pollApprovalApi() {
       clearTimeout(abortTimer);
     }
     if (!res.ok) {
-      approvalApiAuthenticated = false;
+      // HTTPエラーも失敗として数える。数えないと承認待ちの記録が
+      // 残り続け、DOM検知も止まっている場合にピルが消えなくなる。
+      noteApprovalApiFailure();
       const key = 'http' + res.status;
       if (key !== approvalApiDiagKey) {
         approvalApiDiagKey = key;
@@ -878,7 +903,6 @@ async function pollApprovalApi() {
     if (count > 0) approvalApiAbsentScans = 0;
     else approvalApiAbsentScans += 1;
     if (count > 0) {
-      approvalApiPendingAt = Date.now();
       const changed = signature !== approvalApiSignature;
       approvalApiSignature = signature;
       if (!approvalPendingState || changed) {
@@ -892,7 +916,14 @@ async function pollApprovalApi() {
         }
       } else if (!isApprovalSuppressed(signature) &&
           (!lastApprovalNotificationAt ||
-            Date.now() - lastApprovalNotificationAt >= RENOTIFY_APPROVAL_MS)) {
+            Date.now() - lastApprovalNotificationAt >=
+              // 別の承認がクールダウンで抑えられた場合は、1分待たず
+              // クールダウン明けに出す（2件目の通知が消えないように）。
+              // DOM経路で出した直後は同じ承認の可能性があるため1分待つ。
+              (lastApprovalNotificationSource === 'api' &&
+                signature !== lastApprovalNotificationSignature
+                ? APPROVAL_NOTIFICATION_COOLDOWN_MS
+                : RENOTIFY_APPROVAL_MS))) {
         // 同じ承認が残っていたら1分ごとに、最短文の通知だけ出し直す
         showApprovalNotification({ source: 'api', dedupeSuffix: signature });
       }
@@ -906,28 +937,19 @@ async function pollApprovalApi() {
           approvalPendingSignature.startsWith('api:')) {
         approvalPendingState = false;
         approvalPendingSignature = '';
-        lastApprovalNotificationAt = 0;
+        resetApprovalNotificationCooldown();
         clearApprovalSuppress();
         if (win && !win.isDestroyed()) win.flashFrame(false);
         approvalDiag('api-pending-off', {});
       }
     }
   } catch (err) {
-    approvalApiAuthenticated = false;
     const key = 'err:' + String(err && err.message || err).slice(0, 60);
     if (key !== approvalApiDiagKey) {
       approvalApiDiagKey = key;
       approvalDiag('api-error', { error: key.slice(4) });
     }
-    approvalApiFailures += 1;
-    if (approvalApiFailures >= 3 && approvalApiPendingCount > 0) {
-      approvalApiPendingCount = 0;
-      approvalApiSignature = '';
-      if (approvalPendingSignature.startsWith('api:')) {
-        approvalPendingState = false;
-        approvalPendingSignature = '';
-      }
-    }
+    noteApprovalApiFailure();
   } finally {
     approvalApiBusy = false;
   }
@@ -1531,8 +1553,12 @@ app.whenReady().then(() => {
     // API監視で承認待ちが見えている間は、古いDOMを見たrendererの
     // 「無し」で待ち状態を消さない（先に消してから判定すると、
     // 出し直しタイマーが止まってピルが隠れたままになる）。
-    if (!pending && approvalApiPendingCount > 0 &&
-        Date.now() - approvalApiPendingAt < 3000) {
+    // API監視が認証済みで承認待ちを見ている間は、DOMの「無し」で消さない。
+    // 以前は最終確認から3秒以内だけ守っていたが、API応答が遅い（最大4秒）
+    // と守りが切れ、手動で閉じたピルの抑止や通知クールダウンまで消えて
+    // ピル復活・通知重複が起きた。APIが失敗したら認証済みフラグが落ちる
+    // ので、その場合はDOM側の判定で消せる。
+    if (!pending && approvalApiPendingCount > 0 && approvalApiAuthenticated) {
       return true;
     }
     approvalPendingState = Boolean(pending);
@@ -1545,7 +1571,7 @@ app.whenReady().then(() => {
     if (!pending) {
       if (wasPending) approvalDiag('pending-off', {});
       approvalPendingSignature = '';
-      lastApprovalNotificationAt = 0;
+      resetApprovalNotificationCooldown();
       clearApprovalSuppress();
       return true;
     }

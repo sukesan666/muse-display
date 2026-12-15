@@ -251,8 +251,10 @@ async function runPillAction(script) {
     pillActionRunning = false;
   }
   if (ok) approvalClickedAt = Date.now();
-  // すぐ状態を取り直して件数・ボタンを合わせる
+  // すぐ状態を取り直して件数・ボタンを合わせる。連打防止（1.5秒）が
+  // 明けた時点でも取り直し、ボタンが無効のまま残る時間を短くする。
   setTimeout(detectApprovalInFloat, 400);
+  setTimeout(detectApprovalInFloat, 1600);
   return ok;
 }
 pillAllow.addEventListener('click', () => runPillAction(approvalActionScript('allow')));
@@ -260,8 +262,10 @@ pillDeny.addEventListener('click', () => runPillAction(approvalActionScript('den
 async function submitPillPin() {
   const pin = pillPin.value.trim();
   if (!pin) { pillPin.focus(); return; }
-  pillPin.value = '';
-  await runPillAction(approvalPinScript(pin));
+  // 失敗したら入力を消さず、そのまま再試行できるようにする
+  const ok = await runPillAction(approvalPinScript(pin));
+  if (ok) pillPin.value = '';
+  else pillPin.focus();
 }
 pillPinSubmit.addEventListener('click', submitPillPin);
 pillPin.addEventListener('keydown', (event) => {
