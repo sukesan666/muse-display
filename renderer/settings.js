@@ -52,9 +52,6 @@ switchTab(
 if (window.museDisplay.onShowSettingsTab) {
   window.museDisplay.onShowSettingsTab((tab) => switchTab(tab));
 }
-$('btn-focus-main').addEventListener('click', () => {
-  if (window.museDisplay.focusMain) window.museDisplay.focusMain().catch(() => {});
-});
 $('btn-close').addEventListener('click', () => {
   if (window.museDisplay.closeSettings) window.museDisplay.closeSettings();
   else window.close();
