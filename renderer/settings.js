@@ -159,7 +159,7 @@ fontCustomInput.addEventListener('input', () => {
   notifyChanged();
 });
 
-// ---- 表示タブ：「チャット」と右上の「招待」を消す ----
+// ---- 表示タブ：右上の「招待」を消す ----
 const hideChatInviteInput = $('hide-chat-invite');
 function renderHideChatInvite() {
   // 既定はオン（未設定なら消す）。オフにしたときだけ '0' を保存する

@@ -425,8 +425,9 @@ if (window.museDisplay.onChatZoomKey) {
 }
 applyChatZoom();
 
-// ---- 「チャット」と右上の「招待」を消す（設定の表示タブ） ----
-// チャットWebView内の左上にある「チャット」と、右上にある招待アイコンを隠す。
+// ---- 右上の「招待」を消す（設定の表示タブ） ----
+// チャットWebView内の右上にある招待アイコンだけを隠す。
+// 左サイドパネルの「チャット」アイコンは表示する（2026-12-15 ユーザー依頼で戻した）。
 // 招待はアイコンのみで文字がないため、aria-label/title等と右上の位置でも判定する。Reactで再描画されても効くよう定期的に適用し、
 // 設定をオフに戻したら隠した要素を元へ戻す。
 const HIDE_CHAT_INVITE_SCRIPT = (hide) => `(() => {
@@ -441,9 +442,15 @@ const HIDE_CHAT_INVITE_SCRIPT = (hide) => `(() => {
     });
     return 0;
   }
-  // 「チャット」は左上の文字、「招待」は右上のアイコンのみ（文字・aria-labelなし）のことがある。
+  // 以前の版で隠した「チャット」（招待マークの無い非表示要素）は表示に戻す。
+  marked.forEach((el) => {
+    if (el.getAttribute('data-muse-display-invite-icon') === '1') return;
+    el.style.display = el.getAttribute('data-muse-display-prev-display') || '';
+    el.removeAttribute('data-muse-display-hidden');
+    el.removeAttribute('data-muse-display-prev-display');
+  });
+  // 「招待」は右上のアイコンのみ（文字・aria-labelなし）のことがある。
   // 表示文字／属性で判定するのに加え、右上ヘッダーのアイコンのみのボタンも対象にする。
-  const chatText = /^(チャット|Chats?)$/i;
   const inviteText = /^(招待(する|を送る|を送信)?|友達を招待|メンバーを招待|Invite( people| friends| members)?|Send invite)$/i;
   const inviteAttr = /招待|invite/i;
   // 必要な要素は消さない
@@ -462,20 +469,16 @@ const HIDE_CHAT_INVITE_SCRIPT = (hide) => `(() => {
   const matchKind = (el) => {
     const text = norm(el.textContent);
     if (inviteText.test(text)) return 'invite';
-    if (chatText.test(text)) return 'chat';
     for (const a of attrText(el)) {
       if (inviteAttr.test(a)) return 'invite';
-      if (chatText.test(a)) return 'chat';
     }
     const inner = el.querySelectorAll ? el.querySelectorAll('svg title, svg[aria-label], [aria-label], [title]') : [];
     for (const n of inner) {
       const t = norm(n.textContent);
       if (inviteText.test(t)) return 'invite';
-      if (chatText.test(t)) return 'chat';
       for (const a of attrText(n)) {
         if (inviteAttr.test(a)) return 'invite';
-        if (chatText.test(a)) return 'chat';
-      }
+        }
     }
     return null;
   };
@@ -491,7 +494,6 @@ const HIDE_CHAT_INVITE_SCRIPT = (hide) => `(() => {
     target.style.display = 'none';
     count += 1;
   };
-  const inTopLeft = (rect) => rect.width > 0 && rect.height > 0 && rect.top <= 220 && rect.left <= 640 && rect.bottom >= 0;
   const els = document.querySelectorAll(
     'button, a, [role="button"], [role="tab"], h1, h2, h3, span, div, [aria-label], [title]'
   );
@@ -499,12 +501,12 @@ const HIDE_CHAT_INVITE_SCRIPT = (hide) => `(() => {
     const kind = matchKind(el);
     if (!kind || isKeep(el)) continue;
     const rect = el.getBoundingClientRect();
-    // 「チャット」は左上のみ、招待は右上を含む上部全体で判定する
+    // 招待は右上を含む上部全体で判定する
     const inTop = rect.width > 0 && rect.height > 0 && rect.top <= 220 && rect.bottom >= 0;
-    if (kind === 'chat' ? !inTopLeft(rect) : !inTop) continue;
+    if (!inTop) continue;
     const target = el.closest('button, a, [role="button"], [role="tab"]') || el;
     const tRect = target.getBoundingClientRect();
-    if (tRect.top > 240 || (kind === 'chat' && tRect.left > 660) || tRect.width > 360 || tRect.height > 96) continue;
+    if (tRect.top > 240 || tRect.width > 360 || tRect.height > 96) continue;
     const tText = norm(target.textContent);
     if (tText.length > 24) continue;
     const isControl = target.matches('button, a, [role="button"], [role="tab"]');
