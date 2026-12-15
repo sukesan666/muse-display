@@ -1104,22 +1104,33 @@ function openExternalSafe(url) {
 }
 async function insertPhraseToChat(text, contents, params) {
   // 他のウィンドウの入力欄で右クリックした場合は、その入力欄へ入れる。
-  // ただし承認コンソール等のWebView内（PIN欄）や、設定のAPIキー欄には入れない。
+  // 承認フロートのPIN欄（ピル／詳細表示の承認コンソール）でも登録文を
+  // 使えるようにする。ただし設定のAPIキー欄や、それ以外のパスワード欄には入れない。
   const owner = contents ? BrowserWindow.fromWebContents(contents) : null;
   if (contents && !contents.isDestroyed() && params && params.isEditable &&
-      owner && owner !== win && contents.getType() !== 'webview') {
+      owner && owner !== win) {
+    const allowPin = owner === approvalFloatWin;
     let safe = false;
     try {
       safe = await contents.executeJavaScript(`(() => {
-        const el = document.activeElement;
+        const atPoint = document.elementFromPoint(${Number(params.x) || 0}, ${Number(params.y) || 0});
+        const pointed = atPoint && atPoint.closest ? atPoint.closest('input, textarea') : null;
+        const el = pointed || document.activeElement;
         if (!el) return false;
         if (el.id === 'speech-openai-key') return false;
         if (el.tagName === 'TEXTAREA') return true;
-        return el.tagName === 'INPUT' && ['text', 'search', ''].includes(el.type || '');
+        if (el.tagName !== 'INPUT') return false;
+        if (['text', 'search', ''].includes(el.type || '')) return true;
+        if (!${allowPin ? 'true' : 'false'}) return false;
+        return el.id === 'pill-pin' || el.type === 'password' ||
+          el.autocomplete === 'one-time-code' || el.inputMode === 'numeric' ||
+          /pin|passcode|パスコード/i.test(
+            [el.id, el.name, el.placeholder, el.getAttribute('aria-label')].join(' '));
       })()`);
     } catch { safe = false; }
     if (safe && !contents.isDestroyed()) {
-      contents.insertText(text);
+      contents.focus();
+      await contents.insertText(text);
       if (!owner.isDestroyed()) owner.focus();
       return;
     }
