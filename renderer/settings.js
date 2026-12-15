@@ -342,7 +342,10 @@ const statusEl = $('speech-status');
 let speechEngine = localStorage.getItem('museDisplaySpeechEngine') || 'edge-tts';
 if (!SPEECH_ENGINES.some(([id]) => id === speechEngine)) speechEngine = 'edge-tts';
 function store(key) {
-  try { return JSON.parse(localStorage.getItem(key) || '{}'); } catch { return {}; }
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch { return {}; }
 }
 let voicesByEngine = store('museDisplaySpeechVoices');
 let baseUrlsByEngine = store('museDisplaySpeechBaseUrls');
@@ -374,9 +377,11 @@ function renderAudio() {
   if (document.activeElement !== baseUrlInput) baseUrlInput.value = baseUrl();
 }
 
+let refreshVoicesGeneration = 0;
 async function refreshVoices() {
+  const generation = ++refreshVoicesGeneration;
   const engine = speechEngine;
-  baseUrlInput.value = baseUrl();
+  if (document.activeElement !== baseUrlInput) baseUrlInput.value = baseUrl();
   voiceSel.innerHTML = '';
   const loading = document.createElement('option');
   loading.value = voicesByEngine[engine] || engineInfo()[3];
@@ -384,7 +389,7 @@ async function refreshVoices() {
   voiceSel.appendChild(loading);
   try {
     const result = await window.museDisplay.ttsVoices({ engine, baseUrl: baseUrl() });
-    if (engine !== speechEngine) return;
+    if (engine !== speechEngine || generation !== refreshVoicesGeneration) return;
     if (!result || !result.ok) throw new Error((result && result.error) || '話者一覧を取得できませんでした');
     voiceSel.innerHTML = '';
     for (const voice of result.voices || []) {
@@ -399,13 +404,15 @@ async function refreshVoices() {
     } else if (voiceSel.options.length) {
       const def = engineInfo()[3];
       voiceSel.value = [...voiceSel.options].some((o) => o.value === def) ? def : voiceSel.options[0].value;
-      voicesByEngine[engine] = voiceSel.value;
-      localStorage.setItem('museDisplaySpeechVoices', JSON.stringify(voicesByEngine));
-      notifyChanged();
+      if (!saved) {
+        voicesByEngine[engine] = voiceSel.value;
+        localStorage.setItem('museDisplaySpeechVoices', JSON.stringify(voicesByEngine));
+        notifyChanged();
+      }
     }
     setStatus('');
   } catch (err) {
-    if (engine !== speechEngine) return;
+    if (engine !== speechEngine || generation !== refreshVoicesGeneration) return;
     voiceSel.innerHTML = '';
     const opt = document.createElement('option');
     opt.value = voicesByEngine[engine] || engineInfo()[3];
@@ -448,6 +455,16 @@ $('btn-rate-reset').addEventListener('click', () => {
 });
 baseUrlInput.addEventListener('change', () => {
   const value = baseUrlInput.value.trim();
+  if (value) {
+    try {
+      const parsed = new URL(value);
+      if (!/^https?:$/.test(parsed.protocol)) throw new Error('bad protocol');
+    } catch {
+      setStatus('接続先URLの形式が正しくありません（http:// または https:// で始めてください）。保存していません。');
+      baseUrlInput.value = baseUrl();
+      return;
+    }
+  }
   if (value) baseUrlsByEngine[speechEngine] = value;
   else delete baseUrlsByEngine[speechEngine];
   localStorage.setItem('museDisplaySpeechBaseUrls', JSON.stringify(baseUrlsByEngine));

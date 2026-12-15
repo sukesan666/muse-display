@@ -1041,12 +1041,8 @@ async function detectChatPromptInner() {
     if (lastChatPromptNotifiedAt && now - lastChatPromptNotifiedAt < CHAT_PROMPT_NOTIFY_MIN_INTERVAL_MS) continue;
     knownChatPrompts.set(p.signature, now);
     lastChatPromptNotifiedAt = now;
-    // 新しく現れた選択肢・確認。チャットを見ている最中でも鳴らす
-    // （承認通知と同じ扱い。音は🔊トグルを尊重する）。
-    playApprovalSound();
-    window.museDisplay
-      .notifyChat({ body: '選択肢や確認が出てるよ：' + p.summary.slice(0, 120) })
-      .catch(() => {});
+    // 通知は「コマンド承認が必要です」だけ出すため、チャットの選択肢・
+    // 確認では音もトーストも出さない（ユーザー指示 2026-12-15）。
   }
   // 古い記録を掃除する
   for (const [signature, lastSeen] of knownChatPrompts) {
@@ -1108,7 +1104,10 @@ function loadSpeechSettings() {
   }
 }
 function speechStore(key) {
-  try { return JSON.parse(localStorage.getItem(key) || '{}'); } catch { return {}; }
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch { return {}; }
 }
 let speechVoicesByEngine = speechStore('museDisplaySpeechVoices');
 let speechBaseUrlsByEngine = speechStore('museDisplaySpeechBaseUrls');

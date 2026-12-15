@@ -216,6 +216,7 @@ function updatePill(state) {
   pillSummary.textContent = summary;
   pillSummary.title = summary;
   // PIN欄は必要なときだけピルの中に出す
+  if (!pinNeeded) pillPin.value = '';
   pillPin.hidden = !pinNeeded;
   pillPinSubmit.hidden = !pinNeeded;
   pillPinSubmit.disabled = busy;
@@ -309,6 +310,16 @@ async function detectApprovalInFloatInner() {
   }
   // 承認待ちが無くなった瞬間だけ自動クローズを判定する
   if (!wasPending) {
+    // 自動表示されたのに最初から承認が無い（表示前に解決済み）場合は残さない
+    if (autoOpened && !document.hidden && !approvalCloseTimer) {
+      approvalCloseTimer = setTimeout(() => {
+        approvalCloseTimer = null;
+        if (!approvalSeenPending && autoOpened && !document.hidden) {
+          if (window.museDisplay.approvalDone) window.museDisplay.approvalDone().catch(() => {});
+          else if (window.museDisplay.closeApprovalFloat) window.museDisplay.closeApprovalFloat().catch(() => {});
+        }
+      }, 3000);
+    }
     approvalSeenPending = false;
     return;
   }
@@ -348,8 +359,17 @@ async function detectApprovalInFloatInner() {
         }
         return;
       }
-      if (window.museDisplay.approvalDone) window.museDisplay.approvalDone().catch(() => {});
-      else if (window.museDisplay.closeApprovalFloat) window.museDisplay.closeApprovalFloat();
+      try {
+        if (window.museDisplay.approvalDone) await window.museDisplay.approvalDone();
+        else if (window.museDisplay.closeApprovalFloat) await window.museDisplay.closeApprovalFloat();
+      } catch {
+        approvalPendingNow = true;
+        approvalSeenPending = true;
+        approvalCloseTimer = setTimeout(() => {
+          approvalCloseTimer = null;
+          detectApprovalInFloat();
+        }, 3000);
+      }
     },
     clickedRecently ? 600 : 3000
   );

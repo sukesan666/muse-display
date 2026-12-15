@@ -272,13 +272,15 @@ async function synthesizeGoogle(text, voiceId) {
       },
     }, 15000);
     if (!res.ok) throw new Error(`Google TTS 合成エラー (HTTP ${res.status})`);
-    parts.push(Buffer.from(await res.arrayBuffer()));
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (!buf.length) throw new Error('Google TTS から空の音声が返されました。');
+    parts.push(buf);
   }
   if (!parts.length) throw new Error('読み上げるテキストが空です。');
   return { audioBase64: Buffer.concat(parts).toString('base64'), mimeType: 'audio/mpeg' };
 }
 
-async function synthesize({ engine, baseUrl, voiceId, text, openaiApiKey }) {
+async function synthesizeInner({ engine, baseUrl, voiceId, text, openaiApiKey }) {
   const target = normalizeBaseUrl(engine, baseUrl);
   const cleanText = String(text || '').trim();
   if (!cleanText) throw new Error('読み上げるテキストが空です。');
@@ -357,6 +359,12 @@ async function synthesize({ engine, baseUrl, voiceId, text, openaiApiKey }) {
     return { audioBase64: Buffer.from(await res.arrayBuffer()).toString('base64'), mimeType: 'audio/mpeg' };
   }
   throw new Error(`未対応のTTSエンジンです: ${engine}`);
+}
+
+async function synthesize(options) {
+  const result = await synthesizeInner(options);
+  if (!result || !result.audioBase64) throw new Error('音声エンジンから空の音声が返されました。');
+  return result;
 }
 
 module.exports = { ENGINE_DEFAULT_URLS, getVoices, synthesize };

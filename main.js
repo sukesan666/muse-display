@@ -9,7 +9,10 @@ const tts = require('./tts');
 // 環境変数 MUSE_DISPLAY_APPROVAL_URL、または approval-url.txt
 // （userData / exeと同じフォルダ / プロジェクトフォルダ）から読む。
 function readApprovalUrl() {
-  if (process.env.MUSE_DISPLAY_APPROVAL_URL) return process.env.MUSE_DISPLAY_APPROVAL_URL;
+  const fromEnv = process.env.MUSE_DISPLAY_APPROVAL_URL;
+  if (fromEnv) {
+    try { if (new URL(fromEnv).protocol === 'https:') return fromEnv; } catch {}
+  }
   const candidates = [
     path.join(app.getPath('userData'), 'approval-url.txt'),
     path.join(path.dirname(app.getPath('exe')), 'approval-url.txt'),
@@ -89,7 +92,14 @@ function windowStatePath() {
 
 function loadWindowState() {
   try {
-    return JSON.parse(fs.readFileSync(windowStatePath(), 'utf8'));
+    const parsed = JSON.parse(fs.readFileSync(windowStatePath(), 'utf8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const clampDim = (v, min, max) => (Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : undefined);
+    parsed.width = clampDim(parsed.width, 300, 7680);
+    parsed.height = clampDim(parsed.height, 380, 4320);
+    if (!Number.isFinite(parsed.x) || Math.abs(parsed.x) >= 20000) delete parsed.x;
+    if (!Number.isFinite(parsed.y) || Math.abs(parsed.y) >= 20000) delete parsed.y;
+    return parsed;
   } catch {
     return {};
   }
@@ -172,6 +182,7 @@ function createSettingsWindow(tab) {
     },
   });
   const query = tab ? { tab } : undefined;
+  setupHostContents(settingsWin.webContents);
   settingsWin.loadFile(path.join(__dirname, 'renderer', 'settings.html'), { query });
   settingsWin.on('closed', () => { settingsWin = null; });
   return settingsWin;
@@ -202,6 +213,7 @@ let approvalFloatExpanded = false;
 let approvalFloatCollapsed = true; // 既定はピル表示（collapsed＝ピル、展開＝詳細）
 let approvalFloatOffset = { x: 0, y: 0 }; // ユーザーがドラッグした分のずれ
 let approvalFloatSuppressMove = false;
+let approvalFloatMoveGeneration = 0;
 
 // アクリル（すりガラス）素材はウィンドウ全体が四角く描かれるため、
 // 丸いバーの四隅や円の外側にグレーの四角が残る。ウィンドウ自体の形を
@@ -273,9 +285,12 @@ function approvalFloatAnchor() {
 function positionApprovalFloat() {
   if (!approvalFloatWin || approvalFloatWin.isDestroyed()) return;
   approvalFloatSuppressMove = true;
+  const generation = ++approvalFloatMoveGeneration;
   approvalFloatWin.setBounds(approvalFloatAnchor());
   // setBounds 由来の move/resize イベントをユーザーのドラッグと誤認しない
-  setTimeout(() => { approvalFloatSuppressMove = false; }, 120);
+  setTimeout(() => {
+    if (generation === approvalFloatMoveGeneration) approvalFloatSuppressMove = false;
+  }, 120);
 }
 
 function createApprovalFloatWindow() {
@@ -314,6 +329,7 @@ function createApprovalFloatWindow() {
     },
   });
   approvalFloatWin.setAlwaysOnTop(true, 'screen-saver');
+  setupHostContents(approvalFloatWin.webContents);
   approvalFloatWin.loadFile(path.join(__dirname, 'renderer', 'approval-float.html'));
   approvalFloatWin.on('move', () => {
     if (approvalFloatSuppressMove || !approvalFloatWin || approvalFloatWin.isDestroyed()) return;
@@ -333,7 +349,12 @@ function createApprovalFloatWindow() {
     const b = approvalFloatWin.getBounds();
     if (!approvalFloatCollapsed) approvalFloatSize = { width: b.width, height: b.height };
   });
-  approvalFloatWin.on('closed', () => { approvalFloatWin = null; });
+  approvalFloatWin.on('closed', () => {
+    approvalFloatWin = null;
+    // OS操作で閉じられたら現在の承認は抑止する（1秒で復活させない）
+    approvalFloatSuppressSignature = approvalPendingSignature;
+    approvalFloatSuppressApiSignature = approvalApiSignature;
+  });
   return approvalFloatWin;
 }
 
@@ -404,7 +425,7 @@ function showApprovalFloat({ auto = true } = {}) {
     minimized: approvalFloatWin.isMinimized(),
     ...approvalFloatWin.getBounds(),
   });
-  approvalFloatWin.focus();
+  if (!wasVisible || !auto) approvalFloatWin.focus();
   // MuseLink側のダイアログが少し遅れて最前面に出る競合に備え、
   // 表示直後にもう一度だけ前に出し直す
   setTimeout(raiseApprovalFloat, 350);
@@ -682,10 +703,13 @@ const ACTIVE_NOTIFICATIONS_MAX = 30;
 // 揺れや定期通知で同じ通知が連続するのを防ぐ最後の歯止め）。
 const recentNotificationAt = new Map();
 const NOTIFICATION_DEDUPE_MS = 60 * 1000;
-function showNotification({ title, body, fallbackBody, urgency, timeoutType, onClick }) {
+function showNotification({ title, body, fallbackBody, urgency, timeoutType, onClick, kind, dedupeSuffix }) {
+  // 通知は「コマンド承認が必要です」（承認）だけ出す。それ以外（状況・
+  // チャット確認・読み上げエラー等）の通知は出さない（ユーザー指示 2026-12-15）。
+  if (kind !== 'approval') return false;
   if (!Notification.isSupported()) return false;
   const text = (body ? String(body) : '').slice(0, 160);
-  const dedupeKey = title + '|' + (text || fallbackBody || '');
+  const dedupeKey = title + '|' + (text || fallbackBody || '') + '|' + (dedupeSuffix || '');
   const now = Date.now();
   if (now - (recentNotificationAt.get(dedupeKey) || 0) < NOTIFICATION_DEDUPE_MS) return false;
   recentNotificationAt.set(dedupeKey, now);
@@ -721,9 +745,11 @@ function showNotification({ title, body, fallbackBody, urgency, timeoutType, onC
 
 function showApprovalNotification(payload) {
   return showNotification({
-    title: 'MuseLink 承認リクエスト',
+    kind: 'approval',
+    title: 'コマンド承認が必要です',
     body: payload && payload.body,
-    fallbackBody: '承認待ちのリクエストが来てるよ。MuseDisplayで確認してね。',
+    fallbackBody: 'コマンド承認が必要です',
+    dedupeSuffix: payload && payload.dedupeSuffix,
     urgency: 'critical',
     timeoutType: 'never',
     onClick: () => { clearApprovalSuppress(); showApprovalFloat({ auto: true }); },
@@ -743,6 +769,7 @@ let approvalApiBusy = false;
 let approvalApiDiagKey = '';
 let approvalApiUnauthShown = false;
 let approvalApiAbsentScans = 0;
+let approvalApiFailures = 0;
 function approvalApiStateUrl() {
   try {
     if (APPROVAL_URL === 'https://example.invalid/approval') return '';
@@ -759,9 +786,10 @@ function extractPendingFromState(data) {
     for (const [key, value] of Object.entries(node)) {
       if (Array.isArray(value) && /pending|request|approval/i.test(key)) {
         if (!best || value.length > best.count) {
-          const first = value[0] && typeof value[0] === 'object' ? value[0] : {};
-          const id = first.id || first.request_id || first.requestId || '';
-          best = { count: value.length, signature: 'api:' + (id || value.length) };
+          const ids = value.map((item) => (item && typeof item === 'object'
+            ? item.id || item.request_id || item.requestId || item.approval_id || item.job_id || ''
+            : '')).filter(Boolean);
+          best = { count: value.length, signature: 'api:' + value.length + ':' + ids.join(',') };
         }
       } else if (value && typeof value === 'object') {
         visit(value, depth + 1);
@@ -778,16 +806,31 @@ async function pollApprovalApi() {
   approvalApiBusy = true;
   try {
     const ses = session.fromPartition('persist:approval');
-    const res = await ses.fetch(url, { headers: { accept: 'application/json' }, cache: 'no-store' });
+    const controller = new AbortController();
+    const abortTimer = setTimeout(() => controller.abort(), 4000);
+    let res;
+    try {
+      res = await ses.fetch(url, {
+        headers: { accept: 'application/json' }, cache: 'no-store', signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(abortTimer);
+    }
     if (!res.ok) {
       const key = 'http' + res.status;
       if (key !== approvalApiDiagKey) {
         approvalApiDiagKey = key;
         approvalDiag('api-error', { status: res.status });
       }
+      if ((res.status === 401 || res.status === 403) && !approvalApiUnauthShown) {
+        approvalApiUnauthShown = true;
+        showApprovalFloat({ auto: false });
+        setApprovalFloatCollapsed(false);
+      }
       return;
     }
     const data = await res.json().catch(() => null);
+    approvalApiFailures = 0;
     const { count, signature } = extractPendingFromState(data);
     const keys = data && typeof data === 'object' ? Object.keys(data).join(',') : '';
     const authenticated = Boolean(data && data.authenticated);
@@ -799,7 +842,8 @@ async function pollApprovalApi() {
     // ペアリングが切れていると、承認待ちがあっても状態に出てこない。
     // その場合はピルではなく詳細表示でペアリングし直せるよう、
     // 起動後1回だけフロートを開く（毎回開いて邪魔しない）。
-    if (!authenticated && !approvalApiUnauthShown) {
+    if (authenticated) approvalApiUnauthShown = false;
+    if (!authenticated && data && !approvalApiUnauthShown) {
       approvalApiUnauthShown = true;
       approvalDiag('api-unauthenticated', {});
       showApprovalFloat({ auto: false });
@@ -819,7 +863,7 @@ async function pollApprovalApi() {
         ensureApprovalRaiseTimer();
         if (!isApprovalSuppressed(signature)) {
           showApprovalFloat({ auto: true });
-          if (changed) showApprovalNotification({ body: '' });
+          if (changed) showApprovalNotification({ body: '', dedupeSuffix: signature });
         }
       }
     } else {
@@ -842,6 +886,15 @@ async function pollApprovalApi() {
     if (key !== approvalApiDiagKey) {
       approvalApiDiagKey = key;
       approvalDiag('api-error', { error: key.slice(4) });
+    }
+    approvalApiFailures += 1;
+    if (approvalApiFailures >= 3 && approvalApiPendingCount > 0) {
+      approvalApiPendingCount = 0;
+      approvalApiSignature = '';
+      if (approvalPendingSignature.startsWith('api:')) {
+        approvalPendingState = false;
+        approvalPendingSignature = '';
+      }
     }
   } finally {
     approvalApiBusy = false;
@@ -980,6 +1033,7 @@ function createWindow() {
       backgroundThrottling: false,
     },
   });
+  setupHostContents(win.webContents);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   if (saved.maximized) win.maximize();
   const notifyMaximized = () => {
@@ -1011,6 +1065,22 @@ function createWindow() {
   });
 }
 
+
+function setupHostContents(contents) {
+  // ホストrenderer（preloadブリッジ付き）が外部URLへ遷移しないようにする
+  contents.on('will-navigate', (event, url) => {
+    if (!url.startsWith('file://')) event.preventDefault();
+  });
+  contents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  contents.on('will-attach-webview', (event, webPreferences) => {
+    delete webPreferences.preload;
+    webPreferences.nodeIntegration = false;
+    webPreferences.contextIsolation = true;
+  });
+}
 
 // ---- WebView（承認コンソール／チャット）のポップアップ・遷移制御 ----
 // ログイン用ポップアップ（window.open にサイズ指定があるもの）は、
@@ -1078,8 +1148,12 @@ function setupGuestContents(contents) {
   // チャット／承認画面そのものの遷移は許可し、外部サイトへの遷移はブラウザへ回す。
   contents.on('will-navigate', (event, url) => {
     let parsed = null;
-    try { parsed = new URL(url); } catch { return; }
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return;
+    try { parsed = new URL(url); } catch { event.preventDefault(); return; }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      event.preventDefault();
+      if (parsed.protocol === 'mailto:' || parsed.protocol === 'tel:') shell.openExternal(url);
+      return;
+    }
     const currentHost = (() => { try { return new URL(contents.getURL()).hostname; } catch { return ''; } })();
     if (parsed.hostname === currentHost || isAuthHost(parsed.hostname)) return;
     event.preventDefault();
