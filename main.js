@@ -44,6 +44,14 @@ function approvalDiag(event, data = {}) {
     fs.appendFileSync(file, JSON.stringify({ t: new Date().toISOString(), event, ...safe }) + '\n');
   } catch { /* 診断ログの失敗で落とさない */ }
 }
+// 二重起動すると承認通知・ピル・読み上げが二重になるため、1つだけにする。
+// 2つ目を起動したら既存ウィンドウを前面に出す（focusWindow は後方で定義）。
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => focusWindow());
+}
 const CHAT_URL = 'https://muse.ai/';
 const APP_ICON = path.join(__dirname, 'assets', 'icon.png');
 
@@ -95,10 +103,12 @@ let approvalPendingSignature = '';
 // 手動で閉じた承認と同じ署名の間は、定期通知でピルを出し直さない。
 // 別の承認（署名が変わる）が来たら出し直す。
 let approvalFloatSuppressSignature = '';
+let approvalFloatSuppressApiSignature = '';
 // 処理済み（approval:done）の抑止は短時間だけにする。同じ内容の承認が
 // 続けて来たとき、「待ち→無し」の遷移を見逃すと、処理済みと同じ署名の
 // 新しい承認まで抑止されてピルが出なくなるため。
 let approvalFloatDoneSuppressSignature = '';
+let approvalFloatDoneSuppressApiSignature = '';
 let approvalFloatDoneSuppressUntil = 0;
 // 承認待ちの間、メインプロセス側でも定期的にピルを出し直すタイマー。
 // renderer の検知通知だけに頼ると、検知が止まったときにピルが
@@ -271,7 +281,7 @@ function positionApprovalFloat() {
 function createApprovalFloatWindow() {
   approvalFloatWin = new BrowserWindow({
     ...approvalFloatAnchor(),
-    minWidth: 520,
+    minWidth: APPROVAL_FLOAT_PILL_WIDTH_MIN,
     minHeight: 72,
     // 親ウィンドウに付けると、メインがMuseLinkの後ろにあるときに
     // ピルも一緒に隠れる場合があるため、独立した最前面ウィンドウにする
@@ -329,13 +339,20 @@ function createApprovalFloatWindow() {
 
 function clearApprovalSuppress() {
   approvalFloatSuppressSignature = '';
+  approvalFloatSuppressApiSignature = '';
   approvalFloatDoneSuppressSignature = '';
+  approvalFloatDoneSuppressApiSignature = '';
   approvalFloatDoneSuppressUntil = 0;
 }
 function isApprovalSuppressed(signature) {
   if (!signature) return false;
-  if (signature === approvalFloatSuppressSignature) return true;
-  return signature === approvalFloatDoneSuppressSignature &&
+  // renderer の署名（要約文）とAPI監視の署名（api:...）は別形式のため、
+  // 手動で閉じた／処理済みの承認は両方の署名で抑止する。片方だけだと
+  // もう片方の経路から同じ承認でピルが出し直されてしまう。
+  if (signature === approvalFloatSuppressSignature ||
+      signature === approvalFloatSuppressApiSignature) return true;
+  return (signature === approvalFloatDoneSuppressSignature ||
+      signature === approvalFloatDoneSuppressApiSignature) &&
     Date.now() < approvalFloatDoneSuppressUntil;
 }
 // 承認待ちの間は1秒ごとに、ピルが無ければ出し、あれば最前面へ出し直す。
@@ -725,6 +742,7 @@ let approvalApiSignature = '';
 let approvalApiBusy = false;
 let approvalApiDiagKey = '';
 let approvalApiUnauthShown = false;
+let approvalApiAbsentScans = 0;
 function approvalApiStateUrl() {
   try {
     if (APPROVAL_URL === 'https://example.invalid/approval') return '';
@@ -788,6 +806,8 @@ async function pollApprovalApi() {
       setApprovalFloatCollapsed(false);
     }
     approvalApiPendingCount = count;
+    if (count > 0) approvalApiAbsentScans = 0;
+    else approvalApiAbsentScans += 1;
     if (count > 0) {
       approvalApiPendingAt = Date.now();
       const changed = signature !== approvalApiSignature;
@@ -804,6 +824,18 @@ async function pollApprovalApi() {
       }
     } else {
       approvalApiSignature = '';
+      // API監視で出した承認待ちは、API側で無くなったらここで消す。
+      // renderer のDOM検知が止まっていると、待ち状態とピル出し直し
+      // タイマーが残り続けてしまうため。一時的な揺れで消さないよう
+      // 2回連続で無しを確認してからにする。DOM検知由来の待ちは消さない。
+      if (authenticated && approvalApiAbsentScans >= 2 && approvalPendingState &&
+          approvalPendingSignature.startsWith('api:')) {
+        approvalPendingState = false;
+        approvalPendingSignature = '';
+        clearApprovalSuppress();
+        if (win && !win.isDestroyed()) win.flashFrame(false);
+        approvalDiag('api-pending-off', {});
+      }
     }
   } catch (err) {
     const key = 'err:' + String(err && err.message || err).slice(0, 60);
@@ -1134,6 +1166,9 @@ async function insertPhraseToChat(text, contents, params) {
       if (!owner.isDestroyed()) owner.focus();
       return;
     }
+    // PIN欄・APIキー欄など、入れてはいけない入力欄で右クリックした
+    // 登録文をチャット入力欄へ流さない（PIN等がチャットに残る事故防止）。
+    return;
   }
   if (!win || win.isDestroyed()) return;
   win.webContents.send('chat:insert-text', { text, quote: false });
@@ -1341,6 +1376,7 @@ function customSoundData(name) {
 }
 
 app.whenReady().then(() => {
+  if (!gotSingleInstanceLock) return;
   // 起動時に MuseLink のファイル権限とフォルダー指定を読み取る
   refreshMuseLinkPolicy();
   loadRegisteredFolders(); // 古いフォルダー登録が残っていれば消す
@@ -1386,6 +1422,13 @@ app.whenReady().then(() => {
   ipcMain.handle('approval:pending', (_event, pending, signature) => {
     const wasPending = approvalPendingState;
     const previousSignature = approvalPendingSignature;
+    // API監視で承認待ちが見えている間は、古いDOMを見たrendererの
+    // 「無し」で待ち状態を消さない（先に消してから判定すると、
+    // 出し直しタイマーが止まってピルが隠れたままになる）。
+    if (!pending && approvalApiPendingCount > 0 &&
+        Date.now() - approvalApiPendingAt < 3000) {
+      return true;
+    }
     approvalPendingState = Boolean(pending);
     // 承認待ちの間は1秒ごとに届くので、毎回点滅させ直さない。
     // 新しく待ちになった／別の承認に変わったときだけ点滅させる。
@@ -1394,11 +1437,6 @@ app.whenReady().then(() => {
       win.flashFrame(Boolean(pending) && !win.isFocused());
     }
     if (!pending) {
-      // API監視で承認待ちが見えている間は、古いDOMを見たrendererの
-      // 「無し」で待ち状態を消さない（ピルが出なくなる原因になる）。
-      if (approvalApiPendingCount > 0 && Date.now() - approvalApiPendingAt < 3000) {
-        return true;
-      }
       if (wasPending) approvalDiag('pending-off', {});
       approvalPendingSignature = '';
       clearApprovalSuppress();
@@ -1448,7 +1486,10 @@ app.whenReady().then(() => {
     return true;
   });
   ipcMain.handle('approval:close-float', () => {
-    if (approvalPendingState) approvalFloatSuppressSignature = approvalPendingSignature;
+    if (approvalPendingState) {
+      approvalFloatSuppressSignature = approvalPendingSignature;
+      approvalFloatSuppressApiSignature = approvalApiSignature;
+    }
     hideApprovalFloat();
     focusWindow();
     return true;
@@ -1478,6 +1519,7 @@ app.whenReady().then(() => {
     // 場合にピルが出ないままにならないようにする。
     if (approvalPendingState) {
       approvalFloatDoneSuppressSignature = approvalPendingSignature;
+      approvalFloatDoneSuppressApiSignature = approvalApiSignature;
       approvalFloatDoneSuppressUntil = Date.now() + 10 * 1000;
     }
     hideApprovalFloat();

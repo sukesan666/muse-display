@@ -585,7 +585,7 @@ async function applyHideChatInvite() {
   hideChatInviteBusy = true;
   try {
     const hide = localStorage.getItem('museDisplayHideChatInvite') !== '0';
-    await chatWebview.executeJavaScript(HIDE_CHAT_INVITE_SCRIPT(hide), true);
+    await withDetectTimeout(chatWebview.executeJavaScript(HIDE_CHAT_INVITE_SCRIPT(hide), true), 3000);
   } catch {
     // WebView準備前などは次回の定期適用で効く
   } finally {
@@ -667,8 +667,18 @@ const DETECT_SCRIPT = `(() => {
   // 承認待ちカードは #pending-list に並ぶ（MuseLinkの事実）。
   // ボタン判定が外れても、カードがあれば承認待ちとして扱う。
   const pendingList = document.querySelector('#pending-list');
+  // #pending-list には承認待ちが無いときの空状態メッセージ
+  // （「承認待ちはありません」等）も子要素として入る。それをカードと
+  // 数えると承認が無くても常時 pending になり、右上の承認バッジが
+  // 点滅し続ける。許可／拒否ボタンかPIN欄を持つ子だけをカードとする。
   const pendingCards = pendingList
-    ? [...pendingList.children].filter((el) => (el.innerText || '').trim().length > 0)
+    ? [...pendingList.children].filter((el) => {
+        const text = (el.innerText || '').trim();
+        if (!text) return false;
+        if (/(承認待ち|リクエスト|pending|request)[^。]*?(ありません|なし|none|no )|no (pending|requests)/i.test(text) &&
+            !el.querySelector('button, [role="button"], input')) return false;
+        return Boolean(el.querySelector('button, [role="button"], input'));
+      })
     : [];
   const diag = {
     path: location.pathname,
@@ -712,6 +722,7 @@ const DETECT_SCRIPT = `(() => {
 let lastSignature = '';
 let lastNotifiedAt = 0;
 let approvalAbsentSince = 0;
+let approvalAbsentScans = 0; // 一瞬の「無し」でバッジ・ピルを消さないための連続回数
 const RENOTIFY_MS = 60 * 1000; // 同じ承認が残っていたら1分ごとに再通知（有効期限3分）
 // 承認コンソールは状態更新のたびにカードを作り直すため、検知が一瞬だけ
 // 「無し」に振れたり、要約文（署名）が少し変わったりすることがある。
@@ -750,7 +761,7 @@ async function reportChatInputLayout() {
   if (!window.museDisplay.setChatInputLayout) return;
   let rect = null;
   try {
-    rect = await chatWebview.executeJavaScript(CHAT_INPUT_RECT_SCRIPT, true);
+    rect = await withDetectTimeout(chatWebview.executeJavaScript(CHAT_INPUT_RECT_SCRIPT, true), 3000);
   } catch {
     rect = null;
   }
@@ -833,6 +844,14 @@ async function detectApprovalInner() {
     }
   }
   const pending = Boolean(result && result.pending);
+  if (pending) {
+    approvalAbsentScans = 0;
+  } else if (approvalPending) {
+    // カード再描画中の一瞬の「無し」でバッジを消したり、承認コンソールを
+    // reload してPIN入力等を消したりしない。2回連続で無ければ確定する。
+    approvalAbsentScans += 1;
+    if (approvalAbsentScans < 2) return;
+  }
   approvalPending = pending;
   approvalBadge.hidden = !pending;
   if (!pending) {
@@ -863,7 +882,8 @@ async function detectApprovalInner() {
   }
   approvalAbsentSince = 0;
   // カウントダウンの数字で署名が変わらないよう数字を除いて比較する
-  const signature = (result.summary || 'approval').replace(/\d+/g, '#');
+  const cardCount = result.diag && Number(result.diag.cards) ? Number(result.diag.cards) : 0;
+  const signature = (result.summary || 'approval').replace(/\d+/g, '#') + '|cards:' + cardCount;
   // 承認が連続すると「待ち→無し」の遷移を2秒間隔の監視が見逃し、
   // ピルが閉じたまま再表示されなくなる。遷移時だけでなく、承認待ちの
   // 間は毎回メインプロセスへ知らせ、ピルが消えていたら出し直させる
@@ -877,11 +897,12 @@ async function detectApprovalInner() {
   const signatureChanged = signature !== lastSignature;
   const renotifyDue = now - lastNotifiedAt >= RENOTIFY_MS;
   if (signatureChanged || renotifyDue) {
-    lastSignature = signature;
     // 署名の揺れや承認の連続で音＋トーストが連打にならないよう、
     // 前回の通知から短時間はピル表示だけにして再通知しない。
-    // lastNotifiedAt は進めないので、残っていれば1分後に再通知される。
+    // このとき lastSignature を進めないことで、間隔が過ぎてもまだ
+    // 承認待ちなら次回スキャンで通知される（2件目が無音で消えない）。
     if (lastNotifiedAt && now - lastNotifiedAt < APPROVAL_NOTIFY_MIN_INTERVAL_MS) return;
+    lastSignature = signature;
     lastNotifiedAt = now;
     playApprovalSound();
     const body = (result.summary || '').replace(/\s+/g, ' ').slice(0, 140);
@@ -960,10 +981,13 @@ const CHAT_DETECT_SCRIPT = `(() => {
     });
   }
   const ready = Boolean(document.querySelector('textarea, [contenteditable="true"]'));
-  return { prompts, ready };
+  return { prompts, ready, url: location.href };
 })()`;
 
 let chatPromptBaselineDone = false;
+let chatPromptBaselineKey = '';
+let chatPromptBaselineScans = 0;
+let chatPromptLastUrl = '';
 let knownChatPrompts = new Map(); // signature -> 最後に見えた時刻
 const CHAT_PROMPT_SUPPRESS_MS = 10 * 60 * 1000; // 同じ選択肢の再表示では鳴らさない
 
@@ -978,25 +1002,44 @@ async function detectChatPrompt() {
 async function detectChatPromptInner() {
   let result = null;
   try {
-    result = await chatWebview.executeJavaScript(CHAT_DETECT_SCRIPT, true);
+    result = await withDetectTimeout(chatWebview.executeJavaScript(CHAT_DETECT_SCRIPT, true), 3000);
   } catch {
     return; // ページ遷移中などは次回に回す
   }
   const prompts = Array.isArray(result) ? result : result && result.prompts;
   if (!Array.isArray(prompts)) return;
-  // 読み込み途中の空画面を基準にすると、履歴の選択肢で鳴ってしまう
-  if (!chatPromptBaselineDone && result && !result.ready) return;
   const now = Date.now();
+  // チャット切替・ログイン後の履歴にある過去の選択肢で鳴らさないよう、
+  // URLが変わったら基準化し直す。
+  const url = result && typeof result.url === 'string' ? result.url : '';
+  if (url && url !== chatPromptLastUrl) {
+    chatPromptLastUrl = url;
+    chatPromptBaselineDone = false;
+    chatPromptBaselineKey = '';
+    chatPromptBaselineScans = 0;
+  }
+  // 読み込み途中の空画面を基準にすると、履歴の選択肢で鳴ってしまう。
+  // 入力欄が出て、同じ選択肢の組が2回続けて見えてから基準にする。
+  if (!chatPromptBaselineDone && result && !result.ready) return;
   if (!chatPromptBaselineDone) {
+    const key = prompts.map((p) => p.signature).join('\n');
+    if (key === chatPromptBaselineKey) chatPromptBaselineScans += 1;
+    else { chatPromptBaselineKey = key; chatPromptBaselineScans = 1; }
+    if (chatPromptBaselineScans < 2) return;
     chatPromptBaselineDone = true;
     for (const p of prompts) knownChatPrompts.set(p.signature, now);
     return;
   }
   for (const p of prompts) {
     const lastSeen = knownChatPrompts.get(p.signature);
-    knownChatPrompts.set(p.signature, now);
-    if (lastSeen && now - lastSeen <= CHAT_PROMPT_SUPPRESS_MS) continue;
+    if (lastSeen && now - lastSeen <= CHAT_PROMPT_SUPPRESS_MS) {
+      knownChatPrompts.set(p.signature, now);
+      continue;
+    }
+    // 最小間隔で抑制した選択肢は既知化しない。間隔が過ぎてもまだ
+    // 見えていれば次回スキャンで通知される（2件目が永久に消えない）。
     if (lastChatPromptNotifiedAt && now - lastChatPromptNotifiedAt < CHAT_PROMPT_NOTIFY_MIN_INTERVAL_MS) continue;
+    knownChatPrompts.set(p.signature, now);
     lastChatPromptNotifiedAt = now;
     // 新しく現れた選択肢・確認。チャットを見ている最中でも鳴らす
     // （承認通知と同じ扱い。音は🔊トグルを尊重する）。
@@ -1040,6 +1083,7 @@ let speechAudioResolve = null;
 let speechQueue = [];
 let speechPlaying = false;
 let speechGeneration = 0;
+let speechConsecutiveFailures = 0;
 let speechEnabled = localStorage.getItem('museDisplaySpeechEnabled') !== '0'; // 既定オン
 let speechStartupCycleActive = false;
 let speechStartupCycleTimer = null;
@@ -1207,6 +1251,7 @@ function splitSpeechChunks(text, maxLen = 240) {
 
 function stopSpeech() {
   speechGeneration += 1;
+  speechConsecutiveFailures = 0;
   speechQueue = [];
   speechPlaying = false;
   const audio = speechAudio;
@@ -1236,19 +1281,28 @@ async function synthesizeChunk(text) {
     voiceId: speechVoiceId(),
     text,
   };
-  let result = await window.museDisplay.ttsSynthesize(payload);
+  let result = null;
+  try {
+    result = await window.museDisplay.ttsSynthesize(payload);
+  } catch (err) {
+    result = { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
   if ((!result || !result.ok) && speechEngine !== 'google-tts') {
     // 選んだエンジンで失敗したら、無料のGoogle TTSで読み上げを続ける
     setSpeechStatus(
       '読み上げに失敗したためGoogle TTSで代替しました：' +
         ((result && result.error) || '不明なエラー')
     );
-    result = await window.museDisplay.ttsSynthesize({
-      engine: 'google-tts',
-      baseUrl: 'https://translate.googleapis.com',
-      voiceId: 'ja',
-      text,
-    });
+    try {
+      result = await window.museDisplay.ttsSynthesize({
+        engine: 'google-tts',
+        baseUrl: 'https://translate.googleapis.com',
+        voiceId: 'ja',
+        text,
+      });
+    } catch (err) {
+      result = { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
   }
   if (!result || !result.ok) {
     throw new Error((result && result.error) || '音声合成に失敗しました');
@@ -1263,6 +1317,7 @@ async function playNextSpeech() {
   const generation = speechGeneration;
   try {
     const result = await synthesizeChunk(text);
+    speechConsecutiveFailures = 0;
     if (generation !== speechGeneration) return;
     const bytes = Uint8Array.from(atob(result.audioBase64), (c) => c.charCodeAt(0));
     const url = URL.createObjectURL(new Blob([bytes], { type: result.mimeType || 'audio/mpeg' }));
@@ -1286,7 +1341,13 @@ async function playNextSpeech() {
     }
   } catch (err) {
     setSpeechStatus('読み上げに失敗しました：' + (err instanceof Error ? err.message : String(err)));
-    speechQueue = [];
+    // 1チャンクの失敗で後続の返信まで捨てない。連続で失敗する場合だけ
+    // キューを空にして、壊れたエンジンで延々と試し続けないようにする。
+    speechConsecutiveFailures += 1;
+    if (speechConsecutiveFailures >= 3) {
+      speechQueue = [];
+      speechConsecutiveFailures = 0;
+    }
   } finally {
     if (generation === speechGeneration) {
       speechPlaying = false;
@@ -1436,7 +1497,7 @@ async function detectChatReply() {
 async function detectChatReplyInner() {
   let result = null;
   try {
-    result = await chatWebview.executeJavaScript(CHAT_REPLY_SCRIPT, true);
+    result = await withDetectTimeout(chatWebview.executeJavaScript(CHAT_REPLY_SCRIPT, true), 3000);
   } catch {
     return;
   }

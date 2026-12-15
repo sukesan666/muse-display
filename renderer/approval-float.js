@@ -113,13 +113,26 @@ const APPROVAL_DETECT_SCRIPT = `(() => {
       .slice(0, 120);
   }
   const pendingList = document.querySelector('#pending-list');
+  // 空状態メッセージ（「承認待ちはありません」等）をカードと数えると
+  // 承認が無くても pending のままになり、ピルが閉じなくなる。
+  // 許可／拒否ボタンかPIN欄を持つ子だけをカードとする。
   const pendingCards = pendingList
-    ? [...pendingList.children].filter((el) => (el.innerText || '').trim().length > 0)
+    ? [...pendingList.children].filter((el) => {
+        const text = (el.innerText || '').trim();
+        if (!text) return false;
+        if (/(承認待ち|リクエスト|pending|request)[^。]*?(ありません|なし|none|no )|no (pending|requests)/i.test(text) &&
+            !el.querySelector('button, [role="button"], input')) return false;
+        return Boolean(el.querySelector('button, [role="button"], input'));
+      })
     : [];
   return {
     pending: Boolean((allowBtns.length && denyBtns.length) || pin || pendingCards.length),
     cards: pendingCards.length,
-    count: allowBtns.length,
+    // 許可ボタンは1件につき複数（4時間許可／今回のみ許可）あるため、
+    // 件数はカード数を使う。カードが取れないときだけボタン数で代用する。
+    count: pendingCards.length || (allowBtns.length ? 1 : 0),
+    allowCount: allowBtns.length,
+    denyCount: denyBtns.length,
     // PIN欄が空のときだけPIN入力を求める。MuseLinkの承認カードのPIN欄には
     // 送信ボタンが無く、許可を押したときに一緒に送られるため、入力済みなら
     // ピルのPIN欄を閉じて許可／拒否を押せる状態にする。
@@ -186,13 +199,14 @@ let approvalPendingNow = false;
 let approvalClickedAt = 0;
 let approvalCloseTimer = null;
 let pillBusyUntil = 0; // 連打防止（操作直後は少し無効化）
+let pillActionRunning = false; // 操作の二重実行防止
 let pinWasNeeded = false;
 
 function updatePill(state) {
   const count = Number(state && state.count) || 0;
   const pinNeeded = Boolean(state && state.pinNeeded);
   const pinFilled = Boolean(state && state.pinFilled);
-  const busy = Date.now() < pillBusyUntil;
+  const busy = pillActionRunning || Date.now() < pillBusyUntil;
   pillLabel.textContent = pinNeeded && !count
     ? 'PIN入力'
     : pinFilled && count
@@ -210,21 +224,27 @@ function updatePill(state) {
     setTimeout(() => { try { pillPin.focus(); } catch { /* 無視 */ } }, 50);
   }
   pinWasNeeded = pinNeeded;
-  // 許可／拒否は対応ボタンがあるときだけ有効
-  pillAllow.disabled = busy || !count;
-  pillDeny.disabled = busy || !count;
+  // 許可／拒否は対応ボタンがあるときだけ有効（件数表示とは分ける）
+  pillAllow.disabled = busy || !(state && state.allowCount);
+  pillDeny.disabled = busy || !(state && state.denyCount);
 }
 
 async function runPillAction(script) {
+  if (pillActionRunning) return false;
+  pillActionRunning = true;
   pillBusyUntil = Date.now() + 1500;
   pillAllow.disabled = true;
   pillDeny.disabled = true;
   pillPinSubmit.disabled = true;
   let ok = false;
   try {
-    ok = await approvalWebview.executeJavaScript(script, true);
+    // 返ってこないとボタンが無効のままになるため時間切れにする。
+    // 実行自体はゲスト側で続く可能性があるので、連打防止の時間は残す。
+    ok = await withDetectTimeout(approvalWebview.executeJavaScript(script, true), 3000);
   } catch {
     ok = false; // ページ遷移中など
+  } finally {
+    pillActionRunning = false;
   }
   if (ok) approvalClickedAt = Date.now();
   // すぐ状態を取り直して件数・ボタンを合わせる
@@ -309,7 +329,16 @@ async function detectApprovalInFloatInner() {
       try {
         latest = await withDetectTimeout(approvalWebview.executeJavaScript(APPROVAL_DETECT_SCRIPT, true), 3000);
       } catch {
-        return; // 確認できないときは閉じない（次回監視で再判定される）
+        // 確認できないときは閉じない。ただし approvalPendingNow は
+        // 既に false なので次回監視では再判定されず開いたままになる。
+        // 少し待って再確認する。
+        approvalCloseTimer = setTimeout(() => {
+          approvalCloseTimer = null;
+          approvalPendingNow = true;
+          approvalSeenPending = true;
+          detectApprovalInFloat();
+        }, 3000);
+        return;
       }
       if (!latest || latest.pending) {
         if (latest && latest.pending) {
