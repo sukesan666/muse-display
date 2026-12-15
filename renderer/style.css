@@ -25,7 +25,8 @@ main { position: relative; width: 100%; height: 100%; background: #fff; }
    ユーザー依頼でボタンウィンドウも従来の2倍サイズ。 */
 #window-buttons {
   position: absolute; top: 6px; left: 50%; transform: translateX(-50%);
-  max-width: calc(100vw - 12px); overflow-x: auto; z-index: 10;
+  /* 狭いウィンドウでも右端170px分は空け、右サイドパネルの閉じるボタンを覆わない */
+  max-width: max(320px, calc(100vw - 340px)); overflow-x: auto; z-index: 10;
   display: flex; align-items: center; gap: 4px;
   padding: 6px 8px;
   /* フォルダーアイコン等の後ろのグレーを消し、すりガラス風に透かす */

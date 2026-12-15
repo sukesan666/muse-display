@@ -430,10 +430,41 @@ applyChatZoom();
 // 左サイドパネルの「チャット」アイコンは表示する（2026-12-15 ユーザー依頼で戻した）。
 // 以前の版は上部と左サイドパネルの両方を隠していたため、戻す処理を
 // 左サイドパネルだけに絞らないと上部の「チャット」まで戻ってしまう。
-// 招待はアイコンのみで文字がないため、aria-label/title等と右上の位置でも判定する。Reactで再描画されても効くよう定期的に適用し、
+// 招待はアイコンのみで文字がないため、aria-label/title等と右上の位置でも判定する。
+// ただし右サイドパネルを開くと招待ボタンがDOMから消え、位置推定が
+// パネル右上の閉じるボタン（アイコンのみ・右上端）を招待と誤認して
+// 隠してしまう（v0.3.52で報告）。パネル内と閉じる系ボタンは対象外にし、
+// 誤って隠した分は次回適用で表示に戻す。
+// Reactで再描画されても効くよう定期的に適用し、
 // 設定をオフに戻したら隠した要素を元へ戻す。
 const HIDE_CHAT_INVITE_SCRIPT = (hide) => `(() => {
   const hide = ${hide ? 'true' : 'false'};
+  const normEarly = (v) => (v || '').replace(/\s+/g, ' ').trim();
+  const attrTextEarly = (el) => [
+    el.getAttribute && el.getAttribute('aria-label'),
+    el.getAttribute && el.getAttribute('title'),
+    el.getAttribute && el.getAttribute('data-tooltip'),
+    el.getAttribute && el.getAttribute('data-title'),
+    el.getAttribute && el.getAttribute('aria-description'),
+    el.getAttribute && el.getAttribute('data-testid'),
+  ].map(normEarly).filter(Boolean);
+  const closeLabel = /閉じる|close|dismiss/i;
+  const isCloseLike = (el) => closeLabel.test(normEarly(el.textContent))
+    || attrTextEarly(el).some((a) => closeLabel.test(a));
+  // 右サイドパネル（aside/complementary/dialog、または右端に張り付いた
+  // 縦長のパネル状コンテナ）の中かどうか。招待ボタンはヘッダー側にあり、
+  // その祖先は画面幅いっぱいか左寄りなので、ここには当たらない。
+  const isInSidePanel = (el) => {
+    if (el.closest('aside, [role="complementary"], [role="dialog"], [aria-modal="true"]')) return true;
+    let node = el.parentElement;
+    while (node && node !== document.body) {
+      const r = node.getBoundingClientRect();
+      if (r.right >= window.innerWidth - 8 && r.left > window.innerWidth * 0.4
+          && r.width >= 220 && r.width <= 760 && r.height > window.innerHeight * 0.55) return true;
+      node = node.parentElement;
+    }
+    return false;
+  };
   const marked = document.querySelectorAll('[data-muse-display-hidden="1"]');
   if (!hide) {
     marked.forEach((el) => {
@@ -448,7 +479,16 @@ const HIDE_CHAT_INVITE_SCRIPT = (hide) => `(() => {
   // 以前の版で隠した左サイドパネルの「チャット」だけ表示に戻す。
   // 上部の「チャット」（top-chatマーク付き）と招待は隠したままにする。
   marked.forEach((el) => {
-    if (el.getAttribute('data-muse-display-invite-icon') === '1') return;
+    if (el.getAttribute('data-muse-display-invite-icon') === '1') {
+      // 右サイドパネルの閉じるボタンを招待と誤認して隠していたら戻す
+      if (isCloseLike(el) || isInSidePanel(el)) {
+        el.style.display = el.getAttribute('data-muse-display-prev-display') || '';
+        el.removeAttribute('data-muse-display-hidden');
+        el.removeAttribute('data-muse-display-prev-display');
+        el.removeAttribute('data-muse-display-invite-icon');
+      }
+      return;
+    }
     // 上部「チャット」も毎回いったん戻して再判定する。サイドパネルを
     // 開いたときに、パネル側の「チャット」アイコンが隠れたままに
     // ならないようにするため（同じ実行内で隠し直すのでちらつかない）。
@@ -462,7 +502,7 @@ const HIDE_CHAT_INVITE_SCRIPT = (hide) => `(() => {
   const inviteText = /^(招待(する|を送る|を送信)?|友達を招待|メンバーを招待|Invite( people| friends| members)?|Send invite)$/i;
   const inviteAttr = /招待|invite/i;
   // 必要な要素は消さない
-  const keepText = /新しいチャット|新規|検索|search|ライブラリ|library|設定|settings|メニュー|menu|サイドバー|sidebar|戻る|back|ホーム|home|プロフィール|profile|アカウント|account|送信|send|添付|attach|音声|voice|停止|stop|通知|notification|ヘルプ|help|共有|share|その他|more|オプション|option/i;
+  const keepText = /閉じる|close|dismiss|新しいチャット|新規|検索|search|ライブラリ|library|設定|settings|メニュー|menu|サイドバー|sidebar|戻る|back|ホーム|home|プロフィール|profile|アカウント|account|送信|send|添付|attach|音声|voice|停止|stop|通知|notification|ヘルプ|help|共有|share|その他|more|オプション|option/i;
   const norm = (v) => (v || '').replace(/\s+/g, ' ').trim();
   const attrText = (el) => [
     el.getAttribute && el.getAttribute('aria-label'),
@@ -508,6 +548,7 @@ const HIDE_CHAT_INVITE_SCRIPT = (hide) => `(() => {
   for (const el of els) {
     const kind = matchKind(el);
     if (!kind || isKeep(el)) continue;
+    if (isCloseLike(el) || isInSidePanel(el)) continue; // 右パネルの閉じる等は隠さない
     const rect = el.getBoundingClientRect();
     // 招待は右上を含む上部全体で判定する
     const inTop = rect.width > 0 && rect.height > 0 && rect.top <= 220 && rect.bottom >= 0;
@@ -581,6 +622,9 @@ const HIDE_CHAT_INVITE_SCRIPT = (hide) => `(() => {
       if (norm(el.textContent).length > 2) return; // アイコンのみ
       if (!el.querySelector('svg') || el.querySelector('img')) return;
       if (isKeep(el)) return;
+      // 右サイドパネル内のボタン（閉じる等）は招待ではない。
+      // パネルを開くと招待がDOMから消えてこの推定が走るため、ここが本丸。
+      if (isCloseLike(el) || isInSidePanel(el)) return;
       candidates.push({ el, rect });
     });
     candidates.sort((a, b) => (b.rect.right - a.rect.right) || (a.rect.top - b.rect.top));
