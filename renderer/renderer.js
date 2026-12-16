@@ -148,7 +148,7 @@ settingsBtn.addEventListener('click', () => {
   if (!window.museDisplay.openSettings) return;
   // 設定ウィンドウが既に開いている場合も、最後に開いた設定タブへ切り替える
   const savedTab = localStorage.getItem('museDisplaySettingsTab');
-  const tab = ['audio', 'phrases'].includes(savedTab) ? savedTab : 'display';
+  const tab = ['audio', 'phrases', 'diag'].includes(savedTab) ? savedTab : 'display';
   window.museDisplay.openSettings(tab).catch(() => {});
 });
 // ---- 登録フォルダーのドロップダウン（ウィンドウなし・大きい文字） ----

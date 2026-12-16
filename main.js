@@ -2239,6 +2239,35 @@ app.whenReady().then(() => {
   setInterval(pollApprovalApi, 1000);
   setInterval(() => { pollMuseLinkHealth().catch(() => {}); }, 5000);
   ipcMain.handle('muselink:get-health', () => ({ state: museLinkHealthState }));
+  // 診断タブ用：本文・URL・APIキーを含まない状態要約と直近ログを返す
+  ipcMain.handle('diag:summary', () => {
+    let approvalDiagTail = [];
+    try {
+      const file = path.join(app.getPath('userData'), 'approval-diag.log');
+      const raw = fs.readFileSync(file, 'utf8');
+      approvalDiagTail = raw.split(/\r?\n/).filter(Boolean).slice(-40);
+    } catch { approvalDiagTail = []; }
+    const policy = museLinkPolicy();
+    return {
+      version: app.getVersion(),
+      packaged: app.isPackaged,
+      approvalUrlConfigured: APPROVAL_URL !== 'https://example.invalid/approval',
+      approvalApiAuthenticated,
+      approvalApiPendingCount,
+      approvalApiFailures,
+      approvalApiNetFailures,
+      museLinkHealthState,
+      museLinkPort: MUSELINK_PORT,
+      museLinkPolicyOk: Boolean(policy && policy.ok),
+      museLinkPolicyCount: policy && Array.isArray(policy.items) ? policy.items.length : 0,
+      approvalDiagTail,
+    };
+  });
+  ipcMain.handle('diag:copy-text', (_event, text) => {
+    if (typeof text !== 'string') return false;
+    clipboard.writeText(text);
+    return true;
+  });
   // 返信が進まない（⏳）はメイン画面が判定して知らせてくる
   ipcMain.handle('health:notify', (_event, key) => (key === 'stuck' ? showHealthNotification('stuck') : false));
   pollApprovalApi();

@@ -23,28 +23,34 @@ const $ = (id) => document.getElementById(id);
 const tabDisplay = $('tab-display');
 const tabAudio = $('tab-audio');
 const tabPhrases = $('tab-phrases');
+const tabDiag = $('tab-diag');
 const panelDisplay = $('panel-display');
 const panelAudio = $('panel-audio');
 const panelPhrases = $('panel-phrases');
+const panelDiag = $('panel-diag');
 
 function switchTab(tab) {
-  if (!['display', 'audio', 'phrases'].includes(tab)) tab = 'display';
+  if (!['display', 'audio', 'phrases', 'diag'].includes(tab)) tab = 'display';
   tabDisplay.setAttribute('aria-selected', String(tab === 'display'));
   tabAudio.setAttribute('aria-selected', String(tab === 'audio'));
   tabPhrases.setAttribute('aria-selected', String(tab === 'phrases'));
+  if (tabDiag) tabDiag.setAttribute('aria-selected', String(tab === 'diag'));
   panelDisplay.hidden = tab !== 'display';
   panelAudio.hidden = tab !== 'audio';
   panelPhrases.hidden = tab !== 'phrases';
+  if (panelDiag) panelDiag.hidden = tab !== 'diag';
   $('window-title').textContent = '設定';
   localStorage.setItem('museDisplaySettingsTab', tab);
+  if (tab === 'diag' && typeof refreshDiagnostics === 'function') refreshDiagnostics();
 }
 tabDisplay.addEventListener('click', () => switchTab('display'));
 tabAudio.addEventListener('click', () => switchTab('audio'));
 tabPhrases.addEventListener('click', () => switchTab('phrases'));
+if (tabDiag) tabDiag.addEventListener('click', () => switchTab('diag'));
 const initialTab = new URLSearchParams(location.search).get('tab');
 switchTab(
   initialTab ||
-    (['audio', 'phrases'].includes(localStorage.getItem('museDisplaySettingsTab'))
+    (['audio', 'phrases', 'diag'].includes(localStorage.getItem('museDisplaySettingsTab'))
       ? localStorage.getItem('museDisplaySettingsTab')
       : 'display')
 );
@@ -862,3 +868,92 @@ $('btn-add-phrase').addEventListener('click', () => {
   if (areas.length) areas[areas.length - 1].focus();
 });
 renderPhrases();
+
+// ---- 状態・診断タブ：接続状態の確認と診断ログコピー ----
+const diagStatusListEl = $('diag-status-list');
+const diagLogPreviewEl = $('diag-log-preview');
+const diagCopyStatusEl = $('diag-copy-status');
+let lastDiagReportText = '';
+function readLocalDiag(key, limit = 20) {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(parsed) ? parsed.slice(-limit) : [];
+  } catch { return []; }
+}
+async function refreshDiagnostics() {
+  if (!diagStatusListEl || !diagLogPreviewEl) return;
+  let summary = null;
+  try {
+    if (window.museDisplay.getDiagSummary) summary = await window.museDisplay.getDiagSummary();
+  } catch { summary = null; }
+  const healthLabels = {
+    ok: '🟢 正常',
+    'local-down': '⚠ MuseLink 未応答',
+    'tunnel-down': '⚠ トンネル未到達',
+    unknown: '確認中',
+  };
+  const speechOn = localStorage.getItem('museDisplaySpeechEnabled') !== '0';
+  const voiceOn = localStorage.getItem('museDisplayVoiceInputAlwaysOn') === '1';
+  const voiceEngine = localStorage.getItem('museDisplayVoiceInputEngine') || 'reazon';
+  const streamOn = localStorage.getItem('museDisplayStreamMode') === '1';
+  const rows = [
+    ['アプリ', summary ? `v${summary.version}（${summary.packaged ? 'ビルド版' : '開発起動'}）` : '取得失敗'],
+    ['MuseLink 接続', summary ? `${healthLabels[summary.museLinkHealthState] || summary.museLinkHealthState}（port ${summary.museLinkPort}）` : '不明'],
+    ['承認コンソール', summary ? (summary.approvalUrlConfigured ? (summary.approvalApiAuthenticated ? 'ペアリング済み' : '未ペアリング／応答なし') : 'URL未設定') : '不明'],
+    ['承認待ち件数', summary ? `${summary.approvalApiPendingCount} 件（失敗: API ${summary.approvalApiFailures} / 通信 ${summary.approvalApiNetFailures}）` : '不明'],
+    ['許可フォルダー', summary ? (summary.museLinkPolicyOk ? `${summary.museLinkPolicyCount} 件` : '未検出') : '不明'],
+    ['返信読み上げ', `${speechOn ? 'オン' : 'オフ'}（${speechEngine}）`],
+    ['音声入力', `${voiceOn ? 'オン' : 'オフ'}（${voiceEngine}）`],
+    ['配信中モード', streamOn ? 'オン' : 'オフ'],
+  ];
+  diagStatusListEl.innerHTML = '';
+  for (const [k, v] of rows) {
+    const labelEl = document.createElement('div');
+    labelEl.className = 'diag-key';
+    labelEl.textContent = k;
+    const valEl = document.createElement('div');
+    valEl.className = 'diag-val';
+    valEl.textContent = v;
+    diagStatusListEl.append(labelEl, valEl);
+  }
+  const speechDiag = readLocalDiag('museDisplaySpeechDiag', 20);
+  const voiceDiag = readLocalDiag('museDisplayVoiceInputDiag', 20);
+  const lines = [
+    '=== MuseDisplay 診断情報 ===',
+    `時刻: ${new Date().toISOString()}`,
+    ...rows.map(([k, v]) => `${k}: ${v}`),
+    '',
+    '--- approval-diag.log (末尾) ---',
+    ...((summary && summary.approvalDiagTail && summary.approvalDiagTail.length) ? summary.approvalDiagTail : ['(なし)']),
+    '',
+    '--- speech-diag (末尾20件) ---',
+    ...(speechDiag.length ? speechDiag.map((x) => JSON.stringify(x)) : ['(なし)']),
+    '',
+    '--- voice-input-diag (末尾20件) ---',
+    ...(voiceDiag.length ? voiceDiag.map((x) => JSON.stringify(x)) : ['(なし)']),
+  ];
+  lastDiagReportText = lines.join('\n');
+  diagLogPreviewEl.textContent = lastDiagReportText;
+}
+if ($('btn-diag-refresh')) {
+  $('btn-diag-refresh').addEventListener('click', () => {
+    if (diagCopyStatusEl) diagCopyStatusEl.textContent = '';
+    refreshDiagnostics();
+  });
+}
+if ($('btn-diag-copy')) {
+  $('btn-diag-copy').addEventListener('click', async () => {
+    if (!lastDiagReportText) await refreshDiagnostics();
+    try {
+      if (window.museDisplay.copyDiagText) {
+        await window.museDisplay.copyDiagText(lastDiagReportText);
+      } else {
+        await navigator.clipboard.writeText(lastDiagReportText);
+      }
+      if (diagCopyStatusEl) diagCopyStatusEl.textContent = '診断情報をクリップボードにコピーしました。';
+    } catch {
+      if (diagCopyStatusEl) diagCopyStatusEl.textContent = 'コピーに失敗しました。';
+    }
+  });
+}
+if (panelDiag && !panelDiag.hidden) refreshDiagnostics();

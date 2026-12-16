@@ -15,6 +15,7 @@
   <button id="tab-display" role="tab" aria-selected="true">表示</button>
   <button id="tab-audio" role="tab" aria-selected="false">音声</button>
   <button id="tab-phrases" role="tab" aria-selected="false">入力文</button>
+  <button id="tab-diag" role="tab" aria-selected="false">状態・診断</button>
 </nav>
 
 <section id="panel-display" role="tabpanel">
@@ -165,11 +166,27 @@
 <section id="panel-phrases" role="tabpanel" hidden>
   <div class="field">
     <label>右クリックメニューの入力文</label>
-    <div class="hint">右クリックメニューの一番上に並びます。クリックするとチャット入力欄に入力されます（自動送信はしません）。上から順に表示されます。</div>
+    <div class="hint">右クリックメニューの一番上に並びます。グループ名を付けるとサブメニューにまとまります。「そのまま送信」をオンにすると挿入後にEnter送信します（PIN欄等では自動送信しません）。</div>
     <div id="phrase-list"></div>
     <div class="row">
       <button id="btn-add-phrase">＋ 入力文を追加</button>
     </div>
+  </div>
+</section>
+
+<section id="panel-diag" role="tabpanel" hidden>
+  <div class="field">
+    <label>現在の状態</label>
+    <div id="diag-status-list" class="diag-grid"></div>
+    <div class="row">
+      <button id="btn-diag-refresh">↻ 状態を更新</button>
+      <button id="btn-diag-copy">📋 診断情報をコピー</button>
+    </div>
+    <div id="diag-copy-status" class="hint"></div>
+  </div>
+  <div class="field">
+    <label>直近の診断ログ（本文・URL・APIキーは含みません）</label>
+    <pre id="diag-log-preview"></pre>
   </div>
 </section>
 <script src="notification-sounds.js"></script>
