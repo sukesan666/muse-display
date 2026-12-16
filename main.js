@@ -1811,7 +1811,7 @@ app.on('will-quit', () => {
 // 承認の「許可」は押し間違いが危ないので割り当てない。
 // ほかのアプリが先に使っているキーは登録できないので、その分は飛ばす。
 const GLOBAL_SHORTCUTS = [
-  ['Control+Alt+M', 'btn-voice-input'], // 🎤 音声入力のオン／オフ
+  ['Control+Alt+V', 'btn-voice-input'], // 🎤 音声入力のオン／オフ（M はほかのアプリが使っていた）
   ['Control+Alt+S', 'btn-speech-stop'], // ⏹ 読み上げを止める
   ['Control+Alt+R', 'btn-speech-toggle'], // 🗣 読み上げのオン／オフ
   ['Control+Alt+B', 'btn-stream'], // 📡 配信中モード
