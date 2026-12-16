@@ -103,7 +103,7 @@ MuseLink専用の Muse 表示アプリです。常駐の小さいウィンドウ
 | タブ | 内容 |
 | --- | --- |
 | 表示 | チャットの文字サイズ、フォント、「招待」を隠すか |
-| 音声 | 通知音の選択・追加・削除・試聴・音量、読み上げのオン／オフ、TTSエンジン、話者、音量、速度、接続先URL、OpenAI APIキー |
+| 音声 | 通知音の選択・追加・削除・試聴・音量、読み上げのオン／オフ、TTSエンジン、話者、音量、速度、接続先URL、OpenAI APIキー、🎤音声入力エンジン（ReazonSpeech／Whisper／Gemini）、Gemini APIキー、5秒無音でのEnter送信 |
 | 入力文 | 右クリックメニューに並べる入力文の追加・編集・削除（最大50件） |
 
 ## 前提
@@ -191,6 +191,8 @@ npm run dist:dir   # ビルド（release\win-unpacked\MuseDisplay.exe）
 | `main.js` | メインプロセス。ウィンドウ管理、通知、IPC、TTSの中継、MuseLink設定の読み取り、右クリックメニュー |
 | `preload.js` | `window.museDisplay` として画面側にAPIを公開（contextIsolation有効） |
 | `tts.js` | 音声合成モジュール（11種のエンジン） |
+| `voice-input.js` | 音声入力（入れっぱなし）。認識モデルの準備、認識ワーカーの起動、Gemini Transcribe 1（クラウド）への送信 |
+| `voice-worker.js` | 音声入力の子プロセス。Silero VAD で発話を区切り、ReazonSpeech／Whisper でローカル認識（Gemini のときは区切った音声を返すだけ） |
 | `renderer/index.html`, `renderer.js`, `style.css` | メイン画面（チャットWebView、承認検知用の非表示WebView、ボタン列、フォルダー一覧） |
 | `renderer/icon-window.*` | アイコンウィンドウ（メインウィンドウ右外のボタン列。操作はメイン画面へ転送） |
 | `renderer/approval-float.*` | 承認フロート |
@@ -201,7 +203,8 @@ npm run dist:dir   # ビルド（release\win-unpacked\MuseDisplay.exe）
 ### 保存場所
 
 - ウィンドウの位置・大きさ・最前面設定：`%APPDATA%\MuseDisplay\window-state.json`
-- 読み上げの設定（暗号化したOpenAI APIキー）：`%APPDATA%\MuseDisplay\tts-settings.json`
+- 暗号化したAPIキー（OpenAI TTS 用・Gemini 音声入力用）：`%APPDATA%\MuseDisplay\tts-settings.json`
+- 音声入力の認識モデル（Silero VAD、ReazonSpeech、Whisper）：`%APPDATA%\MuseDisplay\voice-models`
 - 追加した通知音：`%APPDATA%\MuseDisplay\notification-sounds`
 - 画面側の設定（文字サイズ、フォント、通知音、読み上げ、入力文など）：アプリ内の localStorage
 - パッケージ版の初回起動時に、スタートメニューへAppUserModelId付きショートカットを登録します（Windowsトースト通知でアプリ名・アイコンを正しく表示するため）
