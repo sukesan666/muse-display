@@ -29,7 +29,7 @@ const panelAudio = $('panel-audio');
 const panelPhrases = $('panel-phrases');
 const panelDiag = $('panel-diag');
 
-function switchTab(tab) {
+function switchTab(tab, { skipDiagRefresh = false } = {}) {
   if (!['display', 'audio', 'phrases', 'diag'].includes(tab)) tab = 'display';
   tabDisplay.setAttribute('aria-selected', String(tab === 'display'));
   tabAudio.setAttribute('aria-selected', String(tab === 'audio'));
@@ -41,7 +41,7 @@ function switchTab(tab) {
   if (panelDiag) panelDiag.hidden = tab !== 'diag';
   $('window-title').textContent = '設定';
   localStorage.setItem('museDisplaySettingsTab', tab);
-  if (tab === 'diag' && typeof refreshDiagnostics === 'function') refreshDiagnostics();
+  if (!skipDiagRefresh && tab === 'diag' && typeof refreshDiagnostics === 'function') refreshDiagnostics();
 }
 tabDisplay.addEventListener('click', () => switchTab('display'));
 tabAudio.addEventListener('click', () => switchTab('audio'));
@@ -52,7 +52,8 @@ switchTab(
   initialTab ||
     (['audio', 'phrases', 'diag'].includes(localStorage.getItem('museDisplaySettingsTab'))
       ? localStorage.getItem('museDisplaySettingsTab')
-      : 'display')
+      : 'display'),
+  { skipDiagRefresh: true }
 );
 // メインプロセスからタブ指定で開かれる
 if (window.museDisplay.onShowSettingsTab) {

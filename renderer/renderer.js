@@ -2518,7 +2518,7 @@ function applySpeechDictionary(text) {
     if (!rule.from) continue;
     const isAscii = /^[A-Za-z0-9_.-]+$/.test(rule.from);
     const re = new RegExp(escapeRegExp(rule.from), isAscii ? 'gi' : 'g');
-    out = out.replace(re, rule.to);
+    out = out.replace(re, () => rule.to);
   }
   return out;
 }
