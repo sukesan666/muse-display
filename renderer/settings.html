@@ -51,6 +51,22 @@
     <label class="check"><input id="hide-chat-invite" type="checkbox"> 右上の「招待」を消す</label>
   </div>
   <div class="hint">チャット画面の右上にある招待アイコンを隠します。左サイドパネルの「チャット」アイコンは表示します。</div>
+  <div class="field">
+    <label for="window-opacity">ウィンドウの不透明度 <span id="window-opacity-value">100%</span></label>
+    <div class="row">
+      <input id="window-opacity" type="range" min="30" max="100" step="5" value="100">
+      <button id="btn-opacity-reset" title="100%に戻す">100%</button>
+    </div>
+    <div class="hint">常に最前面（📌）で他の作業の上に重ねて使うとき、少し透けさせられます。</div>
+  </div>
+  <div class="field row">
+    <label class="check"><input id="minimize-to-tray" type="checkbox"> 閉じるボタン（×）でシステムトレイに格納する</label>
+  </div>
+  <div class="hint">オンにすると、×を押しても終了せずタスクトレイで承認監視・見張りを続けます（終了はトレイアイコン右クリックから）。</div>
+  <div class="field row">
+    <label class="check"><input id="auto-launch" type="checkbox"> Windows 起動時に自動で開く</label>
+  </div>
+  <div class="hint" id="auto-launch-hint">Windows にサインインしたときに MuseDisplay を自動起動します。</div>
 </section>
 
 <section id="panel-audio" role="tabpanel" hidden>

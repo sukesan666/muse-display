@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, Notification, session, safeStorage, screen, clipboard, Menu, dialog, globalShortcut } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Notification, session, safeStorage, screen, clipboard, Menu, dialog, globalShortcut, Tray, nativeImage } = require('electron');
 const { execFile } = require('child_process');
 const fs = require('fs');
 const net = require('net');
@@ -123,6 +123,9 @@ function loadWindowState() {
     parsed.iconMode = parsed.iconMode === true;
     parsed.chatBounds = sanitizeBounds(parsed.chatBounds, CHAT_MIN_WIDTH, CHAT_MIN_HEIGHT);
     parsed.iconBounds = sanitizeBounds(parsed.iconBounds, ICON_MIN_WIDTH, ICON_MIN_HEIGHT);
+    const op = Number(parsed.opacity);
+    parsed.opacity = Number.isFinite(op) ? Math.min(100, Math.max(30, Math.round(op))) : 100;
+    parsed.minimizeToTray = parsed.minimizeToTray === true;
     return parsed;
   } catch {
     return {};
@@ -130,6 +133,10 @@ function loadWindowState() {
 }
 
 let win = null;
+let tray = null;
+let isQuitting = false;
+let windowOpacityPercent = 100;
+let minimizeToTray = false;
 // アイコンだけのモード（ミューズ君の絵＋状況説明）。チャット表示時の
 // 位置・大きさと、アイコンモード時の位置・大きさを別々に覚える。
 let iconMode = false;
@@ -174,6 +181,8 @@ function saveWindowState(immediate = false) {
     iconMode,
     chatBounds: chatBounds || b,
     iconBounds: iconBounds || null,
+    opacity: windowOpacityPercent,
+    minimizeToTray,
   };
   const write = () => {
     try {
@@ -1324,8 +1333,56 @@ function setIconMode(enabled) {
   return iconMode;
 }
 
+function clampWindowOpacity(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 100;
+  return Math.min(100, Math.max(30, Math.round(n)));
+}
+function applyWindowOpacity(percent) {
+  windowOpacityPercent = clampWindowOpacity(percent);
+  if (win && !win.isDestroyed()) {
+    try { win.setOpacity(windowOpacityPercent / 100); } catch { /* 非対応環境では無視 */ }
+  }
+  saveWindowState(true);
+  return windowOpacityPercent;
+}
+function updateTrayMenu() {
+  if (!tray || tray.isDestroyed()) return;
+  const triggerBtn = (id) => {
+    if (win && !win.isDestroyed()) win.webContents.send('icon-window:action', id);
+  };
+  const menu = Menu.buildFromTemplate([
+    { label: 'MuseDisplay を表示', click: () => focusWindow() },
+    { label: '承認フロートを開く（🛡️）', click: () => { clearApprovalSuppress(); showApprovalFloat({ auto: false }); } },
+    { type: 'separator' },
+    { label: '配信中モードの切替（📡）', click: () => triggerBtn('btn-stream') },
+    { label: '返信の読み上げ オン／オフ（🗣）', click: () => triggerBtn('btn-speech-toggle') },
+    { label: '音声入力 オン／オフ（🎤）', click: () => triggerBtn('btn-voice-input') },
+    { type: 'separator' },
+    { label: '設定を開く（⚙）', click: () => createSettingsWindow() },
+    { label: '終了', click: () => { isQuitting = true; app.quit(); } },
+  ]);
+  tray.setContextMenu(menu);
+}
+function createTray() {
+  if (tray && !tray.isDestroyed()) return tray;
+  try {
+    let icon = nativeImage.createFromPath(APP_ICON);
+    if (!icon.isEmpty()) icon = icon.resize({ width: 16, height: 16 });
+    tray = new Tray(icon.isEmpty() ? APP_ICON : icon);
+    tray.setToolTip('MuseDisplay');
+    tray.on('click', () => focusWindow());
+    updateTrayMenu();
+  } catch {
+    tray = null;
+  }
+  return tray;
+}
+
 function createWindow() {
   const saved = loadWindowState();
+  windowOpacityPercent = clampWindowOpacity(saved.opacity);
+  minimizeToTray = saved.minimizeToTray === true;
   // --icon-mode / --chat-mode で起動時のモードを指定できる（指定は保存される）
   iconMode = process.argv.includes('--icon-mode')
     ? true
@@ -1374,6 +1431,9 @@ function createWindow() {
   });
   setupHostContents(win.webContents);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  if (windowOpacityPercent < 100) {
+    try { win.setOpacity(windowOpacityPercent / 100); } catch { /* 無視 */ }
+  }
   if (saved.maximized && !iconMode) win.maximize();
   if (process.argv.includes('--icon-mode') || process.argv.includes('--chat-mode')) {
     saveWindowState(true);
@@ -1405,7 +1465,14 @@ function createWindow() {
   win.on('hide', () => positionIconWindow());
   // アイコンウィンドウをメイン右外に出す（アイコンモード時は隠れたまま）
   createIconWindow();
-  win.on('close', () => saveWindowState(true));
+  win.on('close', (event) => {
+    saveWindowState(true);
+    if (minimizeToTray && !isQuitting && tray && !tray.isDestroyed()) {
+      event.preventDefault();
+      win.hide();
+      positionIconWindow();
+    }
+  });
   win.on('focus', () => { win.flashFrame(false); positionIconWindow(); });
   // 遷移時だけに頼らず、表示すべき間は定期的に出し直す
   // （裏へ回る／隠れたままになる取りこぼし対策）。
@@ -1831,9 +1898,13 @@ ipcMain.handle('voice-input:pause', (_event, paused) => { voiceInput.setPaused(p
 ipcMain.on('voice-input:audio', (_event, chunk) => {
   if (chunk && chunk.byteLength) voiceInput.acceptAudio(Buffer.from(chunk));
 });
+app.on('before-quit', () => {
+  isQuitting = true;
+});
 app.on('will-quit', () => {
   voiceInput.stop();
   globalShortcut.unregisterAll();
+  if (tray && !tray.isDestroyed()) tray.destroy();
 });
 
 // ---- ショートカットキー（ほかのアプリを使っている間も効く） ----
@@ -2092,6 +2163,29 @@ app.whenReady().then(() => {
     positionIconWindow();
   });
   ipcMain.handle('window:always-on-top', () => (win ? win.isAlwaysOnTop() : false));
+  ipcMain.handle('window:get-opacity', () => windowOpacityPercent);
+  ipcMain.handle('window:set-opacity', (_event, percent) => applyWindowOpacity(percent));
+  ipcMain.handle('window:get-minimize-to-tray', () => minimizeToTray);
+  ipcMain.handle('window:set-minimize-to-tray', (_event, enabled) => {
+    minimizeToTray = Boolean(enabled);
+    saveWindowState(true);
+    return minimizeToTray;
+  });
+  ipcMain.handle('window:get-auto-launch', () => {
+    try {
+      return { ok: true, enabled: Boolean(app.getLoginItemSettings().openAtLogin), packaged: app.isPackaged };
+    } catch {
+      return { ok: false, enabled: false, packaged: app.isPackaged };
+    }
+  });
+  ipcMain.handle('window:set-auto-launch', (_event, enabled) => {
+    try {
+      app.setLoginItemSettings({ openAtLogin: Boolean(enabled) });
+      return { ok: true, enabled: Boolean(app.getLoginItemSettings().openAtLogin) };
+    } catch (err) {
+      return { ok: false, enabled: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
   ipcMain.handle('shell:open-approval', () => shell.openExternal(APPROVAL_URL));
   ipcMain.handle('shell:open-chat', () => shell.openExternal(CHAT_URL));
   app.on('web-contents-created', (_event, contents) => {
@@ -2110,6 +2204,7 @@ app.whenReady().then(() => {
     approvalUrlConfigured: APPROVAL_URL !== 'https://example.invalid/approval',
   });
   createWindow();
+  createTray();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

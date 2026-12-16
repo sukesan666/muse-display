@@ -170,6 +170,58 @@ hideChatInviteInput.addEventListener('change', () => {
   notifyChanged();
 });
 
+// ---- 表示タブ：ウィンドウの不透明度・トレイ常駐・Windows自動起動 ----
+const windowOpacityInput = $('window-opacity');
+const windowOpacityValue = $('window-opacity-value');
+const windowOpacityResetBtn = $('btn-opacity-reset');
+if (windowOpacityInput && window.museDisplay.getWindowOpacity) {
+  const applyOpacityUi = (percent) => {
+    const p = Math.min(100, Math.max(30, Math.round(Number(percent) || 100)));
+    windowOpacityInput.value = String(p);
+    if (windowOpacityValue) windowOpacityValue.textContent = p + '%';
+  };
+  window.museDisplay.getWindowOpacity().then(applyOpacityUi).catch(() => {});
+  windowOpacityInput.addEventListener('input', () => {
+    const p = Number(windowOpacityInput.value) || 100;
+    applyOpacityUi(p);
+    window.museDisplay.setWindowOpacity(p).catch(() => {});
+  });
+  if (windowOpacityResetBtn) {
+    windowOpacityResetBtn.addEventListener('click', () => {
+      applyOpacityUi(100);
+      window.museDisplay.setWindowOpacity(100).catch(() => {});
+    });
+  }
+}
+const minimizeToTrayInput = $('minimize-to-tray');
+if (minimizeToTrayInput && window.museDisplay.getMinimizeToTray) {
+  window.museDisplay.getMinimizeToTray().then((on) => {
+    minimizeToTrayInput.checked = Boolean(on);
+  }).catch(() => {});
+  minimizeToTrayInput.addEventListener('change', () => {
+    window.museDisplay.setMinimizeToTray(minimizeToTrayInput.checked).catch(() => {});
+  });
+}
+const autoLaunchInput = $('auto-launch');
+const autoLaunchHint = $('auto-launch-hint');
+if (autoLaunchInput && window.museDisplay.getAutoLaunch) {
+  window.museDisplay.getAutoLaunch().then((r) => {
+    autoLaunchInput.checked = Boolean(r && r.enabled);
+    if (r && !r.packaged && autoLaunchHint) {
+      autoLaunchHint.textContent = 'Windows にサインインしたときに自動起動します（開発起動ではなく、ビルドした MuseDisplay.exe での利用を推奨）。';
+    }
+  }).catch(() => {});
+  autoLaunchInput.addEventListener('change', async () => {
+    try {
+      const r = await window.museDisplay.setAutoLaunch(autoLaunchInput.checked);
+      if (r && r.ok) autoLaunchInput.checked = Boolean(r.enabled);
+      else if (autoLaunchHint) autoLaunchHint.textContent = '自動起動の設定に失敗しました：' + ((r && r.error) || '');
+    } catch {
+      if (autoLaunchHint) autoLaunchHint.textContent = '自動起動の設定に失敗しました。';
+    }
+  });
+}
+
 // ---- 音声タブ：通知音の種類と音量 ----
 const NOTIFICATION_SOUNDS = window.MUSE_NOTIFICATION_SOUNDS || [
   { id: 'voice-approval', label: '「承認お願いします」（音声）', src: '../assets/approval.wav' },
