@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('museDisplay', {
   onApprovalFloatMode: (cb) => ipcRenderer.on('approval-float:mode', (_event, mode) => cb(mode)),
   registeredFolders: () => ipcRenderer.invoke('folders:registered'),
   copyFolderPath: (target) => ipcRenderer.invoke('folders:copy-path', target),
+  openFolderInExplorer: (target) => ipcRenderer.invoke('folders:open-explorer', target),
   openMuseLink: () => ipcRenderer.invoke('folders:open-muselink'),
   onChatInsertText: (cb) => ipcRenderer.on('chat:insert-text', (_event, text) => cb(text)),
   setContextMenuPhrases: (phrases) => ipcRenderer.invoke('context-menu:set-phrases', phrases),

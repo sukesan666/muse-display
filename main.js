@@ -1613,12 +1613,23 @@ function ensureStartMenuShortcut() {
 // レンダラーから IPC で受け取る。代表項目は文脈（選択・リンク・画像・
 // 編集可否）に応じて出し分ける。
 let customPhrases = [];
+function normalizePhraseEntry(entry) {
+  if (typeof entry === 'string') {
+    const text = entry.slice(0, 2000);
+    return text.trim() ? { text, autoSend: false, group: '' } : null;
+  }
+  if (!entry || typeof entry !== 'object') return null;
+  const text = typeof entry.text === 'string' ? entry.text.slice(0, 2000) : '';
+  if (!text.trim()) return null;
+  const group = typeof entry.group === 'string' ? entry.group.trim().slice(0, 40) : '';
+  return { text, autoSend: Boolean(entry.autoSend), group };
+}
 function setCustomPhrases(phrases) {
   if (!Array.isArray(phrases)) { customPhrases = []; return; }
   customPhrases = phrases
-    .filter((p) => typeof p === 'string' && p.trim())
-    .slice(0, 50)
-    .map((p) => p.slice(0, 2000));
+    .map(normalizePhraseEntry)
+    .filter(Boolean)
+    .slice(0, 50);
 }
 function openExternalSafe(url) {
   // リンク先が javascript: / file: 等でも既定ブラウザへ渡さない
@@ -1629,8 +1640,11 @@ function openExternalSafe(url) {
     }
   } catch { /* 不正なURLは開かない */ }
 }
-async function insertPhraseToChat(text, contents, params) {
-  // 他のウィンドウの入力欄で右クリックした場合は、その入力欄へ入れる。
+async function insertPhraseToChat(entry, contents, params) {
+  const item = normalizePhraseEntry(entry);
+  if (!item) return;
+  const text = item.text;
+  // 他のウィンドウの入力欄で右クリックした場合は、その入力欄へ入れる（安全のため自動送信はしない）。
   // 承認フロートのPIN欄（ピル／詳細表示の承認コンソール）でも登録文を
   // 使えるようにする。ただし設定のAPIキー欄や、それ以外のパスワード欄には入れない。
   const owner = contents ? BrowserWindow.fromWebContents(contents) : null;
@@ -1666,7 +1680,7 @@ async function insertPhraseToChat(text, contents, params) {
     return;
   }
   if (!win || win.isDestroyed()) return;
-  win.webContents.send('chat:insert-text', { text, quote: false });
+  win.webContents.send('chat:insert-text', { text, quote: false, autoSend: item.autoSend });
   focusWindow();
 }
 function truncateLabel(text, max = 40) {
@@ -1680,12 +1694,28 @@ function setupContextMenu(contents) {
   contents.__museDisplayContextMenu = true;
   contents.on('context-menu', (_event, params) => {
     const sections = [];
-    // 一番上：ユーザー設定の入力文
+    // 一番上：ユーザー設定の入力文（グループ指定があればサブメニューにまとめる）
     if (customPhrases.length) {
-      sections.push(customPhrases.map((phrase) => ({
-        label: truncateLabel(phrase),
-        click: () => insertPhraseToChat(phrase, contents, params),
-      })));
+      const phraseItems = [];
+      const groupSubmenus = new Map();
+      for (const phrase of customPhrases) {
+        const item = {
+          label: truncateLabel(phrase.text) + (phrase.autoSend ? ' ⏎' : ''),
+          click: () => insertPhraseToChat(phrase, contents, params),
+        };
+        if (phrase.group) {
+          let submenu = groupSubmenus.get(phrase.group);
+          if (!submenu) {
+            submenu = [];
+            groupSubmenus.set(phrase.group, submenu);
+            phraseItems.push({ label: phrase.group, submenu });
+          }
+          submenu.push(item);
+        } else {
+          phraseItems.push(item);
+        }
+      }
+      sections.push(phraseItems);
     } else {
       sections.push([{
         label: '入力文を設定…',
@@ -2076,6 +2106,19 @@ app.whenReady().then(() => {
     if (typeof target !== 'string' || !target.trim()) return false;
     clipboard.writeText(target.trim());
     return true;
+  });
+  ipcMain.handle('folders:open-explorer', async (_event, target) => {
+    if (typeof target !== 'string' || !target.trim()) return { ok: false, error: 'パスが空です。' };
+    const clean = target.trim();
+    const allowed = registeredFolderItems().some((item) => item.path === clean);
+    if (!allowed) return { ok: false, error: '許可フォルダー一覧に含まれないパスです。' };
+    try {
+      const err = await shell.openPath(clean);
+      if (err) return { ok: false, error: err };
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
   });
   ipcMain.handle('folders:open-muselink', () => openMuseLinkApp());
   // 承認類のボタンを押して承認待ちが無くなったら、フロートを閉じて

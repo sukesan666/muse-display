@@ -743,11 +743,23 @@ if (voiceInputAutoSendChk) {
 // ---- 入力文タブ：右クリックメニュー一番上の入力文 ----
 // localStorage に JSON 配列で保存し、変更をメイン画面へ通知する
 // （メイン画面がメインプロセスへ渡して右クリックメニューに反映）。
+// 従来の string 要素も読み込み時に { text, autoSend, group } へ正規化する。
 const phraseListEl = $('phrase-list');
+function normalizePhrase(p) {
+  if (typeof p === 'string') return { text: p, autoSend: false, group: '' };
+  if (p && typeof p === 'object' && typeof p.text === 'string') {
+    return {
+      text: p.text,
+      autoSend: Boolean(p.autoSend),
+      group: typeof p.group === 'string' ? p.group : '',
+    };
+  }
+  return null;
+}
 function loadPhrases() {
   try {
     const parsed = JSON.parse(localStorage.getItem('museDisplayCustomPhrases') || '[]');
-    return Array.isArray(parsed) ? parsed.filter((p) => typeof p === 'string') : [];
+    return Array.isArray(parsed) ? parsed.map(normalizePhrase).filter(Boolean) : [];
   } catch {
     return [];
   }
@@ -769,16 +781,46 @@ function renderPhrases() {
   phrases.forEach((phrase, index) => {
     const row = document.createElement('div');
     row.className = 'phrase-row';
+    const body = document.createElement('div');
+    body.className = 'phrase-body';
     const area = document.createElement('textarea');
     area.rows = 2;
-    area.value = phrase;
+    area.value = phrase.text;
     area.placeholder = '例：バグ直して';
     area.spellcheck = false;
     area.addEventListener('input', () => {
       const current = loadPhrases();
-      current[index] = area.value;
+      if (!current[index]) return;
+      current[index].text = area.value;
       savePhrases(current);
     });
+    const meta = document.createElement('div');
+    meta.className = 'phrase-meta';
+    const groupInput = document.createElement('input');
+    groupInput.type = 'text';
+    groupInput.value = phrase.group || '';
+    groupInput.placeholder = 'グループ名（任意・サブメニューにまとめる）';
+    groupInput.spellcheck = false;
+    groupInput.addEventListener('input', () => {
+      const current = loadPhrases();
+      if (!current[index]) return;
+      current[index].group = groupInput.value;
+      savePhrases(current);
+    });
+    const sendLabel = document.createElement('label');
+    sendLabel.className = 'check phrase-autosend';
+    const sendChk = document.createElement('input');
+    sendChk.type = 'checkbox';
+    sendChk.checked = Boolean(phrase.autoSend);
+    sendChk.addEventListener('change', () => {
+      const current = loadPhrases();
+      if (!current[index]) return;
+      current[index].autoSend = sendChk.checked;
+      savePhrases(current);
+    });
+    sendLabel.append(sendChk, document.createTextNode('そのまま送信'));
+    meta.append(groupInput, sendLabel);
+    body.append(area, meta);
     const buttons = document.createElement('div');
     buttons.className = 'phrase-buttons';
     const makeBtn = (label, title, disabled, onClick) => {
@@ -807,14 +849,13 @@ function renderPhrases() {
       savePhrases(current);
       renderPhrases();
     }));
-    row.appendChild(area);
-    row.appendChild(buttons);
+    row.append(body, buttons);
     phraseListEl.appendChild(row);
   });
 }
 $('btn-add-phrase').addEventListener('click', () => {
   const phrases = loadPhrases();
-  phrases.push('');
+  phrases.push({ text: '', autoSend: false, group: '' });
   savePhrases(phrases);
   renderPhrases();
   const areas = phraseListEl.querySelectorAll('textarea');

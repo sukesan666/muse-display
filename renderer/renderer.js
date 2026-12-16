@@ -201,6 +201,8 @@ function renderFolderDropdown(result) {
   }
   for (const item of items) {
     if (!item || typeof item.path !== 'string' || !item.path) continue;
+    const row = document.createElement('div');
+    row.className = 'folder-dropdown-row';
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'folder-dropdown-item';
@@ -226,7 +228,22 @@ function renderFolderDropdown(result) {
       closeFolderDropdown();
       insertTextToChat(item.path);
     });
-    nodes.push(btn);
+    row.append(btn);
+    if (item.exists && window.museDisplay.openFolderInExplorer) {
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'folder-dropdown-open';
+      openBtn.setAttribute('role', 'menuitem');
+      openBtn.textContent = '📂';
+      openBtn.title = 'エクスプローラーで開く\n' + item.path;
+      openBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        closeFolderDropdown();
+        window.museDisplay.openFolderInExplorer(item.path).catch(() => {});
+      });
+      row.append(openBtn);
+    }
+    nodes.push(row);
   }
   nodes.push(...folderDropdownFooter());
   folderDropdown.replaceChildren(...nodes);
@@ -575,6 +592,14 @@ async function insertTextToChat(rawPath) {
       }).catch(() => {});
     }
   }
+  if ((ok || typed) && payload.autoSend === true && typeof chatWebview.sendInputEvent === 'function') {
+    try {
+      await new Promise((r) => setTimeout(r, 150));
+      chatWebview.focus();
+      chatWebview.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
+      chatWebview.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
+    } catch { /* 送信失敗時は入力欄に残す */ }
+  }
   return ok || typed;
 }
 if (window.museDisplay.onChatInsertText) {
@@ -587,7 +612,15 @@ function syncContextMenuPhrases() {
   let phrases = [];
   try {
     const parsed = JSON.parse(localStorage.getItem('museDisplayCustomPhrases') || '[]');
-    if (Array.isArray(parsed)) phrases = parsed.filter((p) => typeof p === 'string' && p.trim());
+    if (Array.isArray(parsed)) {
+      phrases = parsed
+        .map((p) => {
+          if (typeof p === 'string') return p.trim() ? { text: p, autoSend: false, group: '' } : null;
+          if (!p || typeof p !== 'object' || typeof p.text !== 'string' || !p.text.trim()) return null;
+          return { text: p.text, autoSend: Boolean(p.autoSend), group: typeof p.group === 'string' ? p.group.trim() : '' };
+        })
+        .filter(Boolean);
+    }
   } catch { phrases = []; }
   window.museDisplay.setContextMenuPhrases(phrases).catch(() => {});
 }

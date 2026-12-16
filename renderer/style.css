@@ -133,13 +133,28 @@ body.icon-mode #voice-input-interim { display: none; }
   padding: 16px 28px 12px;
   font-size: 30px; font-weight: 700; color: #9ca3af;
 }
+.folder-dropdown-row {
+  display: flex; align-items: stretch; gap: 8px;
+}
 .folder-dropdown-item {
-  display: block; width: 100%;
+  display: block; flex: 1 1 auto; min-width: 0;
   padding: 28px 32px;
   background: transparent; color: inherit;
   border: 1px solid transparent; border-radius: 20px;
   text-align: left; cursor: pointer;
   font-family: inherit;
+}
+.folder-dropdown-open {
+  flex: none; width: 92px;
+  background: transparent; color: #e5e7eb;
+  border: 1px solid transparent; border-radius: 20px;
+  font-size: 40px; cursor: pointer;
+}
+.folder-dropdown-open:hover,
+.folder-dropdown-open:focus-visible {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(148, 163, 184, 0.5);
+  outline: none;
 }
 .folder-dropdown-item:hover,
 .folder-dropdown-item:focus-visible {
