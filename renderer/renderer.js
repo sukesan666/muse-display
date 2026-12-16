@@ -1650,11 +1650,17 @@ async function maybeVoiceAutoSend() {
     }
     return;
   }
-  voiceAutoSendSending = true;
   const snapshot = voiceAutoSendSnapshot;
   voiceAutoSendPending = false;
   voiceAutoSendSnapshot = '';
   voiceAutoSendCountdownSec = null;
+  await voiceSendChat(snapshot);
+}
+// 入力欄の文を送る（5秒無音の自動送信と、声の「送信」で使う）。
+// snapshot が空でなければ、入力欄がその控えと違う（手で直された）とき送らない。
+async function voiceSendChat(snapshot) {
+  if (voiceAutoSendSending) return;
+  voiceAutoSendSending = true;
   try {
     // muse.ai エンジンで録音中なら、録音バーの「送信」で送る
     if (museMicEngine() && await museMicAutoSend(museMicLastText)) return;
@@ -1687,6 +1693,59 @@ async function maybeVoiceAutoSend() {
     showVoiceInputInterim('🎤 自動送信できませんでした。Enterを押してください', 8000);
   } finally {
     voiceAutoSendSending = false;
+  }
+}
+// ---- 声で操作する（入れっぱなしの音声入力の途中で） ----
+// 1回の発話がまるごと合図の言葉のときだけ操作として扱い、入力欄には入れない
+// （文の途中に出てくる「送信」などでは動かない）。
+//   送信／送って → すぐ送る（5秒待たない。自動送信の設定がオフでも送る）
+//   消して／クリア → 入力欄を空にする
+//   止めて／ストップ → 読み上げを止める（読み上げ中も、ローカル認識なら聞こえる）
+function voiceCommandOf(text) {
+  const k = String(text || '').replace(/[\s、。，．,.!！?？「」『』]/g, '');
+  if (/^(送信|送信して|送信します|送って|そうしん)$/.test(k)) return 'send';
+  if (/^(消して|けして|消す|クリア|全部消して|ぜんぶけして)$/.test(k)) return 'clear';
+  if (/^(止めて|とめて|止まって|ストップ|読み上げ止めて|よみあげとめて)$/.test(k)) return 'stop';
+  return null;
+}
+// 入力欄の文を置き換える（React の入力欄でも反映されるよう、値の設定と
+// input イベントを本物の入力と同じ形で行う）
+function chatSetInputScript(text) {
+  return `(() => {
+    const el = document.querySelector('textarea');
+    if (!el) return { ok: false };
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+    setter.call(el, ${JSON.stringify(String(text))});
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    return { ok: true, text: el.value };
+  })()`;
+}
+async function setChatInputText(text) {
+  try {
+    const r = await chatWebview.executeJavaScript(chatSetInputScript(text), true);
+    return Boolean(r && r.ok);
+  } catch { return false; }
+}
+async function runVoiceCommand(cmd) {
+  voiceInputDiag('command', { cmd });
+  if (cmd === 'stop') {
+    stopSpeech();
+    showVoiceInputInterim('🎤 読み上げを止めました', 3000);
+    return;
+  }
+  cancelVoiceAutoSend('command');
+  if (cmd === 'clear') {
+    const ok = await setChatInputText('');
+    showVoiceInputInterim(ok ? '🎤 入力欄を消しました' : '🎤 入力欄を消せませんでした', 3000);
+    return;
+  }
+  if (cmd === 'send') {
+    const text = await readChatInputText();
+    if (text === null || !text.trim()) {
+      showVoiceInputInterim('🎤 入力欄が空なので送りませんでした', 3000);
+      return;
+    }
+    await voiceSendChat('');
   }
 }
 async function insertVoiceTextToChat(text) {
@@ -1826,7 +1885,10 @@ async function startVoiceMic() {
     const silent = context.createGain();
     silent.gain.value = 0;
     node.onaudioprocess = (event) => {
-      if (!voiceInputWantOn || voiceInputPausedForSpeech) return;
+      if (!voiceInputWantOn) return;
+      // 読み上げ中は止める。ただしローカル認識では「止めて」を聞くため流し続ける
+      // （確定文は「止めて」以外捨てる。下の final の処理）
+      if (voiceInputPausedForSpeech && !voiceListensDuringOutput()) return;
       const input = event.inputBuffer.getChannelData(0);
       // 5秒無音判定用に、発話らしい音量なら無音タイマーを数え直す
       let sumSq = 0;
@@ -2028,6 +2090,14 @@ async function museMicCommit(keepGoing = true) {
     const added = (text.startsWith(draft) ? text.slice(draft.length) : text).trim();
     museMicSpeechSinceStart = false;
     if (!added) return;
+    const command = voiceCommandOf(added);
+    if (command && keepGoing) {
+      // 合図の言葉は入力欄から取り除いてから操作する（録音の再開前なので入力欄が見えている）
+      await setChatInputText(draft);
+      museMicLastText = draft;
+      await runVoiceCommand(command);
+      return;
+    }
     voiceInputDiag('final', { len: added.length });
     if (keepGoing) {
       showVoiceInputInterim('🎤 ' + added);
@@ -2118,6 +2188,12 @@ window.museDisplay.onVoiceInputEvent((ev) => {
   } else if (ev.type === 'final') {
     const text = String(ev.text || '').trim();
     if (!text) return;
+    const command = voiceCommandOf(text);
+    if (command === 'stop') {
+      // 読み上げ中でも受け付ける（ローカル認識は読み上げ中も聞いている）
+      runVoiceCommand(command).catch(() => {});
+      return;
+    }
     if (voiceInputPausedForSpeech || voiceOutputPlaying()) {
       // 読み上げの声を拾った可能性が高いので入れない
       voiceInputDiag('drop-during-output', { len: text.length });
@@ -2127,6 +2203,11 @@ window.museDisplay.onVoiceInputEvent((ev) => {
       // 再開直後に届いた確定文は、読み上げの残響を認識したものが
       // 遅れて届いた可能性が高い（再開後の発話は確定までもっとかかる）
       voiceInputDiag('drop-after-output', { len: text.length });
+      return;
+    }
+    if (command) {
+      // 入力中の確定文が入り終わってから操作する
+      voiceInputInsertChain = voiceInputInsertChain.then(() => runVoiceCommand(command)).catch(() => {});
       return;
     }
     voiceInputDiag('final', { len: text.length });
@@ -2198,18 +2279,27 @@ if (window.museDisplay.onSettingsChanged) {
 // 読み上げ・通知音の再生中は認識を一時停止する（自分の声の拾い直し防止）。
 // 再生開始の合図（enqueueSpeech / playNextSpeech / playApprovalSound）でも
 // 即座に呼び、ポーリング待ちの間に読み上げの頭を拾わないようにする。
+// 読み上げ中も聞き続けるエンジン（「止めて」を受け付けるため）。クラウドの
+// エンジンは読み上げの声まで送ってしまうので止める。
+function voiceListensDuringOutput() {
+  return voiceInputEngine === 'reazon' || voiceInputEngine === 'whisper-turbo';
+}
 function updateVoiceInputPause() {
   if (!voiceInputWantOn) return;
   if (voiceOutputPlaying()) {
     voiceInputLastOutputAt = Date.now();
     if (!voiceInputPausedForSpeech) {
       voiceInputPausedForSpeech = true;
-      window.museDisplay.setVoiceInputPaused(true).catch(() => {});
+      const listens = voiceListensDuringOutput();
+      // 聞き続ける場合も、再開時の resume で区切りの途中経過は捨てられる
+      if (!listens) window.museDisplay.setVoiceInputPaused(true).catch(() => {});
       // muse.ai の録音も止める（読み上げの声を認識させない）。再開は1秒ごとの見張りが行う
       if (museMicEngine()) museMicRelease().catch(() => {});
-      voiceInputStatusText = '読み上げ中は一時停止';
+      voiceInputStatusText = listens ? '読み上げ中（「止めて」で止まる）' : '読み上げ中は一時停止';
       renderVoiceInputBtn();
-      showVoiceInputInterim('🎤 読み上げ中は一時停止しています');
+      showVoiceInputInterim(listens
+        ? '🎤 読み上げ中です（「止めて」と言うと止まります）'
+        : '🎤 読み上げ中は一時停止しています');
     }
     return;
   }
