@@ -104,7 +104,7 @@ function geminiText(json) {
   }
   for (const cand of json.candidates || []) {
     for (const part of (cand.content && cand.content.parts) || []) {
-      if (typeof part.text === 'string') parts.push(part.text);
+      if (!part.thought && typeof part.text === 'string') parts.push(part.text);
     }
   }
   return parts.join('');
@@ -177,28 +177,46 @@ async function correctTextWithGemini(rawText, apiKey, { model, hints } = {}) {
     cleanHints ? `- よく使う単語・固有名詞のヒント（優先して使う）：${cleanHints}` : '',
   ].filter(Boolean).join('\n');
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
-  try {
-    const res = await fetch(`${GEMINI_API}/models/${targetModel}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({
-        system_instruction: { parts: [{ text: instruction }] },
-        contents: [{ role: 'user', parts: [{ text: input }] }],
-        generationConfig: { temperature: 0.1, maxOutputTokens: Math.max(128, Math.min(1024, input.length * 3)) },
-      }),
-      signal: controller.signal,
-    });
-    let json = null;
-    try { json = await res.json(); } catch { json = null; }
-    if (!res.ok) {
-      const msg = json && json.error && json.error.message ? json.error.message : '';
-      const errCode = res.status === 401 || res.status === 403 || /api key/i.test(msg)
-        ? 'bad-key' : res.status === 429 ? 'quota' : 'cloud';
-      return { ok: false, error: errCode, message: `HTTP ${res.status}${msg ? ' ' + msg : ''}`, text: input };
+  const postCorrect = async (includeThinkingConfig) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const generationConfig = {
+      temperature: 0.1,
+      maxOutputTokens: Math.max(256, Math.min(2048, input.length * 4)),
+    };
+    if (includeThinkingConfig) generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    try {
+      const res = await fetch(`${GEMINI_API}/models/${targetModel}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: instruction }] },
+          contents: [{ role: 'user', parts: [{ text: input }] }],
+          generationConfig,
+        }),
+        signal: controller.signal,
+      });
+      let json = null;
+      try { json = await res.json(); } catch { json = null; }
+      return { ok: res.ok, status: res.status, json };
+    } finally {
+      clearTimeout(timer);
     }
-    const corrected = geminiText(json).trim();
+  };
+
+  try {
+    let r = await postCorrect(true);
+    // thinkingConfig を受け付けないモデルだった場合だけ外して1回だけ送り直す
+    if (!r.ok && r.status === 400 && /thinking/i.test(String(r.json && r.json.error && r.json.error.message || ''))) {
+      r = await postCorrect(false);
+    }
+    if (!r.ok) {
+      const msg = r.json && r.json.error && r.json.error.message ? r.json.error.message : '';
+      const errCode = r.status === 401 || r.status === 403 || /api key/i.test(msg)
+        ? 'bad-key' : r.status === 429 ? 'quota' : 'cloud';
+      return { ok: false, error: errCode, message: `HTTP ${r.status}${msg ? ' ' + msg : ''}`, text: input };
+    }
+    const corrected = geminiText(r.json).trim();
     // 空応答や、会話として返答してしまったような異常に長い出力は安全のため破棄して原文を使う
     if (!corrected || corrected.length > Math.max(80, input.length * 3)) {
       return { ok: false, error: 'invalid-output', text: input };
@@ -206,8 +224,6 @@ async function correctTextWithGemini(rawText, apiKey, { model, hints } = {}) {
     return { ok: true, text: corrected };
   } catch (err) {
     return { ok: false, error: 'network', message: String(err && err.message || err).slice(0, 120), text: input };
-  } finally {
-    clearTimeout(timer);
   }
 }
 const DEFAULT_ENGINE = 'reazon';

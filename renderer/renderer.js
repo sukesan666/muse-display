@@ -1879,6 +1879,8 @@ async function maybeCorrectVoiceText(text) {
 }
 async function insertVoiceTextToChat(text) {
   const finalText = await maybeCorrectVoiceText(text);
+  // 補正待ちの間に音声入力をオフにした場合は入力欄へ入れない
+  if (!voiceInputWantOn) return false;
   // insertTextToChat が2通りの方法を試し、だめならコピーと通知まで行う。
   // ここで丸ごと再試行すると、遅れて入った文が二重になるのでしない。
   const ok = await insertTextToChat({ text: finalText, quote: false, spacing: false });
