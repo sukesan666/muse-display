@@ -45,6 +45,7 @@ MuseLink専用の Muse 表示アプリです。常駐の小さいウィンドウ
 - 返信の読み上げ・通知音の再生中は、自分の声を拾わないよう再生前に一時停止し、終わって3秒待ってから自動で再開します。再開直後に届いた確定文や、音量の小さい区間から生成された返事っぽい定型文は、残響・幻聴として入力欄へ入れません。アイコンモード中も裏で動きます
 - 認識はローカル（sherpa-onnx + Silero VAD、無料・オフライン）で行い、音声はPCの外へ出ません。文の切れ目（少しの無音）で確定して入力欄に入ります
 - エンジンは設定（音声タブ）で選択式です。既定は ReazonSpeech k2 v2（日本語専用、軽くて速い。句読点は付かず、数字は漢数字になることがあります）。高精度は Whisper large-v3-turbo（句読点あり、文ごとに数秒かかることがあります）。音声入力中の切り替えも即時反映されます
+- 4つ目の「muse.ai のマイク」は、チャット画面のマイクボタン（「メッセージを音声入力」）を自動で操作します（無料）。音声は muse.ai 経由で Meta の音声認識へ送られます。話し終わり（少しの無音）をローカルで検知して「録音を停止」を押し、認識した文が入力欄に入ったらすぐ録音を始め直します。録音中はチャットの入力欄が隠れ、自動送信は録音中の「送信」ボタンで行います。muse.ai の画面が変わると動かなくなることがあります
 - 3つ目の Gemini Transcribe 1 はクラウド認識です（最高精度・有料：1時間あたり約0.19ドル、無料枠あり）。話した区間の音声だけを Google の Gemini API へ送ります。設定の音声タブで Gemini APIキー（Google AI Studio で発行）を登録してください。キーは暗号化して保存します
 - 初回だけ認識モデル（ReazonSpeech 約160MB／Whisper large-v3-turbo 約1GB）をダウンロードしてユーザーデータフォルダーに保存します（進捗が画面に出ます）。2回目以降はネット接続不要です。マイクが開けないときは理由が画面に出ます
 
@@ -103,7 +104,7 @@ MuseLink専用の Muse 表示アプリです。常駐の小さいウィンドウ
 | タブ | 内容 |
 | --- | --- |
 | 表示 | チャットの文字サイズ、フォント、「招待」を隠すか |
-| 音声 | 通知音の選択・追加・削除・試聴・音量、読み上げのオン／オフ、TTSエンジン、話者、音量、速度、接続先URL、OpenAI APIキー、🎤音声入力エンジン（ReazonSpeech／Whisper／Gemini）、Gemini APIキー、5秒無音でのEnter送信 |
+| 音声 | 通知音の選択・追加・削除・試聴・音量、読み上げのオン／オフ、TTSエンジン、話者、音量、速度、接続先URL、OpenAI APIキー、🎤音声入力エンジン（ReazonSpeech／Whisper／Gemini／muse.ai）、Gemini APIキー、5秒無音でのEnter送信 |
 | 入力文 | 右クリックメニューに並べる入力文の追加・編集・削除（最大50件） |
 
 ## 前提
@@ -192,7 +193,7 @@ npm run dist:dir   # ビルド（release\win-unpacked\MuseDisplay.exe）
 | `preload.js` | `window.museDisplay` として画面側にAPIを公開（contextIsolation有効） |
 | `tts.js` | 音声合成モジュール（11種のエンジン） |
 | `voice-input.js` | 音声入力（入れっぱなし）。認識モデルの準備、認識ワーカーの起動、Gemini Transcribe 1（クラウド）への送信 |
-| `voice-worker.js` | 音声入力の子プロセス。Silero VAD で発話を区切り、ReazonSpeech／Whisper でローカル認識（Gemini のときは区切った音声を返すだけ） |
+| `voice-worker.js` | 音声入力の子プロセス。Silero VAD で発話を区切り、ReazonSpeech／Whisper でローカル認識（Gemini のときは区切った音声を、muse.ai のときは話し終わりを返すだけ） |
 | `renderer/index.html`, `renderer.js`, `style.css` | メイン画面（チャットWebView、承認検知用の非表示WebView、ボタン列、フォルダー一覧） |
 | `renderer/icon-window.*` | アイコンウィンドウ（メインウィンドウ右外のボタン列。操作はメイン画面へ転送） |
 | `renderer/approval-float.*` | 承認フロート |

@@ -2,20 +2,23 @@
 // 音声入力ワーカー：sherpa-onnx + Silero VAD。エンジンは引数で選ぶ
 // （reazon = ReazonSpeech 日本語専用／whisper-turbo = Whisper large-v3-turbo／
 //   gemini-transcribe = 区切りだけ行い、音声を {type:'segment',wav} で返す。
-//   認識はメインプロセス（voice-input.js）が Gemini API で行う）。
+//   認識はメインプロセス（voice-input.js）が Gemini API で行う／
+//   muse-ai = 区切りだけ行い、話し終わりを {type:'utterance'} で知らせる。
+//   認識は muse.ai 自身のマイク（メイン画面が操作する）が行う）。
 // メインプロセス（voice-input.js）から子プロセスとして起動される。
 //   stdin : 16kHz mono Float32 PCM（バイナリ、入れっぱなしで流れ続ける）
 //   fd 3  : 制御コマンド（1行1つ）pause / resume / flush
 //   stdout: 1行1JSON {type:'ready'} / {type:'hypothesis',text} /
 //           {type:'final',text} / {type:'segment',wav,seconds} /
+//           {type:'utterance',seconds} /
 //           {type:'error',error,message}
 // reazon / whisper-turbo の認識は完全にローカル（オフライン）。モデルは userData 配下。
 const fs = require('fs');
 const path = require('path');
 
-const engine = ['whisper-turbo', 'gemini-transcribe'].includes(process.argv[2])
+const engine = ['whisper-turbo', 'gemini-transcribe', 'muse-ai'].includes(process.argv[2])
   ? process.argv[2] : 'reazon';
-const cloud = engine === 'gemini-transcribe';
+const cloud = engine === 'gemini-transcribe' || engine === 'muse-ai';
 const modelDir = process.argv[3];
 const vadModel = process.argv[4];
 
@@ -180,6 +183,10 @@ function drainSegments() {
         continue;
       }
       // 音量・長さの判定は区間そのもので行い、認識には余白付きの音を渡す
+      if (engine === 'muse-ai') {
+        send({ type: 'utterance', seconds: Math.round(seconds * 10) / 10 });
+        continue;
+      }
       if (cloud) {
         send({ type: 'segment', wav: toWavBase64(withPadding(segment)), seconds: Math.round(seconds * 10) / 10 });
         continue;

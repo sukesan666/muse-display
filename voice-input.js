@@ -70,6 +70,16 @@ const ENGINES = {
     sizeLabel: '',
     cloud: true,
   },
+  // muse.ai 自身のマイク（Meta の音声認識へ音声が送られる）。ここでは
+  // 話し終わりの検知（VAD）だけ行い、マイクボタンの操作はメイン画面が行う。
+  'muse-ai': {
+    label: 'muse.ai',
+    dir: 'muse-ai', // モデル不要（VADだけ使う）
+    base: '',
+    files: [],
+    sizeLabel: '',
+    cloud: true,
+  },
 };
 
 // ---- Gemini Transcribe 1（2026-12 公開）----

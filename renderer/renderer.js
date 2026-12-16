@@ -1557,12 +1557,14 @@ const voiceInputInterimEl = document.getElementById('voice-input-interim');
 // エンジンは設定（音声タブ）で選択式：既定 ReazonSpeech（軽くて速い）、
 // 高精度 Whisper large-v3-turbo（句読点あり、初回約1GB）、この2つは音声が
 // PCの外へ出ない。Gemini Transcribe 1 はクラウド（有料・APIキー必須）で、
-// 話した区間の音声を Google へ送る。
+// 話した区間の音声を Google へ送る。muse.ai は muse.ai 自身のマイクを操作し、
+// 音声は Meta の音声認識へ送られる（下の「muse.ai 自身のマイク」）。
 // マイク取得はここで行い、16kHz mono Float32 PCM をメインプロセスへ送る。
 const VOICE_INPUT_ENGINES = {
   reazon: 'ReazonSpeech',
   'whisper-turbo': 'Whisper large-v3-turbo',
   'gemini-transcribe': 'Gemini Transcribe 1',
+  'muse-ai': 'muse.ai',
 };
 let voiceInputEngine = localStorage.getItem('museDisplayVoiceInputEngine');
 if (!VOICE_INPUT_ENGINES[voiceInputEngine]) voiceInputEngine = 'reazon';
@@ -1653,6 +1655,8 @@ async function maybeVoiceAutoSend() {
   voiceAutoSendSnapshot = '';
   voiceAutoSendCountdownSec = null;
   try {
+    // muse.ai エンジンで録音中なら、録音バーの「送信」で送る
+    if (museMicEngine() && await museMicAutoSend(museMicLastText)) return;
     const before = await readChatInputText();
     if (before === null || !before.trim()) {
       voiceInputDiag('auto-send-cancelled', { reason: 'empty' });
@@ -1892,6 +1896,7 @@ function setVoiceInputOn(on) {
   renderVoiceInputBtn();
   showVoiceInputInterim(on ? '🎤 音声入力を起動しています' : '');
   if (on) startVoiceMic(); else stopVoiceMic();
+  if (!on && museMicEngine()) museMicRelease().catch(() => {});
   window.museDisplay.setVoiceInput(on, voiceInputEngine).catch((err) => {
     voiceInputDiag('set-failed', { error: String(err && err.name || err) });
   });
@@ -1904,6 +1909,188 @@ function voiceInputFailed(message) {
   renderVoiceInputBtn();
   showVoiceInputInterim('🎤 ' + message, 10000);
 }
+// ---- 音声入力：muse.ai 自身のマイクを使うエンジン（muse-ai） ----
+// muse.ai のマイク（入力欄右の「メッセージを音声入力」）は、音声を Meta の
+// 音声認識（wss://shortwave.meta.ai/voyager/...）へ流して文字にする
+// （2026-12-17 実機で確認）。録音中は入力欄が消え、「録音をキャンセル」
+// 「録音を停止」「送信」が出る。「録音を停止」で認識した文が入力欄に入り、
+// 録音中の「送信」は録音を止めてそのまま送信する（muse.ai のコードで確認）。
+// ここでは話し終わり（ワーカーの VAD が出す utterance）で「録音を停止」を
+// 押し、文が入ったらすぐ録音を始め直して入れっぱなしにする。
+// ボタンは aria-label で探す。muse.ai の画面が変わると動かなくなる。
+function museMicScript(action, sentText = '') {
+  return `(() => {
+    const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 2 && r.height > 2; };
+    // 見えているものを優先。アイコンモードでチャット画面が隠れているときは
+    // 大きさが0になるので、見えるものが無ければ最後の一致を使う
+    const byLabel = (label) => {
+      const all = [...document.querySelectorAll('[aria-label="' + label + '"]')];
+      return all.filter(vis).pop() || all.pop() || null;
+    };
+    const mic = byLabel('メッセージを音声入力');
+    const stop = byLabel('録音を停止');
+    const cancel = byLabel('録音をキャンセル');
+    const ta = document.querySelector('textarea');
+    const state = { recording: Boolean(stop), canStart: Boolean(mic) && !stop, text: ta ? ta.value : null, clicked: false };
+    const action = ${JSON.stringify(action)};
+    if (action === 'start' && state.canStart) { mic.click(); state.clicked = true; }
+    if (action === 'stop' && stop) { stop.click(); state.clicked = true; }
+    if (action === 'cancel' && cancel) { cancel.click(); state.clicked = true; }
+    if (action === 'send' && stop) {
+      const send = byLabel('送信');
+      if (send) {
+        // 録音中は入力欄が無く送った文を控えられないので、ここで控える
+        // （読み上げで自分の発言を読まないため。CHAT_REPLY_SCRIPT が使う）
+        const sent = ${JSON.stringify(sentText)}.replace(/\\s+/g, '');
+        if (sent && Array.isArray(window.__museDisplaySentTexts)) {
+          window.__museDisplaySentTexts.push({ t: sent, at: Date.now() });
+        }
+        send.click();
+        state.clicked = true;
+      }
+    }
+    return state;
+  })()`;
+}
+let museMicBusy = false; // 開始・停止・送信の操作中
+let museMicRecording = false;
+let museMicSpeechSinceStart = false; // 録音を始めてから発話を検知したか
+let museMicStartClickedAt = 0;
+let museMicDraftAtStart = ''; // 録音を始めた時点の入力欄（足された分を求める用）
+let museMicMissing = 0;
+let museMicLastText = ''; // 最後に確定した時点の入力欄（自動送信で控える用）
+function museMicEngine() { return voiceInputEngine === 'muse-ai'; }
+async function museMicRun(action, sentText) {
+  try {
+    return await chatWebview.executeJavaScript(museMicScript(action, sentText), true);
+  } catch { return null; }
+}
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+async function museMicEnsureRecording() {
+  if (museMicBusy || !voiceInputWantOn || !museMicEngine()) return;
+  if (voiceInputPausedForSpeech || voiceOutputPlaying() || voiceAutoSendSending) return;
+  museMicBusy = true;
+  try {
+    const st = await museMicRun('state');
+    if (!st) return;
+    if (st.recording) { museMicRecording = true; museMicMissing = 0; return; }
+    museMicRecording = false;
+    // 押した直後は録音の画面に変わるまで少しかかる（押し直すと止まる）
+    if (Date.now() - museMicStartClickedAt < 5000) return;
+    if (!st.canStart) {
+      museMicMissing += 1;
+      if (museMicMissing === 5) {
+        voiceInputDiag('muse-no-button');
+        showVoiceInputInterim('🎤 muse.ai のマイクボタンが見つかりません（チャット画面を開いてください）', 8000);
+      }
+      return;
+    }
+    museMicDraftAtStart = st.text || '';
+    const res = await museMicRun('start');
+    if (res && res.clicked) {
+      museMicStartClickedAt = Date.now();
+      museMicSpeechSinceStart = false;
+      museMicMissing = 0;
+      voiceInputDiag('muse-start');
+      voiceInputStatusText = '聞き取り中';
+      renderVoiceInputBtn();
+    }
+  } finally {
+    museMicBusy = false;
+  }
+}
+// 話し終わり：「録音を停止」を押して、認識した文を入力欄に入れる。
+// keepGoing=false（読み上げ・オフ・エンジン切替）のときは始め直さない。
+async function museMicCommit(keepGoing = true) {
+  for (let i = 0; i < 20 && museMicBusy; i += 1) await sleepMs(250);
+  if (museMicBusy) return;
+  museMicBusy = true;
+  voiceFinalInsertPending += 1;
+  try {
+    const st = await museMicRun('stop');
+    if (!st || !st.clicked) return;
+    museMicRecording = false;
+    voiceInputDiag('muse-stop');
+    // 認識の確定を待つ（入力欄が戻ってくるまで。最大15秒）
+    let text = null;
+    for (let i = 0; i < 60; i += 1) {
+      await sleepMs(250);
+      const s = await museMicRun('state');
+      if (s && !s.recording && s.text !== null) { text = s.text; break; }
+    }
+    if (text === null) {
+      voiceInputDiag('muse-stop-timeout');
+      return;
+    }
+    museMicLastText = text;
+    const draft = museMicDraftAtStart;
+    const added = (text.startsWith(draft) ? text.slice(draft.length) : text).trim();
+    museMicSpeechSinceStart = false;
+    if (!added) return;
+    voiceInputDiag('final', { len: added.length });
+    if (keepGoing) {
+      showVoiceInputInterim('🎤 ' + added);
+      await armVoiceAutoSend(added);
+    }
+  } finally {
+    voiceFinalInsertPending -= 1;
+    museMicBusy = false;
+  }
+  if (keepGoing) museMicEnsureRecording();
+}
+// 読み上げ・オフ・エンジン切替で録音をやめる。喋った分があれば入力欄に
+// 入れ（送らない）、無ければ取り消す。
+async function museMicRelease() {
+  if (!museMicRecording && !museMicBusy) {
+    const st = await museMicRun('state');
+    if (!st || !st.recording) return;
+  }
+  if (museMicSpeechSinceStart) {
+    await museMicCommit(false);
+    return;
+  }
+  for (let i = 0; i < 20 && museMicBusy; i += 1) await sleepMs(250);
+  const st = await museMicRun('cancel');
+  if (st && st.clicked) voiceInputDiag('muse-cancel');
+  museMicRecording = false;
+}
+// 録音中の自動送信は、録音バーの「送信」を押す（入力欄が無いため）。
+// 録音中でなければ false を返し、通常どおり Enter で送る。
+async function museMicAutoSend(draft) {
+  const st = await museMicRun('state');
+  if (!st || !st.recording) return false;
+  museMicBusy = true;
+  try {
+    const res = await museMicRun('send', draft);
+    if (!res || !res.clicked) {
+      voiceInputDiag('auto-send-failed', { reason: 'muse-no-send' });
+      showVoiceInputInterim('🎤 自動送信できませんでした。送信ボタンを押してください', 8000);
+      return true;
+    }
+    museMicRecording = false;
+    for (let i = 0; i < 40; i += 1) {
+      await sleepMs(250);
+      const s = await museMicRun('state');
+      if (s && !s.recording && s.text !== null) {
+        if (s.text.trim()) {
+          voiceInputDiag('auto-send-failed', { reason: 'not-cleared', len: s.text.length });
+          showVoiceInputInterim('🎤 自動送信できませんでした。Enterを押してください', 8000);
+        } else {
+          voiceInputDiag('auto-send-ok', { len: draft.length, via: 'muse' });
+          showVoiceInputInterim('🎤 送信しました（聞き取り中）');
+        }
+        return true;
+      }
+    }
+    voiceInputDiag('auto-send-failed', { reason: 'muse-timeout' });
+    return true;
+  } finally {
+    museMicBusy = false;
+  }
+}
+setInterval(() => {
+  if (voiceInputWantOn && museMicEngine()) museMicEnsureRecording().catch(() => {});
+}, 1000);
 window.museDisplay.onVoiceInputEvent((ev) => {
   if (!voiceInputWantOn || !ev) return;
   if (ev.type === 'ready') {
@@ -1919,8 +2106,14 @@ window.museDisplay.onVoiceInputEvent((ev) => {
   } else if (ev.type === 'hypothesis') {
     if (voiceInputPausedForSpeech || voiceOutputPlaying()) return;
     noteVoiceActivity(); // VADが発話を検知したので無音タイマーを数え直す
+    if (museMicEngine()) museMicSpeechSinceStart = true;
     const text = String(ev.text || '').trim();
     if (text) showVoiceInputInterim('🎤 ' + text);
+  } else if (ev.type === 'utterance') {
+    // muse.ai エンジン：話し終わり。録音を止めて文を入力欄に入れる
+    if (!museMicEngine() || voiceInputPausedForSpeech || voiceOutputPlaying()) return;
+    noteVoiceActivity();
+    museMicCommit(true).catch(() => {});
   } else if (ev.type === 'final') {
     const text = String(ev.text || '').trim();
     if (!text) return;
@@ -1989,6 +2182,7 @@ if (window.museDisplay.onSettingsChanged) {
     if (!voiceAutoSendEnabled()) cancelVoiceAutoSend('disabled');
     const next = localStorage.getItem('museDisplayVoiceInputEngine');
     if (!VOICE_INPUT_ENGINES[next] || next === voiceInputEngine) return;
+    if (museMicEngine()) museMicRelease().catch(() => {}); // muse.ai から切り替えるときは録音をやめる
     voiceInputEngine = next;
     voiceInputDiag('engine-change', { engine: next });
     renderVoiceInputBtn();
@@ -2010,6 +2204,8 @@ function updateVoiceInputPause() {
     if (!voiceInputPausedForSpeech) {
       voiceInputPausedForSpeech = true;
       window.museDisplay.setVoiceInputPaused(true).catch(() => {});
+      // muse.ai の録音も止める（読み上げの声を認識させない）。再開は1秒ごとの見張りが行う
+      if (museMicEngine()) museMicRelease().catch(() => {});
       voiceInputStatusText = '読み上げ中は一時停止';
       renderVoiceInputBtn();
       showVoiceInputInterim('🎤 読み上げ中は一時停止しています');

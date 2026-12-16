@@ -59,7 +59,7 @@
 | `preload.js` | `window.museDisplay` として画面側にAPIを公開。IPCを足したら・消したらここも直す |
 | `tts.js` | 音声合成（11種のエンジン） |
 | `voice-input.js` | 音声入力（入れっぱなし）。モデルの準備、認識ワーカーの起動、Gemini Transcribe 1（クラウド）への送信。Electronでは Chromium の音声認識（webkitSpeechRecognition）が `network` エラーで使えない（2026-12-15 確認） |
-| `voice-worker.js` | 音声入力の子プロセス。Silero VAD で区切り、ReazonSpeech / Whisper でローカル認識（Gemini のときは区切った音声を返すだけ） |
+| `voice-worker.js` | 音声入力の子プロセス。Silero VAD で区切り、ReazonSpeech / Whisper でローカル認識（Gemini のときは区切った音声を、muse.ai のときは話し終わりを返すだけ） |
 | `renderer/renderer.js` | メイン画面。チャット、承認検知、選択肢検知、読み上げ、📁一覧 |
 | `renderer/approval-float.js` | 承認フロート（ピル） |
 | `renderer/settings.js` | 設定ウィンドウ |
@@ -82,6 +82,7 @@
 
 - 公開APIは無く、画面の表示内容（DOM）を読んで動いている。画面構成が変わると壊れる
 - DOMの構造について推測で書いた処理は、コメントに「推測」と明記する
+- マイク（2026-12-17 実機で確認）：入力欄右の `aria-label="メッセージを音声入力"`。押すと `/api/hatch/voice/voyager-token` でトークンを取り、`wss://shortwave.meta.ai/voyager/v1/asr/duplex` へ音声を流す（Chromium の音声認識ではない）。録音中は textarea が消え、`録音をキャンセル`／`録音を停止`／`送信` が出る。「録音を停止」で文が入力欄に入り（送信しない）、録音中の「送信」は止めてそのまま送信する
 
 ## 5. 注意が必要な場所
 
