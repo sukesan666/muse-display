@@ -2828,21 +2828,25 @@ let detectChatReplyBusy = false;
 const healthBtn = document.getElementById('btn-health');
 const REPLY_STUCK_MS = 5 * 60 * 1000;
 let museLinkHealthState = 'unknown';
-let replyProgressLen = -1;
+let replyProgressSig = null; // 返信の本文の長さと末尾（変わったら進んだとみなす）
 let replyProgressAt = Date.now();
 let replySentWaitingSince = 0; // 送信してから返信が増え始めるまで
 let replyStuck = false;
 let healthLastKey = '';
 // 返信が進んでいるか：送ったのに5分増えない、または生成中のまま5分増えない。
 // 長いコマンドを実行中でも本文が増えないことがあるので、5分と長めにしている。
+// 長さが増えたかではなく、本文が変わったかで見る。muse.ai は返信を足すのと
+// 同時に上の古い発言を外すことがあり、長さが増えないまま返信が来るため。
+// （本文にユーザーの発言は含まれないので、変わったら返信が来たとみなせる）
 function noteReplyProgress(result, sentByHook, now) {
-  const len = result.text.length;
+  const text = String(result.text || '');
+  const sig = text.length + '|' + text.slice(-200);
   if (sentByHook) replySentWaitingSince = now;
-  if (len !== replyProgressLen) {
-    if (replyProgressLen >= 0 && len > replyProgressLen && now > replySentWaitingSince) {
-      replySentWaitingSince = 0; // 返信が増え始めた
+  if (sig !== replyProgressSig) {
+    if (replyProgressSig !== null && now > replySentWaitingSince) {
+      replySentWaitingSince = 0; // 返信が来た
     }
-    replyProgressLen = len;
+    replyProgressSig = sig;
     replyProgressAt = now;
   }
   const since = Math.max(replyProgressAt, replySentWaitingSince);

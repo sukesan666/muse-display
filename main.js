@@ -848,7 +848,7 @@ let approvalApiDiagKey = '';
 let approvalApiUnauthShown = false;
 let approvalApiAbsentScans = 0;
 let approvalApiFailures = 0;
-let approvalApiNetFailures = 0; // 応答が無かった回数（HTTPエラーは含めない。トンネルの見張り用）
+let approvalApiNetFailures = 0; // 届かなかった回数（トンネルの見張り用。502〜504 も含める）
 function approvalApiStateUrl() {
   try {
     if (APPROVAL_URL === 'https://example.invalid/approval') return '';
@@ -908,7 +908,10 @@ async function pollApprovalApi() {
     } finally {
       clearTimeout(abortTimer);
     }
-    approvalApiNetFailures = 0; // 応答はあった（トンネルはつながっている）
+    // 応答があればトンネルはつながっている。ただし 502〜504 は Funnel が
+    // MuseLink に届けられなかったときの応答なので、届かなかったとして数える
+    if (res.status >= 502 && res.status <= 504) approvalApiNetFailures += 1;
+    else approvalApiNetFailures = 0;
     if (!res.ok) {
       // HTTPエラーも失敗として数える。数えないと承認待ちの記録が
       // 残り続け、DOM検知も止まっている場合にピルが消えなくなる。
