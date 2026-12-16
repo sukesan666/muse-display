@@ -2823,8 +2823,8 @@ let detectChatReplyBusy = false;
 // MuseLink の接続（main.js の pollMuseLinkHealth が送る）と、Muse の返信が
 // 進んでいるかを1つのボタンで見せる。12/15 に「動作中」のまま固まったとき、
 // MuseLink が止まったのか muse.ai 側なのかが画面から分からなかったため。
-// 通知（トースト）は承認と完了だけの決まり（2026-12-15）なので、ここは
-// ボタンの色と、変わったときの画面内の表示だけ。
+// ボタンの色と画面内の表示に加えて、通知（トースト）も出す。MuseLink の分は
+// main.js が出し、返信が進まない（⏳）分はここから頼む（ユーザー指示 2026-12-17）。
 const healthBtn = document.getElementById('btn-health');
 const REPLY_STUCK_MS = 5 * 60 * 1000;
 let museLinkHealthState = 'unknown';
@@ -2834,7 +2834,7 @@ let replySentWaitingSince = 0; // 送信してから返信が増え始めるま�
 let replyStuck = false;
 let healthLastKey = '';
 // 返信が進んでいるか：送ったのに5分増えない、または生成中のまま5分増えない。
-// 長いコマンドを実行中でも本文が増えないことがあるので、通知はせず表示だけ。
+// 長いコマンドを実行中でも本文が増えないことがあるので、5分と長めにしている。
 function noteReplyProgress(result, sentByHook, now) {
   const len = result.text.length;
   if (sentByHook) replySentWaitingSince = now;
@@ -2882,6 +2882,9 @@ function renderHealthBtn() {
     healthLastKey = info.key;
     try {
       if (info.alert) showVoiceInputInterim(info.text + ' ' + info.title, 15000);
+      if (info.key === 'stuck' && window.museDisplay.notifyHealth) {
+        window.museDisplay.notifyHealth('stuck').catch(() => {});
+      }
       else if (wasAlert) showVoiceInputInterim('🟢 元に戻りました', 5000);
     } catch { /* 起動直後で表示の準備ができていない */ }
   }

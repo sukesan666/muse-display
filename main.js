@@ -767,7 +767,9 @@ function showNotification({ title, body, fallbackBody, urgency, timeoutType, onC
   // 通知は「コマンド承認が必要です」（承認）と、最前面でないときの
   // 作業完了（done）だけ出す。それ以外（チャット確認・読み上げエラー等）の
   // 通知は出さない（ユーザー指示 2026-12-15）。
-  if (kind !== 'approval' && kind !== 'done') return false;
+  // 例外として、見張り（MuseLink が止まった・返信が進まない）は出す
+  // （ユーザー指示 2026-12-17）。
+  if (kind !== 'approval' && kind !== 'done' && kind !== 'health') return false;
   if (!Notification.isSupported()) return false;
   const text = (body ? String(body) : '').slice(0, 160);
   const dedupeKey = title + '|' + (text || fallbackBody || '') + '|' + (dedupeSuffix || '');
@@ -1046,8 +1048,8 @@ function showChatNotification(payload) {
 //     叩くと MuseLink の監査ログに毎回残るのでしない。トークンも使わない。
 //   トンネル（外から MuseLink へ届く道）：承認コンソールの監視（上の
 //     pollApprovalApi）が応答をもらえているかで見る。
-// 結果はメイン画面へ 'muselink:health' で送り、ボタン列に出す。通知（トースト）
-// は承認と完了だけにする決まり（2026-12-15）なので出さない。
+// 結果はメイン画面へ 'muselink:health' で送り、ボタン列に出す。止まったとき・
+// 戻ったときは通知（トースト）も出す（ユーザー指示 2026-12-17）。
 const MUSELINK_PORT = Number(process.env.MUSE_DISPLAY_MUSELINK_PORT) || 18790;
 let museLinkLocalFails = 0;
 let museLinkHealthState = 'unknown';
@@ -1078,8 +1080,33 @@ async function pollMuseLinkHealth() {
   if (museLinkLocalFails >= 3) state = 'local-down';
   else if (approvalApiStateUrl() && approvalApiNetFailures >= 15) state = 'tunnel-down';
   if (state === museLinkHealthState) return;
+  const prev = museLinkHealthState;
   museLinkHealthState = state;
   sendMuseLinkHealth();
+  showHealthNotification(state, prev);
+}
+const HEALTH_NOTIFICATIONS = {
+  'local-down': ['MuseLink が応答していません', 'MuseLink を開いて、接続が止まって（一時停止して）いないか確かめてね。'],
+  'tunnel-down': ['MuseLink に外からつながりません', 'この PC の MuseLink は動いているけど、トンネル経由で届かないよ。Tailscale と MuseLink の接続を確かめてね。'],
+  recovered: ['MuseLink の接続が戻りました', 'Muse からまた操作できるよ。'],
+  stuck: ['Muse の返信が5分以上進んでいません', 'muse.ai 側で止まっているかも（長いコマンドの実行中のこともあるよ）。止めて送り直してね。'],
+};
+function showHealthNotification(state, prev) {
+  let key = state;
+  if (state === 'ok') {
+    if (prev !== 'local-down' && prev !== 'tunnel-down') return false; // 起動直後の確認では出さない
+    key = 'recovered';
+  }
+  const text = HEALTH_NOTIFICATIONS[key];
+  if (!text) return false;
+  return showNotification({
+    kind: 'health',
+    title: text[0],
+    body: text[1],
+    dedupeSuffix: key,
+    urgency: key === 'recovered' ? 'normal' : 'critical',
+    timeoutType: 'default',
+  });
 }
 
 // ---- 読み上げTTS設定（OpenAI APIキーは safeStorage で暗号化して userData に保存） ----
@@ -2070,6 +2097,8 @@ app.whenReady().then(() => {
   setInterval(pollApprovalApi, 1000);
   setInterval(() => { pollMuseLinkHealth().catch(() => {}); }, 5000);
   ipcMain.handle('muselink:get-health', () => ({ state: museLinkHealthState }));
+  // 返信が進まない（⏳）はメイン画面が判定して知らせてくる
+  ipcMain.handle('health:notify', (_event, key) => (key === 'stuck' ? showHealthNotification('stuck') : false));
   pollApprovalApi();
   approvalDiag('app-start', {
     version: app.getVersion(),
