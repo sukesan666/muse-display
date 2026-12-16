@@ -87,6 +87,16 @@ main { position: relative; width: 100%; height: 100%; background: #fff; }
   cursor: move; user-select: none; touch-action: none;
 }
 #voice-input-interim[hidden] { display: none; }
+#voice-input-meter {
+  margin-top: 6px; width: 100%; min-width: 140px; height: 5px;
+  border-radius: 999px; background: rgba(148, 163, 184, 0.25); overflow: hidden;
+}
+#voice-input-meter[hidden] { display: none; }
+#voice-input-meter-bar {
+  width: 0%; height: 100%; border-radius: 999px;
+  background: #60a5fa; transition: width 70ms linear, background-color 100ms ease;
+}
+#voice-input-meter-bar.active { background: #34d399; }
 body.icon-mode #voice-input-interim { display: none; }
 #approval-badge {
   position: absolute; top: -8px; right: -8px;

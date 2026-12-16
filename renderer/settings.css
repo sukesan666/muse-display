@@ -62,3 +62,7 @@ textarea {
 .phrase-row textarea { flex: 1 1 auto; min-width: 0; }
 .phrase-row .phrase-buttons { display: flex; flex-direction: column; gap: 4px; }
 .phrase-row .phrase-buttons button { min-width: 30px; height: 24px; padding: 0 6px; font-size: 12px; }
+#speech-dict-list { display: flex; flex-direction: column; gap: 6px; }
+.dict-row { display: flex; align-items: center; gap: 6px; }
+.dict-row input { flex: 1 1 0; min-width: 0; }
+.dict-arrow { color: #9ca3af; flex: 0 0 auto; }

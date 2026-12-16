@@ -329,7 +329,8 @@ if (localStorage.getItem('museDisplayButtonsFolded') === '1') {
 // 外側ウィンドウへ状態を送り、外側のクリックをここのボタンへ転送する。
 // 音声入力・読み上げ等の既存処理には触らない。
 const ICON_WINDOW_BUTTON_IDS = [
-  'btn-buttons-fold', 'btn-health', 'btn-approval', 'btn-speech-toggle', 'btn-speech-stop',
+  'btn-buttons-fold', 'btn-health', 'btn-approval',
+  'btn-speech-toggle', 'btn-speech-stop', 'btn-speech-skip', 'btn-speech-replay',
   'btn-voice-input', 'btn-stream', 'btn-folders', 'btn-icon-mode', 'btn-settings',
   'btn-sound', 'btn-pin', 'btn-reload', 'btn-browser',
   'btn-min', 'btn-max', 'btn-close',
@@ -1399,6 +1400,8 @@ const SPEECH_ENGINES = [
 ];
 const speechToggleBtn = document.getElementById('btn-speech-toggle');
 const speechStopBtn = document.getElementById('btn-speech-stop');
+const speechSkipBtn = document.getElementById('btn-speech-skip');
+const speechReplayBtn = document.getElementById('btn-speech-replay');
 
 let speechAudio = null;
 let speechAudioUrl = null;
@@ -1407,6 +1410,18 @@ let speechQueue = [];
 let speechPlaying = false;
 let speechGeneration = 0;
 let speechConsecutiveFailures = 0;
+let lastSpokenReplyText = '';
+let speechDictionary = [];
+function loadSpeechDictionary() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('museDisplaySpeechDictionary') || '[]');
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((r) => r && typeof r.from === 'string' && r.from.trim() && typeof r.to === 'string')
+      .slice(0, 200)
+      .map((r) => ({ from: r.from.trim(), to: r.to }));
+  } catch { return []; }
+}
 let speechEnabled = localStorage.getItem('museDisplaySpeechEnabled') !== '0'; // 既定オン
 let speechStartupCycleActive = false;
 let speechStartupCycleTimer = null;
@@ -1436,6 +1451,7 @@ function loadSpeechSettings() {
   speechRatePercent = Number.isFinite(r) && r >= 50 && r <= 200 ? r : 100;
   speechVoicesByEngine = speechStore('museDisplaySpeechVoices');
   speechBaseUrlsByEngine = speechStore('museDisplaySpeechBaseUrls');
+  speechDictionary = loadSpeechDictionary();
   if (speechAudio) {
     speechAudio.volume = speechVolume / 100;
     speechAudio.playbackRate = speechRatePercent / 100;
@@ -1494,6 +1510,8 @@ speechToggleBtn.addEventListener('click', () => {
   }
 });
 speechStopBtn.addEventListener('click', stopSpeech);
+if (speechSkipBtn) speechSkipBtn.addEventListener('click', skipCurrentSpeech);
+if (speechReplayBtn) speechReplayBtn.addEventListener('click', replayLastSpeech);
 // 設定ウィンドウ側の変更（音声・表示とも）を即時反映する
 if (window.museDisplay.onSettingsChanged) {
   window.museDisplay.onSettingsChanged(() => {
@@ -1554,6 +1572,10 @@ if (speechEnabled) {
 // 自動で再開する。
 const voiceInputBtn = document.getElementById('btn-voice-input');
 const voiceInputInterimEl = document.getElementById('voice-input-interim');
+const voiceInputInterimTextEl = document.getElementById('voice-input-interim-text');
+const voiceInputMeterEl = document.getElementById('voice-input-meter');
+const voiceInputMeterBarEl = document.getElementById('voice-input-meter-bar');
+let lastVoiceInsertedText = '';
 // 認識は main.js → voice-input.js → voice-worker.js（sherpa-onnx + Silero VAD）。
 // エンジンは設定（音声タブ）で選択式：既定 ReazonSpeech（軽くて速い）、
 // 高精度 Whisper large-v3-turbo（句読点あり、初回約1GB）、この2つは音声が
@@ -1687,6 +1709,7 @@ async function voiceSendChat(snapshot) {
       return;
     }
     voiceInputDiag('auto-send-ok', { len: before.length });
+    lastVoiceInsertedText = '';
     showVoiceInputInterim('🎤 送信しました（聞き取り中）');
   } catch (err) {
     voiceInputDiag('auto-send-error', { error: String(err && err.name || err) });
@@ -1700,12 +1723,22 @@ async function voiceSendChat(snapshot) {
 // （文の途中に出てくる「送信」などでは動かない）。
 //   送信／送って → すぐ送る（5秒待たない。自動送信の設定がオフでも送る）
 //   消して／クリア → 入力欄を空にする
+//   取り消し／1つ戻す → 直前に音声入力で入れた1文だけ消す
 //   止めて／ストップ → 読み上げを止める（読み上げ中も、ローカル認識なら聞こえる）
+//   次へ／スキップ → 読み上げ中の今の文を飛ばして次へ（読み上げ中も、ローカル認識なら聞こえる）
+//   もう一回／聞き直す → 直前の返信をもう一回読み上げる
+//   承認開いて → 承認フロートを開く（許可ボタンは押さない）
+//   配信モード → 配信中モードのオン／オフを切り替える
 function voiceCommandOf(text) {
   const k = String(text || '').replace(/[\s、。，．,.!！?？「」『』]/g, '');
   if (/^(送信|送信して|送信します|送って|そうしん)$/.test(k)) return 'send';
   if (/^(消して|けして|消す|クリア|全部消して|ぜんぶけして)$/.test(k)) return 'clear';
+  if (/^(取り消し|とりけし|取り消して|とりけして|1つ戻す|ひとつもどす|一つ戻す|戻して|もどして)$/.test(k)) return 'undo';
   if (/^(止めて|とめて|止まって|ストップ|読み上げ止めて|よみあげとめて)$/.test(k)) return 'stop';
+  if (/^(次へ|つぎへ|スキップ|飛ばして|とばして|次の文|つぎのぶん)$/.test(k)) return 'skip';
+  if (/^(もう一回|もういっかい|もう1回|聞き直す|ききなおす|もういちど|もう一度)$/.test(k)) return 'replay';
+  if (/^(承認開いて|しょうにんひらいて|承認画面|しょうにんがめん|承認を見せて)$/.test(k)) return 'open-approval';
+  if (/^(配信モード|はいしんもーど|配信中モード)$/.test(k)) return 'stream-mode';
   return null;
 }
 // 入力欄の文を置き換える（React の入力欄でも反映されるよう、値の設定と
@@ -1733,9 +1766,46 @@ async function runVoiceCommand(cmd) {
     showVoiceInputInterim('🎤 読み上げを止めました', 3000);
     return;
   }
+  if (cmd === 'skip') {
+    const skipped = skipCurrentSpeech();
+    showVoiceInputInterim(skipped ? '🎤 次の文へ飛ばしました' : '🎤 読み上げ中ではありません', 2500);
+    return;
+  }
+  if (cmd === 'replay') {
+    replayLastSpeech();
+    return;
+  }
+  if (cmd === 'open-approval') {
+    if (window.museDisplay.openApprovalFloat) {
+      window.museDisplay.openApprovalFloat().catch(() => {});
+    }
+    showVoiceInputInterim('🎤 承認フロートを開きました', 3000);
+    return;
+  }
+  if (cmd === 'stream-mode') {
+    setStreamMode(!streamModeOn());
+    return;
+  }
   cancelVoiceAutoSend('command');
+  if (cmd === 'undo') {
+    if (!lastVoiceInsertedText) {
+      showVoiceInputInterim('🎤 戻せる直前の入力がありません', 3000);
+      return;
+    }
+    const current = await readChatInputText();
+    if (current === null || !current.endsWith(lastVoiceInsertedText)) {
+      showVoiceInputInterim('🎤 入力欄が変わっているため戻せませんでした', 3000);
+      return;
+    }
+    const next = current.slice(0, current.length - lastVoiceInsertedText.length);
+    const ok = await setChatInputText(next);
+    if (ok) lastVoiceInsertedText = '';
+    showVoiceInputInterim(ok ? '🎤 直前の1文を取り消しました' : '🎤 取り消せませんでした', 3000);
+    return;
+  }
   if (cmd === 'clear') {
     const ok = await setChatInputText('');
+    if (ok) lastVoiceInsertedText = '';
     showVoiceInputInterim(ok ? '🎤 入力欄を消しました' : '🎤 入力欄を消せませんでした', 3000);
     return;
   }
@@ -1753,8 +1823,12 @@ async function insertVoiceTextToChat(text) {
   // ここで丸ごと再試行すると、遅れて入った文が二重になるのでしない。
   const ok = await insertTextToChat({ text, quote: false, spacing: false });
   voiceInputDiag(ok ? 'insert-ok' : 'insert-failed', { len: text.length });
-  if (ok) await armVoiceAutoSend(text);
-  else showVoiceInputInterim('🎤 入力欄へ入れられませんでした（コピー済み）: ' + text, 8000);
+  if (ok) {
+    lastVoiceInsertedText = text;
+    await armVoiceAutoSend(text);
+  } else {
+    showVoiceInputInterim('🎤 入力欄へ入れられませんでした（コピー済み）: ' + text, 8000);
+  }
   return ok;
 }
 function voiceInputDiag(event, extra = {}) {
@@ -1775,6 +1849,20 @@ function renderVoiceInputBtn() {
     ? `音声入力：入れっぱなし中（${voiceInputEngineLabel()}）${voiceInputStatusText ? '（' + voiceInputStatusText + '）' : ''}（クリックで止める）`
     : `音声入力を入れっぱなしにする（${voiceInputEngineLabel()}、喋り終わっても止まらず、確定した文がチャット入力欄に入り、5秒無音で送信します。エンジンと自動送信は設定の音声タブで変更）`;
 }
+function updateVoiceInputMeter(rms) {
+  if (!voiceInputMeterEl || !voiceInputMeterBarEl) return;
+  const show = Boolean(voiceInputWantOn && !voiceInputPausedForSpeech && voiceMicStream);
+  voiceInputMeterEl.hidden = !show;
+  if (!show) {
+    voiceInputMeterBarEl.style.width = '0%';
+    voiceInputMeterBarEl.classList.remove('active');
+    return;
+  }
+  // 通常発話の RMS（0.006〜0.08程度）が見やすく振れるよう対数寄りに伸ばす
+  const level = Math.max(0, Math.min(1, Math.sqrt(Math.max(0, Number(rms) || 0) / 0.08)));
+  voiceInputMeterBarEl.style.width = Math.round(level * 100) + '%';
+  voiceInputMeterBarEl.classList.toggle('active', rms >= VOICE_ACTIVITY_RMS);
+}
 function showVoiceInputInterim(text, stickyMs = 0) {
   if (!voiceInputInterimEl) return;
   // 失敗表示（sticky）は、途中経過・聞き取り中表示で上書きしない
@@ -1784,11 +1872,13 @@ function showVoiceInputInterim(text, stickyMs = 0) {
   voiceInputInterimTimer = null;
   if (!text) {
     voiceInputInterimEl.hidden = true;
-    voiceInputInterimEl.textContent = '';
+    if (voiceInputInterimTextEl) voiceInputInterimTextEl.textContent = '';
+    else voiceInputInterimEl.textContent = '';
     return;
   }
   voiceInputInterimEl.hidden = false;
-  voiceInputInterimEl.textContent = text;
+  if (voiceInputInterimTextEl) voiceInputInterimTextEl.textContent = text;
+  else voiceInputInterimEl.textContent = text;
   clampVoiceInputInterimPos();
   if (stickyMs > 0) {
     voiceInputInterimTimer = setTimeout(() => showVoiceInputInterim(''), stickyMs);
@@ -1898,6 +1988,7 @@ async function startVoiceMic() {
         peak = Math.max(peak, Math.abs(input[i]));
       }
       const rms = Math.sqrt(sumSq / Math.max(1, input.length));
+      updateVoiceInputMeter(rms);
       if (rms >= VOICE_ACTIVITY_RMS || (rms >= 0.004 && peak >= 0.025)) {
         noteVoiceActivity();
       }
@@ -1947,6 +2038,7 @@ function stopVoiceMic() {
   if (voiceMicNode) { try { voiceMicNode.disconnect(); } catch { /* 無視 */ } voiceMicNode = null; }
   if (voiceMicStream) { voiceMicStream.getTracks().forEach((t) => t.stop()); voiceMicStream = null; }
   if (voiceMicContext) { voiceMicContext.close().catch(() => {}); voiceMicContext = null; }
+  updateVoiceInputMeter(0);
 }
 function setVoiceInputOn(on) {
   voiceInputWantOn = on;
@@ -2100,6 +2192,7 @@ async function museMicCommit(keepGoing = true) {
     }
     voiceInputDiag('final', { len: added.length });
     if (keepGoing) {
+      lastVoiceInsertedText = added;
       showVoiceInputInterim('🎤 ' + added);
       await armVoiceAutoSend(added);
     }
@@ -2189,7 +2282,7 @@ window.museDisplay.onVoiceInputEvent((ev) => {
     const text = String(ev.text || '').trim();
     if (!text) return;
     const command = voiceCommandOf(text);
-    if (command === 'stop') {
+    if (command === 'stop' || command === 'skip') {
       // 読み上げ中でも受け付ける（ローカル認識は読み上げ中も聞いている）
       runVoiceCommand(command).catch(() => {});
       return;
@@ -2293,6 +2386,7 @@ function updateVoiceInputPause() {
       const listens = voiceListensDuringOutput();
       // 聞き続ける場合も、再開時の resume で区切りの途中経過は捨てられる
       if (!listens) window.museDisplay.setVoiceInputPaused(true).catch(() => {});
+      updateVoiceInputMeter(0);
       // muse.ai の録音も止める（読み上げの声を認識させない）。再開は1秒ごとの見張りが行う
       if (museMicEngine()) museMicRelease().catch(() => {});
       voiceInputStatusText = listens ? '読み上げ中（「止めて」で止まる）' : '読み上げ中は一時停止';
@@ -2378,12 +2472,29 @@ function setStreamMode(on) {
 if (streamBtn) streamBtn.addEventListener('click', () => setStreamMode(!streamModeOn()));
 renderStreamBtn();
 
-// 読み上げ用テキスト整形：URL・パス・記号を自然に省略する
+// 読み上げ用テキスト整形：URL・パス・記号を自然に省略し、単語読み替え辞書を適用する
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+function applySpeechDictionary(text) {
+  if (!speechDictionary.length) return text;
+  // 長い語から順に置換して部分一致の食い違いを防ぐ
+  const rules = [...speechDictionary].sort((a, b) => b.from.length - a.from.length);
+  let out = text;
+  for (const rule of rules) {
+    if (!rule.from) continue;
+    const isAscii = /^[A-Za-z0-9_.-]+$/.test(rule.from);
+    const re = new RegExp(escapeRegExp(rule.from), isAscii ? 'gi' : 'g');
+    out = out.replace(re, rule.to);
+  }
+  return out;
+}
 function cleanSpeechText(raw) {
   let text = String(raw || '');
   text = text.replace(/https?:\/\/\S+/g, 'リンク省略');
   text = text.replace(/[A-Za-z]:\\[^\s、。）)]+/g, 'パス省略');
   text = text.replace(/`([^`]+)`/g, '$1');
+  text = applySpeechDictionary(text);
   text = text.replace(/[*_#>|~]/g, '');
   text = text.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}️]/gu, '');
   text = text.replace(/\s+/g, ' ').trim();
@@ -2438,6 +2549,42 @@ function stopSpeech() {
   if (url) URL.revokeObjectURL(url);
   // pause() では ended が発火せず再生待ちが残るため、明示的に解決する
   if (resolve) resolve();
+}
+function skipCurrentSpeech() {
+  if (!speechPlaying && !speechQueue.length) return false;
+  const audio = speechAudio;
+  const url = speechAudioUrl;
+  const resolve = speechAudioResolve;
+  speechAudio = null;
+  speechAudioUrl = null;
+  speechAudioResolve = null;
+  if (audio) {
+    try { audio.pause(); } catch { /* 無視 */ }
+  }
+  if (url) URL.revokeObjectURL(url);
+  if (resolve) {
+    resolve();
+    return true;
+  }
+  // 合成待ち中など：世代を進めて次のチャンクへ移る
+  if (speechQueue.length) {
+    speechGeneration += 1;
+    speechPlaying = false;
+    playNextSpeech();
+    return true;
+  }
+  stopSpeech();
+  return true;
+}
+function replayLastSpeech() {
+  if (!lastSpokenReplyText || !lastSpokenReplyText.trim()) {
+    showVoiceInputInterim('🔁 読み上げる直前の返信がありません', 3000);
+    return false;
+  }
+  stopSpeech();
+  enqueueSpeech(lastSpokenReplyText, true);
+  showVoiceInputInterim('🔁 直前の返信をもう一回読みます', 3000);
+  return true;
 }
 function enqueueSpeech(rawText, force = false) {
   if (!force && speechStartupCycleActive) {
@@ -2801,6 +2948,7 @@ function maybeEnqueueReplyIncremental(result) {
   const toRead = rest.slice(0, cut).trim();
   replyPendingReadText += rest.slice(0, cut);
   if (!toRead) return;
+  lastSpokenReplyText = replyPending;
   replyDiag('enqueue-incremental', result, { toReadLen: toRead.length });
   enqueueSpeech(toRead);
 }
@@ -3092,6 +3240,7 @@ async function detectChatReplyInner() {
       const needed = replyPendingConfirmed ? 1 : 3;
       if (replyStableScans >= needed) {
         replySnapshot = current;
+        const fullReply = replyPending;
         const toRead = replyPendingRemainder();
         const confirmed = replyPendingConfirmed;
         replyPending = '';
@@ -3102,6 +3251,7 @@ async function detectChatReplyInner() {
         replyPendingReadText = '';
         clearReplyAwaiting();
         if (confirmed) {
+          if (fullReply || toRead) lastSpokenReplyText = fullReply || toRead;
           replyDiag('enqueue', result, { toReadLen: toRead.length });
           if (toRead) enqueueSpeech(toRead);
         } else {
@@ -3134,6 +3284,7 @@ async function detectChatReplyInner() {
   if (result.generating) return;
   if (replyPending && (replyPendingConfirmed || replyHistoryGuardOver(now))) {
     const toRead = replyPendingRemainder();
+    lastSpokenReplyText = replyPending;
     replyDiag('enqueue-nonprefix', result, { toReadLen: toRead.length });
     if (toRead) enqueueSpeech(toRead);
   } else if (replyPending) {

@@ -569,6 +569,85 @@ renderNotificationVolume();
 renderAudio();
 refreshVoices();
 
+// ---- 音声タブ：読み上げの単語読み替え辞書 ----
+const speechDictListEl = $('speech-dict-list');
+function loadSpeechDict() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('museDisplaySpeechDictionary') || '[]');
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((r) => r && typeof r.from === 'string' && typeof r.to === 'string')
+      .slice(0, 200);
+  } catch { return []; }
+}
+function saveSpeechDict(list) {
+  localStorage.setItem('museDisplaySpeechDictionary', JSON.stringify(list.slice(0, 200)));
+  notifyChanged();
+}
+function renderSpeechDict() {
+  if (!speechDictListEl) return;
+  const list = loadSpeechDict();
+  speechDictListEl.innerHTML = '';
+  if (!list.length) {
+    const empty = document.createElement('div');
+    empty.className = 'hint';
+    empty.textContent = '登録なし。「＋ 読み替えを追加」から追加できます。';
+    speechDictListEl.appendChild(empty);
+    return;
+  }
+  list.forEach((item, index) => {
+    const row = document.createElement('div');
+    row.className = 'dict-row';
+    const fromInput = document.createElement('input');
+    fromInput.type = 'text';
+    fromInput.value = item.from;
+    fromInput.placeholder = '変換前（例: MuseLink）';
+    fromInput.spellcheck = false;
+    fromInput.addEventListener('input', () => {
+      const cur = loadSpeechDict();
+      if (!cur[index]) return;
+      cur[index].from = fromInput.value;
+      saveSpeechDict(cur);
+    });
+    const arrow = document.createElement('span');
+    arrow.className = 'dict-arrow';
+    arrow.textContent = '→';
+    const toInput = document.createElement('input');
+    toInput.type = 'text';
+    toInput.value = item.to;
+    toInput.placeholder = '読み方（例: ミューズリンク）';
+    toInput.spellcheck = false;
+    toInput.addEventListener('input', () => {
+      const cur = loadSpeechDict();
+      if (!cur[index]) return;
+      cur[index].to = toInput.value;
+      saveSpeechDict(cur);
+    });
+    const delBtn = document.createElement('button');
+    delBtn.textContent = '×';
+    delBtn.title = '削除';
+    delBtn.addEventListener('click', () => {
+      const cur = loadSpeechDict();
+      cur.splice(index, 1);
+      saveSpeechDict(cur);
+      renderSpeechDict();
+    });
+    row.append(fromInput, arrow, toInput, delBtn);
+    speechDictListEl.appendChild(row);
+  });
+}
+if ($('btn-add-speech-dict')) {
+  $('btn-add-speech-dict').addEventListener('click', () => {
+    const cur = loadSpeechDict();
+    cur.push({ from: '', to: '' });
+    saveSpeechDict(cur);
+    renderSpeechDict();
+    const inputs = speechDictListEl.querySelectorAll('input');
+    if (inputs.length >= 2) inputs[inputs.length - 2].focus();
+  });
+}
+renderSpeechDict();
+
 // ---- 音声タブ：🎤音声入力エンジン（選択式、既定 ReazonSpeech） ----
 const voiceInputEngineSel = $('voice-input-engine');
 if (voiceInputEngineSel) {

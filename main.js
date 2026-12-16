@@ -1843,6 +1843,8 @@ app.on('will-quit', () => {
 const GLOBAL_SHORTCUTS = [
   ['Control+Alt+V', 'btn-voice-input'], // 🎤 音声入力のオン／オフ（M はほかのアプリが使っていた）
   ['Control+Alt+S', 'btn-speech-stop'], // ⏹ 読み上げを止める
+  ['Control+Alt+N', 'btn-speech-skip'], // ⏭ 今の文をスキップ
+  ['Control+Alt+P', 'btn-speech-replay'], // 🔁 直前の返信をもう一回読む
   ['Control+Alt+R', 'btn-speech-toggle'], // 🗣 読み上げのオン／オフ
   ['Control+Alt+B', 'btn-stream'], // 📡 配信中モード
 ];
