@@ -266,3 +266,9 @@ body.icon-mode #window-buttons, body.icon-mode #folder-dropdown { display: none;
   font-family: inherit; font-size: clamp(12px, 4.5vw, 16px); white-space: nowrap; font-weight: 700; cursor: pointer;
 }
 #btn-icon-mode-exit:hover { background: rgba(255, 255, 255, 0.26); }
+
+/* 見張りボタン（btn-health）：MuseLink が止まった・返信が進まないときに目立たせる */
+#window-buttons button.alert { border-color: #f59e0b; background: #78350f; color: #fef3c7; animation: voice-input-pulse 1.4s ease-in-out infinite; }
+#window-buttons.folded:has(#btn-health.alert) #btn-buttons-fold {
+  background: rgba(245, 158, 11, 0.45); color: #fff7ed;
+}

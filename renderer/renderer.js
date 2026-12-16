@@ -329,7 +329,7 @@ if (localStorage.getItem('museDisplayButtonsFolded') === '1') {
 // 外側ウィンドウへ状態を送り、外側のクリックをここのボタンへ転送する。
 // 音声入力・読み上げ等の既存処理には触らない。
 const ICON_WINDOW_BUTTON_IDS = [
-  'btn-buttons-fold', 'btn-approval', 'btn-speech-toggle', 'btn-speech-stop',
+  'btn-buttons-fold', 'btn-health', 'btn-approval', 'btn-speech-toggle', 'btn-speech-stop',
   'btn-voice-input', 'btn-folders', 'btn-icon-mode', 'btn-settings',
   'btn-sound', 'btn-pin', 'btn-reload', 'btn-browser',
   'btn-min', 'btn-max', 'btn-close',
@@ -347,6 +347,7 @@ function sendIconWindowState(force = false) {
       title: el.title || '',
       active: el.classList.contains('active'),
       listening: el.classList.contains('listening'),
+      alert: el.classList.contains('alert'),
       ariaPressed: el.getAttribute('aria-pressed'),
       ariaExpanded: el.getAttribute('aria-expanded'),
     };
@@ -2674,6 +2675,90 @@ function replyPendingRemainder() {
 }
 
 let detectChatReplyBusy = false;
+// ---- 見張り（ボタン列の 🟢／⚠／⏳） ----
+// MuseLink の接続（main.js の pollMuseLinkHealth が送る）と、Muse の返信が
+// 進んでいるかを1つのボタンで見せる。12/15 に「動作中」のまま固まったとき、
+// MuseLink が止まったのか muse.ai 側なのかが画面から分からなかったため。
+// 通知（トースト）は承認と完了だけの決まり（2026-12-15）なので、ここは
+// ボタンの色と、変わったときの画面内の表示だけ。
+const healthBtn = document.getElementById('btn-health');
+const REPLY_STUCK_MS = 5 * 60 * 1000;
+let museLinkHealthState = 'unknown';
+let replyProgressLen = -1;
+let replyProgressAt = Date.now();
+let replySentWaitingSince = 0; // 送信してから返信が増え始めるまで
+let replyStuck = false;
+let healthLastKey = '';
+// 返信が進んでいるか：送ったのに5分増えない、または生成中のまま5分増えない。
+// 長いコマンドを実行中でも本文が増えないことがあるので、通知はせず表示だけ。
+function noteReplyProgress(result, sentByHook, now) {
+  const len = result.text.length;
+  if (sentByHook) replySentWaitingSince = now;
+  if (len !== replyProgressLen) {
+    if (replyProgressLen >= 0 && len > replyProgressLen && now > replySentWaitingSince) {
+      replySentWaitingSince = 0; // 返信が増え始めた
+    }
+    replyProgressLen = len;
+    replyProgressAt = now;
+  }
+  const since = Math.max(replyProgressAt, replySentWaitingSince);
+  const waiting = replySentWaitingSince > 0 || Boolean(result.generating);
+  const stuck = waiting && now - since >= REPLY_STUCK_MS;
+  if (stuck !== replyStuck) {
+    replyStuck = stuck;
+    renderHealthBtn();
+  }
+}
+function healthInfo() {
+  if (museLinkHealthState === 'local-down') {
+    return { key: 'local-down', text: '⚠', alert: true,
+      title: 'MuseLink が応答していません。MuseLink を開いて、接続が止まって（一時停止して）いないか確かめてください' };
+  }
+  if (museLinkHealthState === 'tunnel-down') {
+    return { key: 'tunnel-down', text: '⚠', alert: true,
+      title: 'この PC の MuseLink は動いていますが、外（トンネル）からつながりません。Tailscale と MuseLink の接続を確かめてください' };
+  }
+  if (replyStuck) {
+    return { key: 'stuck', text: '⏳', alert: true,
+      title: 'Muse の返信が5分以上進んでいません。MuseLink は応答しているので、muse.ai 側で止まっているかもしれません（長いコマンドの実行中のこともあります）。止めて送り直してください' };
+  }
+  return { key: 'ok', text: '🟢', alert: false,
+    title: museLinkHealthState === 'ok'
+      ? 'MuseLink は応答しています。Muse の返信も止まっていません（クリックで詳細）'
+      : 'MuseLink の接続を確かめています' };
+}
+function renderHealthBtn() {
+  if (!healthBtn) return;
+  const info = healthInfo();
+  healthBtn.textContent = info.text;
+  healthBtn.title = info.title;
+  healthBtn.classList.toggle('alert', info.alert);
+  if (info.key !== healthLastKey) {
+    const wasAlert = healthLastKey !== '' && healthLastKey !== 'ok';
+    healthLastKey = info.key;
+    try {
+      if (info.alert) showVoiceInputInterim(info.text + ' ' + info.title, 15000);
+      else if (wasAlert) showVoiceInputInterim('🟢 元に戻りました', 5000);
+    } catch { /* 起動直後で表示の準備ができていない */ }
+  }
+}
+if (healthBtn) {
+  healthBtn.addEventListener('click', () => {
+    const info = healthInfo();
+    showVoiceInputInterim(info.text + ' ' + info.title, 8000);
+  });
+}
+if (window.museDisplay.onMuseLinkHealth) {
+  window.museDisplay.onMuseLinkHealth((v) => {
+    museLinkHealthState = v && typeof v.state === 'string' ? v.state : 'unknown';
+    renderHealthBtn();
+  });
+  window.museDisplay.getMuseLinkHealth().then((v) => {
+    if (v && typeof v.state === 'string') museLinkHealthState = v.state;
+    renderHealthBtn();
+  }).catch(() => {});
+}
+
 async function detectChatReply() {
   if (detectChatReplyBusy) return;
   detectChatReplyBusy = true;
@@ -2695,6 +2780,7 @@ async function detectChatReplyInner() {
   const sendCount = Number(result.sendCount) || 0;
   const sentByHook = sendCount > replyLastSendCount;
   replyLastSendCount = sendCount;
+  noteReplyProgress(result, sentByHook, now);
 
   // チャット切替・ページ遷移では履歴を読まずに基準化し直す。
   // ただし空のチャットから遷移した場合は、送信直後の遷移の可能性が高い。

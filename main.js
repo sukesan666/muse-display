@@ -2,6 +2,7 @@
 const { app, BrowserWindow, ipcMain, shell, Notification, session, safeStorage, screen, clipboard, Menu, dialog } = require('electron');
 const { execFile } = require('child_process');
 const fs = require('fs');
+const net = require('net');
 const path = require('path');
 const tts = require('./tts');
 const { createVoiceInput } = require('./voice-input');
@@ -845,6 +846,7 @@ let approvalApiDiagKey = '';
 let approvalApiUnauthShown = false;
 let approvalApiAbsentScans = 0;
 let approvalApiFailures = 0;
+let approvalApiNetFailures = 0; // 応答が無かった回数（HTTPエラーは含めない。トンネルの見張り用）
 function approvalApiStateUrl() {
   try {
     if (APPROVAL_URL === 'https://example.invalid/approval') return '';
@@ -904,6 +906,7 @@ async function pollApprovalApi() {
     } finally {
       clearTimeout(abortTimer);
     }
+    approvalApiNetFailures = 0; // 応答はあった（トンネルはつながっている）
     if (!res.ok) {
       // HTTPエラーも失敗として数える。数えないと承認待ちの記録が
       // 残り続け、DOM検知も止まっている場合にピルが消えなくなる。
@@ -987,6 +990,7 @@ async function pollApprovalApi() {
       }
     }
   } catch (err) {
+    approvalApiNetFailures += 1;
     const key = 'err:' + String(err && err.message || err).slice(0, 60);
     if (key !== approvalApiDiagKey) {
       approvalApiDiagKey = key;
@@ -1033,6 +1037,50 @@ function showChatNotification(payload) {
   });
 }
 
+
+// ---- MuseLink の接続の見張り ----
+// 12/15 に MuseLink の接続が止まり、Muse が「動作中」のまま固まったのに
+// 画面に何も出なかったので見張る。
+//   この PC の MuseLink：127.0.0.1 のポート（既定 18790、MuseLink の
+//     core/access.rs の既定値）へ TCP でつなげるかだけ確かめる。HTTP で
+//     叩くと MuseLink の監査ログに毎回残るのでしない。トークンも使わない。
+//   トンネル（外から MuseLink へ届く道）：承認コンソールの監視（上の
+//     pollApprovalApi）が応答をもらえているかで見る。
+// 結果はメイン画面へ 'muselink:health' で送り、ボタン列に出す。通知（トースト）
+// は承認と完了だけにする決まり（2026-12-15）なので出さない。
+const MUSELINK_PORT = Number(process.env.MUSE_DISPLAY_MUSELINK_PORT) || 18790;
+let museLinkLocalFails = 0;
+let museLinkHealthState = 'unknown';
+function checkMuseLinkPort() {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host: '127.0.0.1', port: MUSELINK_PORT });
+    let settled = false;
+    const done = (ok) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(2000, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
+}
+function sendMuseLinkHealth() {
+  if (win && !win.isDestroyed()) win.webContents.send('muselink:health', { state: museLinkHealthState });
+}
+async function pollMuseLinkHealth() {
+  const ok = await checkMuseLinkPort();
+  museLinkLocalFails = ok ? 0 : museLinkLocalFails + 1;
+  // 一時的な失敗で騒がないよう、続けて失敗したときだけ「止まっている」とする
+  // （この PC：5秒ごと×3回、トンネル：1秒ごと×15回）
+  let state = 'ok';
+  if (museLinkLocalFails >= 3) state = 'local-down';
+  else if (approvalApiStateUrl() && approvalApiNetFailures >= 15) state = 'tunnel-down';
+  if (state === museLinkHealthState) return;
+  museLinkHealthState = state;
+  sendMuseLinkHealth();
+}
 
 // ---- 読み上げTTS設定（OpenAI APIキーは safeStorage で暗号化して userData に保存） ----
 function ttsSettingsPath() {
@@ -1992,6 +2040,8 @@ app.whenReady().then(() => {
   });
   ensureStartMenuShortcut();
   setInterval(pollApprovalApi, 1000);
+  setInterval(() => { pollMuseLinkHealth().catch(() => {}); }, 5000);
+  ipcMain.handle('muselink:get-health', () => ({ state: museLinkHealthState }));
   pollApprovalApi();
   approvalDiag('app-start', {
     version: app.getVersion(),

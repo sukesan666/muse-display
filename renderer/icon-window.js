@@ -3,7 +3,7 @@
 // ボタンの処理と状態の実体はメイン画面（renderer.js）側にあり、
 // ここではクリックを転送し、送られてきた状態を表示に反映するだけ。
 const BUTTON_IDS = [
-  'btn-buttons-fold', 'btn-approval', 'btn-speech-toggle', 'btn-speech-stop',
+  'btn-buttons-fold', 'btn-health', 'btn-approval', 'btn-speech-toggle', 'btn-speech-stop',
   'btn-voice-input', 'btn-folders', 'btn-icon-mode', 'btn-settings',
   'btn-sound', 'btn-pin', 'btn-reload', 'btn-browser',
   'btn-min', 'btn-max', 'btn-close',
@@ -37,6 +37,7 @@ function applyState(state) {
     if (typeof b.title === 'string' && b.title) el.title = b.title;
     el.classList.toggle('active', b.active === true);
     el.classList.toggle('listening', b.listening === true);
+    el.classList.toggle('alert', b.alert === true);
     if (b.ariaPressed === null || b.ariaPressed === undefined) el.removeAttribute('aria-pressed');
     else el.setAttribute('aria-pressed', b.ariaPressed);
     if (b.ariaExpanded === null || b.ariaExpanded === undefined) el.removeAttribute('aria-expanded');

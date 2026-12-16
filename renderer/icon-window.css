@@ -62,3 +62,9 @@ body {
   50% { transform: scale(1.25); }
 }
 #btn-icon-mode img { width: 42px; height: 42px; border-radius: 10px; display: block; margin: auto; }
+
+/* 見張りボタン（btn-health）：MuseLink が止まった・返信が進まないときに目立たせる */
+#window-buttons button.alert { border-color: #f59e0b; background: #78350f; color: #fef3c7; animation: voice-input-pulse 1.4s ease-in-out infinite; }
+#window-buttons.folded:has(#btn-health.alert) #btn-buttons-fold {
+  background: rgba(245, 158, 11, 0.45); color: #fff7ed;
+}
