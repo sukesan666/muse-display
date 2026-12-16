@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, Notification, session, safeStorage, screen, clipboard, Menu, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Notification, session, safeStorage, screen, clipboard, Menu, dialog, globalShortcut } = require('electron');
 const { execFile } = require('child_process');
 const fs = require('fs');
 const net = require('net');
@@ -1801,9 +1801,37 @@ ipcMain.handle('voice-input:pause', (_event, paused) => { voiceInput.setPaused(p
 ipcMain.on('voice-input:audio', (_event, chunk) => {
   if (chunk && chunk.byteLength) voiceInput.acceptAudio(Buffer.from(chunk));
 });
-app.on('will-quit', () => voiceInput.stop());
+app.on('will-quit', () => {
+  voiceInput.stop();
+  globalShortcut.unregisterAll();
+});
+
+// ---- ショートカットキー（ほかのアプリを使っている間も効く） ----
+// ボタン列のボタンを押したのと同じ扱いにする（icon-window:action と同じ経路）。
+// 承認の「許可」は押し間違いが危ないので割り当てない。
+// ほかのアプリが先に使っているキーは登録できないので、その分は飛ばす。
+const GLOBAL_SHORTCUTS = [
+  ['Control+Alt+M', 'btn-voice-input'], // 🎤 音声入力のオン／オフ
+  ['Control+Alt+S', 'btn-speech-stop'], // ⏹ 読み上げを止める
+  ['Control+Alt+R', 'btn-speech-toggle'], // 🗣 読み上げのオン／オフ
+  ['Control+Alt+B', 'btn-stream'], // 📡 配信中モード
+];
+function registerGlobalShortcuts() {
+  const failed = [];
+  for (const [accelerator, buttonId] of GLOBAL_SHORTCUTS) {
+    let ok = false;
+    try {
+      ok = globalShortcut.register(accelerator, () => {
+        if (win && !win.isDestroyed()) win.webContents.send('icon-window:action', buttonId);
+      });
+    } catch { ok = false; }
+    if (!ok) failed.push(accelerator);
+  }
+  if (failed.length) console.warn('ショートカットキーを登録できませんでした:', failed.join(', '));
+}
 
 app.whenReady().then(() => {
+  registerGlobalShortcuts();
   if (!gotSingleInstanceLock) return;
   setupMediaPermissions();
   // 起動時に MuseLink のファイル権限とフォルダー指定を読み取る

@@ -330,7 +330,7 @@ if (localStorage.getItem('museDisplayButtonsFolded') === '1') {
 // 音声入力・読み上げ等の既存処理には触らない。
 const ICON_WINDOW_BUTTON_IDS = [
   'btn-buttons-fold', 'btn-health', 'btn-approval', 'btn-speech-toggle', 'btn-speech-stop',
-  'btn-voice-input', 'btn-folders', 'btn-icon-mode', 'btn-settings',
+  'btn-voice-input', 'btn-stream', 'btn-folders', 'btn-icon-mode', 'btn-settings',
   'btn-sound', 'btn-pin', 'btn-reload', 'btn-browser',
   'btn-min', 'btn-max', 'btn-close',
 ];
@@ -2323,6 +2323,60 @@ setInterval(() => {
 }, 100);
 renderVoiceInputBtn();
 if (voiceInputWantOn) setVoiceInputOn(true); // 前回オンのままなら自動で再開する
+
+// ---- 配信中モード（📡、Ctrl+Alt+B） ----
+// ツイキャス等の配信中に、🎤（配信の音やコメント読み上げを拾う）と
+// 返信の読み上げ（配信に Muse の声が乗る）をまとめて止める。
+// 入る前の状態を保存しておき、出るときに元へ戻す。保存は localStorage
+// なので、配信中モードのまま再起動しても止まったまま開く。
+// 承認の通知音は、承認に気づけなくなると困るので止めない。
+const streamBtn = document.getElementById('btn-stream');
+const STREAM_MODE_KEY = 'museDisplayStreamMode';
+const STREAM_SAVED_KEY = 'museDisplayStreamSaved';
+function streamModeOn() { return localStorage.getItem(STREAM_MODE_KEY) === '1'; }
+function setSpeechEnabledSaved(on) {
+  speechStartupCycleActive = false;
+  if (speechStartupCycleTimer) clearTimeout(speechStartupCycleTimer);
+  speechStartupCycleTimer = null;
+  speechEnabled = on;
+  localStorage.setItem('museDisplaySpeechEnabled', on ? '1' : '0');
+  renderSpeechToggle();
+  if (!on) stopSpeech();
+  if (window.museDisplay.notifySettingsChanged) {
+    window.museDisplay.notifySettingsChanged().catch(() => {});
+  }
+}
+function renderStreamBtn() {
+  if (!streamBtn) return;
+  const on = streamModeOn();
+  streamBtn.classList.toggle('active', on);
+  streamBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  streamBtn.title = on
+    ? '配信中モード：オン（🎤と読み上げを止めています。クリックか Ctrl+Alt+B で元に戻す）'
+    : '配信中モード：🎤と読み上げをまとめて止める（Ctrl+Alt+B）';
+}
+function setStreamMode(on) {
+  if (on === streamModeOn()) return;
+  if (on) {
+    const savedSpeech = localStorage.getItem('museDisplaySpeechEnabled') !== '0';
+    localStorage.setItem(STREAM_SAVED_KEY, JSON.stringify({ voice: voiceInputWantOn, speech: savedSpeech }));
+    localStorage.setItem(STREAM_MODE_KEY, '1');
+    if (voiceInputWantOn) setVoiceInputOn(false);
+    setSpeechEnabledSaved(false);
+    showVoiceInputInterim('📡 配信中モード：🎤と読み上げを止めました', 4000);
+  } else {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(STREAM_SAVED_KEY) || 'null'); } catch { saved = null; }
+    localStorage.setItem(STREAM_MODE_KEY, '0');
+    localStorage.removeItem(STREAM_SAVED_KEY);
+    if (saved && saved.speech) setSpeechEnabledSaved(true);
+    if (saved && saved.voice && !voiceInputWantOn) setVoiceInputOn(true);
+    showVoiceInputInterim('📡 配信中モードを終えて、元に戻しました', 4000);
+  }
+  renderStreamBtn();
+}
+if (streamBtn) streamBtn.addEventListener('click', () => setStreamMode(!streamModeOn()));
+renderStreamBtn();
 
 // 読み上げ用テキスト整形：URL・パス・記号を自然に省略する
 function cleanSpeechText(raw) {
