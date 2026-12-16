@@ -63,6 +63,7 @@ contextBridge.exposeInMainWorld('museDisplay', {
   onMuseLinkHealth: (cb) => ipcRenderer.on('muselink:health', (_e, v) => cb(v)),
   voiceHasGeminiKey: () => ipcRenderer.invoke('voice-input:has-gemini-key'),
   voiceSetGeminiKey: (key) => ipcRenderer.invoke('voice-input:set-gemini-key', key),
+  correctVoiceText: (payload) => ipcRenderer.invoke('voice-input:correct-text', payload),
   setVoiceInputPaused: (paused) => ipcRenderer.invoke('voice-input:pause', paused),
   sendVoiceAudio: (chunk) => ipcRenderer.send('voice-input:audio', chunk),
   onVoiceInputEvent: (cb) => ipcRenderer.on('voice-input:event', (_event, ev) => cb(ev)),

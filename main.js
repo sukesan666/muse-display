@@ -5,7 +5,7 @@ const fs = require('fs');
 const net = require('net');
 const path = require('path');
 const tts = require('./tts');
-const { createVoiceInput } = require('./voice-input');
+const { createVoiceInput, correctTextWithGemini } = require('./voice-input');
 
 // 承認コンソールのURLは個人の接続先を含むため、コードには埋め込まない。
 // 環境変数 MUSE_DISPLAY_APPROVAL_URL、または approval-url.txt
@@ -144,7 +144,7 @@ let chatBounds = null;
 let iconBounds = null;
 let settingsWin = null;
 let approvalFloatWin = null;
-// アイコンウィンドウ（ボタン列）。メインウィンドウの外・右側に別ウィンドウで
+// アイコンウィンドウ（ボタン列）。メインウィンドウの外・左側に別ウィンドウで
 // 出し、メインの移動・リサイズに追従させる。ボタン処理の実体はメイン画面側。
 let iconWindow = null;
 let iconWindowFolded = false;
@@ -1198,21 +1198,22 @@ function listOsFonts() {
   });
 }
 
-// ---- アイコンウィンドウ（メインウィンドウ右外） ----
-const ICON_WINDOW_WIDTH = 98;
-const ICON_WINDOW_FOLDED_WIDTH = 56;
-const ICON_WINDOW_GAP = 6;
+// ---- アイコンウィンドウ（メインウィンドウ左外） ----
+const ICON_WINDOW_WIDTH = 49;
+const ICON_WINDOW_FOLDED_WIDTH = 28;
+const ICON_WINDOW_GAP = 3;
+const ICON_WINDOW_ZOOM = 0.5; // アイコンは半分のサイズで表示する
 const ICON_WINDOW_MAX_HEIGHT = 980;
 function iconWindowBounds() {
   const main = win.getBounds();
   const area = screen.getDisplayMatching(main).workArea;
   const width = iconWindowFolded ? ICON_WINDOW_FOLDED_WIDTH : ICON_WINDOW_WIDTH;
   const height = Math.max(200, Math.min(main.height, area.height, ICON_WINDOW_MAX_HEIGHT));
-  // メインウィンドウの右外へ。画面右端に収まらないとき（最大化時など）は
-  // 見えなくならないよう作業領域の右端に寄せる（その場合は右端に重なる）。
-  let x = main.x + main.width + ICON_WINDOW_GAP;
-  if (x + width > area.x + area.width) x = area.x + area.width - width;
-  x = Math.max(area.x, x);
+  // メインウィンドウの左外へ。画面左端に収まらないとき（最大化時など）は
+  // 見えなくならないよう作業領域の左端に寄せる（その場合は左端に重なる）。
+  let x = main.x - width - ICON_WINDOW_GAP;
+  if (x < area.x) x = area.x;
+  x = Math.min(x, area.x + area.width - width);
   let y = Math.round(main.y + (main.height - height) / 2);
   y = Math.min(Math.max(y, area.y), area.y + area.height - height);
   return { x: Math.round(x), y, width, height: Math.round(height) };
@@ -1239,7 +1240,7 @@ function positionIconWindow(raise = true) {
   if (moved) iconWindow.setBounds(next);
   const wasHidden = !iconWindow.isVisible();
   if (wasHidden) iconWindow.showInactive();
-  // メインが前面に来た後でも右外／右端で見えるよう、前面へ戻す
+  // メインが前面に来た後でも左外／左端で見えるよう、前面へ戻す
   // （フォーカスは奪わない）。動いた・出し直したとき、または
   // ウィンドウ操作（フォーカス・表示・移動など）のときだけ行う。
   if (raise || moved || wasHidden) {
@@ -1251,7 +1252,7 @@ function createIconWindow() {
   if (!win || win.isDestroyed()) return null;
   iconWindow = new BrowserWindow({
     ...iconWindowBounds(),
-    // 親ウィンドウにすると、最大化時など右端に重なってもメインの
+    // 親ウィンドウにすると、最大化時など左端に重なってもメインの
     // 後ろに隠れない（別ウィンドウのままだとメインを前面に出した
     // 瞬間にアイコンウィンドウが裏へ回って消えたように見えた）。
     parent: win,
@@ -1282,7 +1283,9 @@ function createIconWindow() {
   });
   iconWindow.setMenuBarVisibility(false);
   setupHostContents(iconWindow.webContents);
+  iconWindow.webContents.setZoomFactor(ICON_WINDOW_ZOOM);
   iconWindow.loadFile(path.join(__dirname, 'renderer', 'icon-window.html'));
+  iconWindow.webContents.on('did-finish-load', () => iconWindow.webContents.setZoomFactor(ICON_WINDOW_ZOOM));
   iconWindow.once('ready-to-show', () => positionIconWindow());
   // ready-to-show が来ない環境でも出しっぱなしにしないための保険
   iconWindow.webContents.once('did-finish-load', () => positionIconWindow());
@@ -2011,6 +2014,12 @@ app.whenReady().then(() => {
   ipcMain.handle('tts:set-openai-key', (_event, key) => openaiApiKey.set(key));
   ipcMain.handle('voice-input:has-gemini-key', () => Boolean(geminiApiKey.get()));
   ipcMain.handle('voice-input:set-gemini-key', (_event, key) => geminiApiKey.set(key));
+  ipcMain.handle('voice-input:correct-text', async (_event, payload) => {
+    const text = payload && typeof payload.text === 'string' ? payload.text : '';
+    const model = payload && typeof payload.model === 'string' ? payload.model : '';
+    const hints = payload && typeof payload.hints === 'string' ? payload.hints : '';
+    return correctTextWithGemini(text, geminiApiKey.get(), { model, hints });
+  });
   ipcMain.handle('approval:pending', (_event, pending, signature) => {
     const wasPending = approvalPendingState;
     const previousSignature = approvalPendingSignature;

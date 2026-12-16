@@ -735,6 +735,34 @@ if (geminiKeyInput && window.museDisplay.voiceSetGeminiKey) {
     if (has) geminiKeyInput.placeholder = 'Gemini用（設定済み）';
   }).catch(() => {});
 }
+const voiceCorrectEnabledChk = $('voice-correct-enabled');
+if (voiceCorrectEnabledChk) {
+  voiceCorrectEnabledChk.checked =
+    localStorage.getItem('museDisplayVoiceCorrectEnabled') === '1';
+  voiceCorrectEnabledChk.addEventListener('change', () => {
+    localStorage.setItem('museDisplayVoiceCorrectEnabled',
+      voiceCorrectEnabledChk.checked ? '1' : '0');
+    notifyChanged();
+  });
+}
+const voiceCorrectModelSel = $('voice-correct-model');
+if (voiceCorrectModelSel) {
+  const savedModel = localStorage.getItem('museDisplayVoiceCorrectModel');
+  voiceCorrectModelSel.value = savedModel === 'gemini-2.5-flash'
+    ? 'gemini-2.5-flash' : 'gemini-2.5-flash-lite';
+  voiceCorrectModelSel.addEventListener('change', () => {
+    localStorage.setItem('museDisplayVoiceCorrectModel', voiceCorrectModelSel.value);
+    notifyChanged();
+  });
+}
+const voiceCorrectHintsInput = $('voice-correct-hints');
+if (voiceCorrectHintsInput) {
+  voiceCorrectHintsInput.value = localStorage.getItem('museDisplayVoiceCorrectHints') || '';
+  voiceCorrectHintsInput.addEventListener('input', () => {
+    localStorage.setItem('museDisplayVoiceCorrectHints', voiceCorrectHintsInput.value.trim());
+    notifyChanged();
+  });
+}
 const voiceInputAutoSendChk = $('voice-input-auto-send');
 if (voiceInputAutoSendChk) {
   voiceInputAutoSendChk.checked =

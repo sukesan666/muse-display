@@ -151,12 +151,28 @@
     <div class="hint">ReazonSpeech と Whisper はローカル認識で音声はPCの外へ出ません。Whisperは初回だけモデル（約1GB）をダウンロードし、文ごとに数秒かかることがあります。Gemini は話した区間の音声を Google へ送って文字にします（ネット接続とAPIキーが必要、有料：1時間あたり約0.19ドル、無料枠あり）。muse.ai は、チャット画面のマイクボタンを自動で押して使います（音声は Meta の音声認識へ送られます。録音中はチャットの入力欄が隠れます）。切り替えは音声入力中でも即時反映されます。</div>
   </div>
   <div class="field">
-    <label for="voice-gemini-key">Gemini APIキー（音声入力で Gemini を使うとき）</label>
+    <label for="voice-gemini-key">Gemini APIキー（Gemini 音声認識・文字起こし補正で共用）</label>
     <div class="row">
       <input id="voice-gemini-key" type="password" autocomplete="off" placeholder="Gemini用（未設定）">
       <button id="btn-save-gemini-key">キーを保存</button>
     </div>
     <div class="hint">Google AI Studio で発行したキー。暗号化して保存します（空で保存すると削除）。</div>
+  </div>
+  <div class="field row">
+    <label class="check"><input id="voice-correct-enabled" type="checkbox"> Gemini で文字起こしを補正する（誤変換修正・句読点付与）</label>
+  </div>
+  <div class="hint">ReazonSpeech などの確定文をチャット入力欄へ入れる前に Gemini で自然な日本語へ整えます（上の Gemini APIキーを使用。失敗時は原文のまま入力します）。</div>
+  <div class="field">
+    <label for="voice-correct-model">補正に使う Gemini モデル</label>
+    <select id="voice-correct-model">
+      <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite（既定・最速・低コスト）</option>
+      <option value="gemini-2.5-flash">gemini-2.5-flash（高精度）</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="voice-correct-hints">補正用のよく使う単語ヒント（任意）</label>
+    <input id="voice-correct-hints" type="text" spellcheck="false" placeholder="例: MuseDisplay, MuseLink, Electron, GitHub">
+    <div class="hint">固有名詞や技術用語をカンマ区切りで書くと、誤変換を優先的に正しく直します。</div>
   </div>
   <div class="field row">
     <label class="check"><input id="voice-input-auto-send" type="checkbox"> 喋り終わって5秒無音でEnter送信する</label>

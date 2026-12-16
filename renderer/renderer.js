@@ -326,7 +326,7 @@ function setButtonsFolded(folded, savedHeight) {
     windowButtonsEl.style.height = '';
   }
   windowButtonsEl.classList.toggle('folded', folded);
-  buttonsFoldBtn.textContent = folded ? '‹' : '›';
+  buttonsFoldBtn.textContent = folded ? '›' : '‹';
   buttonsFoldBtn.title = folded
     ? 'アイコンウィンドウを広げる'
     : 'アイコンウィンドウを畳む';
@@ -341,7 +341,7 @@ if (localStorage.getItem('museDisplayButtonsFolded') === '1') {
   setButtonsFolded(true, Number.isFinite(savedHeight) && savedHeight > 0 ? savedHeight : 0);
 }
 
-// ---- アイコンウィンドウ（メインウィンドウ右外の別ウィンドウ）との同期 ----
+// ---- アイコンウィンドウ（メインウィンドウ左外の別ウィンドウ）との同期 ----
 // ボタン列の実体と処理はこのメイン画面に置いたまま（表示だけ隠す）、
 // 外側ウィンドウへ状態を送り、外側のクリックをここのボタンへ転送する。
 // 音声入力・読み上げ等の既存処理には触らない。
@@ -1851,16 +1851,45 @@ async function runVoiceCommand(cmd) {
     await voiceSendChat('');
   }
 }
+function voiceCorrectEnabled() {
+  return localStorage.getItem('museDisplayVoiceCorrectEnabled') === '1';
+}
+async function maybeCorrectVoiceText(text) {
+  if (!text || !voiceCorrectEnabled() || !window.museDisplay.correctVoiceText) return text;
+  showVoiceInputInterim('🎤 Gemini で文字起こしを補正中…');
+  noteVoiceActivity();
+  try {
+    const model = localStorage.getItem('museDisplayVoiceCorrectModel') || 'gemini-2.5-flash-lite';
+    const hints = localStorage.getItem('museDisplayVoiceCorrectHints') || '';
+    const r = await window.museDisplay.correctVoiceText({ text, model, hints });
+    noteVoiceActivity();
+    if (r && r.ok && typeof r.text === 'string' && r.text.trim()) {
+      voiceInputDiag('correct-ok', { inLen: text.length, outLen: r.text.trim().length });
+      return r.text.trim();
+    }
+    voiceInputDiag('correct-fallback', { error: (r && r.error) || 'unknown' });
+    if (r && (r.error === 'no-key' || r.error === 'bad-key')) {
+      showVoiceInputInterim('🎤 Gemini APIキーを確認してください（原文のまま入力しました）', 6000);
+    }
+    return text;
+  } catch (err) {
+    voiceInputDiag('correct-error', { error: String(err && err.name || err) });
+    return text;
+  }
+}
 async function insertVoiceTextToChat(text) {
+  const finalText = await maybeCorrectVoiceText(text);
   // insertTextToChat が2通りの方法を試し、だめならコピーと通知まで行う。
   // ここで丸ごと再試行すると、遅れて入った文が二重になるのでしない。
-  const ok = await insertTextToChat({ text, quote: false, spacing: false });
-  voiceInputDiag(ok ? 'insert-ok' : 'insert-failed', { len: text.length });
+  const ok = await insertTextToChat({ text: finalText, quote: false, spacing: false });
+  voiceInputDiag(ok ? 'insert-ok' : 'insert-failed', { len: finalText.length });
   if (ok) {
-    lastVoiceInsertedText = text;
-    await armVoiceAutoSend(text);
+    lastVoiceInsertedText = finalText;
+    noteVoiceActivity();
+    showVoiceInputInterim('🎤 聞き取り中（入れっぱなし）');
+    await armVoiceAutoSend(finalText);
   } else {
-    showVoiceInputInterim('🎤 入力欄へ入れられませんでした（コピー済み）: ' + text, 8000);
+    showVoiceInputInterim('🎤 入力欄へ入れられませんでした（コピー済み）: ' + finalText, 8000);
   }
   return ok;
 }
@@ -2212,7 +2241,7 @@ async function museMicCommit(keepGoing = true) {
     }
     museMicLastText = text;
     const draft = museMicDraftAtStart;
-    const added = (text.startsWith(draft) ? text.slice(draft.length) : text).trim();
+    let added = (text.startsWith(draft) ? text.slice(draft.length) : text).trim();
     museMicSpeechSinceStart = false;
     if (!added) return;
     const command = voiceCommandOf(added);
@@ -2225,6 +2254,17 @@ async function museMicCommit(keepGoing = true) {
     }
     voiceInputDiag('final', { len: added.length });
     if (keepGoing) {
+      if (voiceCorrectEnabled()) {
+        const corrected = await maybeCorrectVoiceText(added);
+        if (corrected && corrected !== added) {
+          const sep = draft && !/[\s\u3000]$/.test(draft) ? ' ' : '';
+          const replaced = draft + sep + corrected;
+          if (await setChatInputText(replaced)) {
+            museMicLastText = replaced;
+            added = corrected;
+          }
+        }
+      }
       lastVoiceInsertedText = added;
       showVoiceInputInterim('🎤 ' + added);
       await armVoiceAutoSend(added);

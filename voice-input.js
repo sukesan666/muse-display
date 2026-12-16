@@ -154,6 +154,62 @@ async function transcribeWithGemini(wavBase64, apiKey) {
   }
   return geminiText(r.json).trim();
 }
+
+// ---- Gemini による文字起こしテキスト補正（誤変換修正・句読点付与・フィラー除去） ----
+// 音声ではなく短い確定テキストのみを送るため高速・低コスト。
+// 失敗時や不自然な長文応答時は呼び出し側で元テキストへフォールバックする。
+const GEMINI_CORRECT_MODELS = new Set(['gemini-2.5-flash-lite', 'gemini-2.5-flash']);
+const DEFAULT_CORRECT_MODEL = 'gemini-2.5-flash-lite';
+
+async function correctTextWithGemini(rawText, apiKey, { model, hints } = {}) {
+  const input = String(rawText || '').trim();
+  if (!input) return { ok: true, text: '' };
+  if (!apiKey) return { ok: false, error: 'no-key', text: input };
+  const targetModel = GEMINI_CORRECT_MODELS.has(model) ? model : DEFAULT_CORRECT_MODEL;
+  const cleanHints = String(hints || '').trim().slice(0, 500);
+  const instruction = [
+    'あなたは日本語の音声認識結果の誤変換を補正する校正器です。',
+    '以下のルールを厳守し、補正後のテキストのみを出力してください。',
+    '- 誤変換・同音異義語・英単語や技術用語のカタカナ化を文脈に合わせて自然に修正する。',
+    '- 句読点（、。）を適切に補う。',
+    '- 「えーと」「あのー」などの不要なフィラーは取り除く。',
+    '- 話者の意図や意味を変えない。質問に回答したり、説明・前置き・引用符を付けたりしない。',
+    cleanHints ? `- よく使う単語・固有名詞のヒント（優先して使う）：${cleanHints}` : '',
+  ].filter(Boolean).join('\n');
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(`${GEMINI_API}/models/${targetModel}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: instruction }] },
+        contents: [{ role: 'user', parts: [{ text: input }] }],
+        generationConfig: { temperature: 0.1, maxOutputTokens: Math.max(128, Math.min(1024, input.length * 3)) },
+      }),
+      signal: controller.signal,
+    });
+    let json = null;
+    try { json = await res.json(); } catch { json = null; }
+    if (!res.ok) {
+      const msg = json && json.error && json.error.message ? json.error.message : '';
+      const errCode = res.status === 401 || res.status === 403 || /api key/i.test(msg)
+        ? 'bad-key' : res.status === 429 ? 'quota' : 'cloud';
+      return { ok: false, error: errCode, message: `HTTP ${res.status}${msg ? ' ' + msg : ''}`, text: input };
+    }
+    const corrected = geminiText(json).trim();
+    // 空応答や、会話として返答してしまったような異常に長い出力は安全のため破棄して原文を使う
+    if (!corrected || corrected.length > Math.max(80, input.length * 3)) {
+      return { ok: false, error: 'invalid-output', text: input };
+    }
+    return { ok: true, text: corrected };
+  } catch (err) {
+    return { ok: false, error: 'network', message: String(err && err.message || err).slice(0, 120), text: input };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 const DEFAULT_ENGINE = 'reazon';
 
 function download(url, dest, onProgress) {
@@ -426,4 +482,4 @@ function createVoiceInput(send, userDataDir, getGeminiKey = () => '') {
   };
 }
 
-module.exports = { createVoiceInput };
+module.exports = { createVoiceInput, correctTextWithGemini };
