@@ -70,13 +70,19 @@ const APPROVAL_COMMON_SCRIPT = `
     return style.display !== 'none' && style.visibility !== 'hidden';
   };
   const __visible = (el) => __shown(el) && !el.disabled;
-  const __buttons = () => [...document.querySelectorAll('button')].filter(__visible);
+  // 探す範囲はコマンド承認のカードが並ぶ #pending-list の中だけ（MuseLinkの事実）。
+  // 同じ画面には連携タスクのカード（#task-pending-list、v0.7.0〜。
+  // 「拒否」「受け入れる」「送信を承認」とPIN欄）や、期限付き許可の
+  // 「許可を取り消す」もあり、画面全体を探すとそれらを押してしまう。
+  // #pending-list が無い画面（MuseLink以外）だけ画面全体を探す。
+  const __root = () => document.querySelector('#pending-list') || document;
+  const __buttons = () => [...__root().querySelectorAll('button')].filter(__visible);
   const __allowBtns = () => __buttons().filter(
     (b) => /(許可|承認|allow|approve)/i.test(b.textContent || '') &&
       !/(しない|拒否|deny|reject)/i.test(b.textContent || ''));
   const __denyBtns = () => __buttons().filter(
     (b) => /(拒否|許可しない|承認しない|deny|reject)/i.test(b.textContent || ''));
-  const __pinInput = () => [...document.querySelectorAll('input')].find(
+  const __pinInput = () => [...__root().querySelectorAll('input')].find(
     (i) => __visible(i) &&
       (i.type === 'password' || i.autocomplete === 'one-time-code' ||
        i.inputMode === 'numeric' || /pin|passcode|パスコード/i.test(
@@ -91,7 +97,9 @@ const APPROVAL_DETECT_SCRIPT = `(() => {
     window.__museDisplayApprovalClickHook = true;
     document.addEventListener('click', (event) => {
       const btn = event.target && event.target.closest ? event.target.closest('button') : null;
-      if (btn && /(許可|承認|拒否|allow|approve|deny|reject)/i.test(btn.textContent || '')) {
+      // 連携タスクのカード等のクリックは数えない（#pending-list の中だけ）
+      const inScope = !document.querySelector('#pending-list') || (btn && btn.closest('#pending-list'));
+      if (btn && inScope && /(許可|承認|拒否|allow|approve|deny|reject)/i.test(btn.textContent || '')) {
         window.__museDisplayApprovalClickedAt = Date.now();
       }
     }, true);
@@ -106,7 +114,8 @@ const APPROVAL_DETECT_SCRIPT = `(() => {
     let node = allowBtns[0];
     for (let depth = 0; depth < 6 && node; depth += 1) {
       node = node.parentElement;
-      if (!node) break;
+      // #pending-list の外（連携タスクのカード等）まではさかのぼらない
+      if (!node || (__root() !== document && !__root().contains(node))) break;
       const text = (node.innerText || '').replace(/\\s+/g, ' ').trim();
       if (text.length >= 12 && text.length <= 400) { summary = text; break; }
       if (text.length > 400) break;

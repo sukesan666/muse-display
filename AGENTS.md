@@ -73,10 +73,12 @@
 
 - 実行ファイル名は `muse-connector.exe`（`MuseLink.exe` ではない）
 - 承認コンソールは `/approval`。画面は `muse-connector/src-tauri/src/core/remote_approval_assets/`（`index.html` / `app.js`）
-  - 承認待ちのカードは `#pending-list` に並び、状態が更新されるたびに作り直される（入力中の値も消える）
+  - 承認待ちのカードは `#pending-list` に並び、状態が更新されるたびに作り直される（v0.6.4 までは入力中の値も消えた。v0.7.0 からは PIN の入力値とフォーカスは残る）
   - カードのボタンは DOM 上で「拒否」→「このフォルダを 4 時間許可」（使える要求のみ）→「今回のみ許可」の順
   - 高リスクのコマンドではカード内に PIN 欄（`type="password"`）が出る。**送信ボタンは無く**、許可ボタンを押したときに一緒に送られる
   - 期限付き許可・セッションの一覧にも「許可を取り消す」ボタンがあり、許可の正規表現に一致する
+  - v0.7.0 から、`#pending-list` の上に連携タスクの承認カード（`#task-pending-list`）が出る。ボタンは「拒否」→「受け入れる」（逆引き継ぎでは「送信を承認」）。PIN を設定していると全カードに PIN 欄が出る
+  - そのため MuseDisplay の承認検知とピルの操作は、`#pending-list` の中だけを探す（画面全体を探すと、連携タスクや「許可を取り消す」を押してしまう）
 - 設定ファイルの形式は `muse-connector/src-tauri/src/core/access.rs` の `AccessPolicy` を見る
 - 承認画面や設定の仕様が分からないときは、推測せずに MuseLink のソースを読む
 
@@ -90,7 +92,7 @@
 
 - **同じ内容が複数か所にある**（変えるときは全部そろえる）
   - TTSエンジンの一覧：`renderer/renderer.js`、`renderer/settings.js`、`tts.js`（`renderer.js` と `settings.js` の一覧の5列目は「英語の文の既定の話者」。両方そろえる）
-  - 承認の検知：`renderer/renderer.js` の `DETECT_SCRIPT` と `renderer/approval-float.js` の `APPROVAL_COMMON_SCRIPT` / `APPROVAL_DETECT_SCRIPT`
+  - 承認の検知：`renderer/renderer.js` の `DETECT_SCRIPT` と `renderer/approval-float.js` の `APPROVAL_COMMON_SCRIPT` / `APPROVAL_DETECT_SCRIPT`（探す範囲＝`#pending-list` もそろえる）
   - 通知音の一覧：`renderer/notification-sounds.js`（メイン画面と設定で共有）
 - **画面に出す文言を足したら**、`t('日本語')` で包み、`renderer/i18n.js` の `EN` に英訳を足す。差し込みは `t('あと{n}秒', { n })` の形にし、日本語と英語で `{…}` をそろえる。HTML の固定文言は `applyDom()` が訳すので、`EN` に足すだけでよい
   - WebView に差し込むスクリプトの中では `t()` は使えない（WebView には無い）。`npm run check` が見つける

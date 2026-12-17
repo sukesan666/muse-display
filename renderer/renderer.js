@@ -927,7 +927,9 @@ const DETECT_SCRIPT = `(() => {
     window.__museDisplayApprovalClickHook = true;
     document.addEventListener('click', (event) => {
       const btn = event.target && event.target.closest ? event.target.closest('button') : null;
-      if (btn && /(許可|承認|拒否|allow|approve|deny|reject)/i.test(btn.textContent || '')) {
+      // 連携タスクのカード等のクリックは数えない（#pending-list の中だけ）
+      const inScope = !document.querySelector('#pending-list') || (btn && btn.closest('#pending-list'));
+      if (btn && inScope && /(許可|承認|拒否|allow|approve|deny|reject)/i.test(btn.textContent || '')) {
         window.__museDisplayApprovalClickedAt = Date.now();
       }
     }, true);
@@ -941,12 +943,19 @@ const DETECT_SCRIPT = `(() => {
     const style = getComputedStyle(el);
     return style.display !== 'none' && style.visibility !== 'hidden';
   };
-  const btns = [...document.querySelectorAll('button')].filter(shown);
+  // 探す範囲はコマンド承認のカードが並ぶ #pending-list の中だけ（MuseLinkの事実）。
+  // 同じ画面の連携タスクのカード（#task-pending-list、v0.7.0〜）や
+  // 期限付き許可の「許可を取り消す」を承認待ちと数えないため。
+  // #pending-list が無い画面（MuseLink以外）だけ画面全体を探す。
+  // approval-float.js の APPROVAL_COMMON_SCRIPT と同じ範囲にそろえる。
+  const pendingList = document.querySelector('#pending-list');
+  const root = pendingList || document;
+  const btns = [...root.querySelectorAll('button')].filter(shown);
   const allowBtns = btns.filter((b) => /(許可|承認|allow|approve)/i.test(b.textContent || '') &&
     !/(しない|拒否|deny|reject)/i.test(b.textContent || ''));
   const denyBtns = btns.filter((b) => /(拒否|許可しない|承認しない|deny|reject)/i.test(b.textContent || ''));
   const allow = allowBtns[0];
-  const pin = [...document.querySelectorAll('input')].find(
+  const pin = [...root.querySelectorAll('input')].find(
     (i) => shown(i) &&
       (i.type === 'password' || i.autocomplete === 'one-time-code' ||
        i.inputMode === 'numeric' || /pin|passcode|パスコード/i.test(
@@ -955,7 +964,6 @@ const DETECT_SCRIPT = `(() => {
   );
   // 承認待ちカードは #pending-list に並ぶ（MuseLinkの事実）。
   // ボタン判定が外れても、カードがあれば承認待ちとして扱う。
-  const pendingList = document.querySelector('#pending-list');
   // #pending-list には承認待ちが無いときの空状態メッセージ
   // （「承認待ちはありません」等）も子要素として入る。それをカードと
   // 数えると承認が無くても常時 pending になり、右上の承認バッジが
@@ -997,7 +1005,8 @@ const DETECT_SCRIPT = `(() => {
   let summary = '';
   for (let i = 0; i < 7 && el; i++) {
     el = el.parentElement;
-    if (!el) break;
+    // #pending-list の外（連携タスクのカード等）まではさかのぼらない
+    if (!el || (pendingList && !pendingList.contains(el))) break;
     const t = (el.innerText || '').trim().replace(/\\s+/g, ' ');
     if (t.length > 40 && t.length < 700) { summary = t; break; }
     if (t.length >= 700) break;
