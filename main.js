@@ -877,19 +877,31 @@ function approvalApiStateUrl() {
   } catch { return ''; }
 }
 function extractPendingFromState(data) {
-  // 形が変わっても拾えるよう、候補キーの配列を再帰的に探す。
+  // 数えるのはコマンドの承認待ち（pending_approvals）だけ（MuseLinkの事実）。
+  // v0.7.0 から同じ状態に連携タスクの承認待ち（pending_task_approvals）も
+  // 入る。連携タスクはピルで操作しないため、数えるとピルが開いては
+  // 「承認待ちなし」で閉じるのを繰り返してしまう。
   // 戻り値は {count, signature}。署名は内部の重複判定用でログに出さない。
+  const signatureOf = (list) => {
+    const ids = list.map((item) => (item && typeof item === 'object'
+      ? item.id || item.request_id || item.requestId || item.approval_id || item.job_id || ''
+      : '')).filter(Boolean);
+    return 'api:' + list.length + ':' + ids.join(',');
+  };
+  if (data && typeof data === 'object' && Array.isArray(data.pending_approvals)) {
+    const list = data.pending_approvals;
+    return { count: list.length, signature: list.length ? signatureOf(list) : '' };
+  }
+  // pending_approvals が無い形（MuseLinkの古い版や将来の変更）の予備：
+  // 候補キーの配列を再帰的に探す。連携タスク（task を含むキー）は除く。
   let best = null;
   const visit = (node, depth) => {
     if (!node || typeof node !== 'object' || depth > 4) return;
     if (Array.isArray(node)) return;
     for (const [key, value] of Object.entries(node)) {
-      if (Array.isArray(value) && /pending|request|approval/i.test(key)) {
+      if (Array.isArray(value) && /pending|request|approval/i.test(key) && !/task/i.test(key)) {
         if (!best || value.length > best.count) {
-          const ids = value.map((item) => (item && typeof item === 'object'
-            ? item.id || item.request_id || item.requestId || item.approval_id || item.job_id || ''
-            : '')).filter(Boolean);
-          best = { count: value.length, signature: 'api:' + value.length + ':' + ids.join(',') };
+          best = { count: value.length, signature: signatureOf(value) };
         }
       } else if (value && typeof value === 'object') {
         visit(value, depth + 1);

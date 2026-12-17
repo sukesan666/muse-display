@@ -79,6 +79,7 @@
   - 期限付き許可・セッションの一覧にも「許可を取り消す」ボタンがあり、許可の正規表現に一致する
   - v0.7.0 から、`#pending-list` の上に連携タスクの承認カード（`#task-pending-list`）が出る。ボタンは「拒否」→「受け入れる」（逆引き継ぎでは「送信を承認」）。PIN を設定していると全カードに PIN 欄が出る
   - そのため MuseDisplay の承認検知とピルの操作は、`#pending-list` の中だけを探す（画面全体を探すと、連携タスクや「許可を取り消す」を押してしまう）
+  - 状態 API（`/approval/api/state`）では、コマンドの承認待ちが `pending_approvals`、連携タスクの承認待ちが `pending_task_approvals`（v0.7.0〜）。`main.js` の API 監視（`extractPendingFromState`）は `pending_approvals` だけを数える（連携タスクを数えると、ピルが開いては閉じるのを繰り返す）
 - 設定ファイルの形式は `muse-connector/src-tauri/src/core/access.rs` の `AccessPolicy` を見る
 - 承認画面や設定の仕様が分からないときは、推測せずに MuseLink のソースを読む
 
