@@ -1,6 +1,8 @@
 'use strict';
 // 表示言語（renderer/i18n.js）。日本語の文言をそのまま渡すと、英語のときは訳を返す
 const t = (ja, vars) => window.i18n.t(ja, vars);
+// 音声入力の自動再開などより先に、メインプロセスへ表示言語を知らせる
+if (window.museDisplay && window.museDisplay.setLanguage) window.museDisplay.setLanguage(window.i18n.lang()).catch(() => {});
 const LABELS = {
   idle: '待機中',
   working: '作業中',
@@ -2402,7 +2404,10 @@ window.museDisplay.onVoiceInputEvent((ev) => {
     // モデルの初回ダウンロード等
     voiceInputStatusText = t('モデル準備中');
     renderVoiceInputBtn();
-    showVoiceInputInterim('🎤 ' + String(ev.text || ''), 0, true);
+    showVoiceInputInterim('🎤 ' + String(ev.text || ''));
+  } else if (ev.type === 'notice') {
+    // 起動後に知らせたいこと（英語なのに日本語専用のエンジン、など）。しばらく残す
+    showVoiceInputInterim('🎤 ' + String(ev.text || ''), 8000);
   } else if (ev.type === 'hypothesis') {
     if (voiceInputPausedForSpeech || voiceOutputPlaying()) return;
     noteVoiceActivity(); // VADが発話を検知したので無音タイマーを数え直す
@@ -2699,13 +2704,16 @@ renderStreamBtn();
 function escapeRegExp(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
-function applySpeechDictionary(text) {
+// english が true（英語の文）のときは、日本語へ読み替えるルール（例：MuseLink →
+// ミューズリンク）を使わない。かなが混ざると日本語の話者で読まれてしまうため
+function applySpeechDictionary(text, english = false) {
   if (!speechDictionary.length) return text;
   // 長い語から順に置換して部分一致の食い違いを防ぐ
   const rules = [...speechDictionary].sort((a, b) => b.from.length - a.from.length);
   let out = text;
   for (const rule of rules) {
     if (!rule.from) continue;
+    if (english && /[\u3040-\u30ff\u3400-\u9fff]/.test(rule.to)) continue;
     const isAscii = /^[A-Za-z0-9_.-]+$/.test(rule.from);
     const re = new RegExp(escapeRegExp(rule.from), isAscii ? 'gi' : 'g');
     out = out.replace(re, () => rule.to);
@@ -2721,7 +2729,7 @@ function cleanSpeechText(raw) {
   text = text.replace(/https?:\/\/\S+/g, english ? 'link omitted' : 'リンク省略');
   text = text.replace(/[A-Za-z]:\\[^\s、。）)]+/g, english ? 'path omitted' : 'パス省略');
   text = text.replace(/`([^`]+)`/g, '$1');
-  text = applySpeechDictionary(text);
+  text = applySpeechDictionary(text, english);
   text = text.replace(/[*_#>|~]/g, '');
   text = text.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}️]/gu, '');
   text = text.replace(/\s+/g, ' ').trim();

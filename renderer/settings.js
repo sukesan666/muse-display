@@ -621,10 +621,14 @@ $('btn-test').addEventListener('click', async () => {
   const generation = testGeneration;
   setStatus(t('試聴の音声を合成中…'));
   try {
+    // 英語表示では見本文も英語なので、「英語の文の話者」で読む（メイン画面と同じ決め方）
+    const english = window.i18n.lang() === 'en';
+    const voiceJa = voicesByEngine[speechEngine] || voiceSel.value || engineInfo()[3];
+    const voiceEn = voiceEnSel.value && voiceEnSel.value !== 'same' ? voiceEnSel.value : voiceJa;
     const payload = {
       engine: speechEngine,
       baseUrl: baseUrl(),
-      voiceId: voicesByEngine[speechEngine] || voiceSel.value || engineInfo()[3],
+      voiceId: english ? voiceEn : voiceJa,
       text: t('こんにちは。ミューズくんです。返信の読み上げテストだよ。'),
     };
     let result = await window.museDisplay.ttsSynthesize(payload);
@@ -633,7 +637,7 @@ $('btn-test').addEventListener('click', async () => {
       result = await window.museDisplay.ttsSynthesize({
         engine: 'google-tts',
         baseUrl: 'https://translate.googleapis.com',
-        voiceId: 'ja',
+        voiceId: english ? 'en-US' : 'ja',
         text: payload.text,
       });
     }

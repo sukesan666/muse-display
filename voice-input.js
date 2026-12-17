@@ -170,7 +170,10 @@ async function correctTextWithGemini(rawText, apiKey, { model, hints, lang } = {
   if (!apiKey) return { ok: false, error: 'no-key', text: input };
   const targetModel = GEMINI_CORRECT_MODELS.has(model) ? model : DEFAULT_CORRECT_MODEL;
   const cleanHints = String(hints || '').trim().slice(0, 500);
-  const instruction = (lang === 'en' ? [
+  // 英語用の指示は、英語を選んでいて文にかな・漢字が無いときだけ使う
+  // （日本語専用の ReazonSpeech の文に英語の指示を渡すと、英訳されかねない）
+  const english = lang === 'en' && !/[\u3040-\u30ff\u3400-\u9fff]/.test(input);
+  const instruction = (english ? [
     'You are a proofreader that fixes errors in English speech recognition output.',
     'Follow these rules strictly and output only the corrected text.',
     '- Fix misrecognized words, homophones and technical terms to fit the context.',
@@ -438,6 +441,7 @@ function createVoiceInput(send, userDataDir, getGeminiKey = () => '') {
           if (ev.type === 'ready' && paused) writeControl('pause');
           if (ev.type === 'segment') { transcribeSegment(ev, gen); continue; }
           send(ev);
+          if (ev.type === 'ready') noticeUnsupportedLanguage();
         }
       });
       child.stdin.on('error', () => {});
@@ -460,6 +464,14 @@ function createVoiceInput(send, userDataDir, getGeminiKey = () => '') {
       preparing = null;
       // ダウンロード中にエンジンが切り替わっていたら、新しい方で起動し直す
       if (wantOn && !proc && !restartTimer && gen !== generation) start();
+    }
+  }
+
+  // 英語を選んでいるのに日本語専用の ReazonSpeech を使っているときに知らせる。
+  // ready の直後に出す（先に出すと ready の「聞き取り中」で上書きされる）
+  function noticeUnsupportedLanguage() {
+    if (language === 'en' && engine === 'reazon') {
+      send({ type: 'notice', text: t('ReazonSpeech は日本語専用です。英語で話すときは Whisper か Gemini を選んでください') });
     }
   }
 
@@ -498,9 +510,6 @@ function createVoiceInput(send, userDataDir, getGeminiKey = () => '') {
         generation += 1;
         stopProcess();
       }
-      if (on && language === 'en' && engine === 'reazon') {
-        send({ type: 'status', text: t('ReazonSpeech は日本語専用です。英語で話すときは Whisper か Gemini を選んでください') });
-      }
       wantOn = Boolean(on);
       paused = false;
       if (wantOn) {
@@ -508,6 +517,7 @@ function createVoiceInput(send, userDataDir, getGeminiKey = () => '') {
         if (proc) {
           writeControl('resume');
           send({ type: 'ready' });
+          noticeUnsupportedLanguage();
         } else {
           start();
         }

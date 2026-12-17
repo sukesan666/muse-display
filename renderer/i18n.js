@@ -509,7 +509,8 @@
     const trimmed = original.trim();
     if (!trimmed) return original;
     const out = t(jaKeyOf(trimmed));
-    return out === trimmed ? original : original.replace(trimmed, out);
+    // 置き換え文の $ を特殊記号として解釈させないよう、関数で返す
+    return out === trimmed ? original : original.replace(trimmed, () => out);
   }
   function applyDom(rootEl) {
     if (!originalText || typeof document === 'undefined') return;
