@@ -24,6 +24,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const https = require('https');
 const path = require('path');
+const { t } = require('./renderer/i18n');
 
 const MODEL_NAME = 'sherpa-onnx-zipformer-ja-reazonspeech-2024-08-01';
 // 公式アーカイブ（.tar.bz2）は fp32 も含んで約713MBあるため、必要な
@@ -128,11 +129,13 @@ async function geminiPost(url, apiKey, body) {
   }
 }
 
-async function transcribeWithGemini(wavBase64, apiKey) {
+// lang は ja / en（BCP-47 の ja-JP / en-US にして渡す）
+async function transcribeWithGemini(wavBase64, apiKey, lang = 'ja') {
+  const languageCode = lang === 'en' ? 'en-US' : 'ja-JP';
   const viaInteractions = () => geminiPost(`${GEMINI_API}/interactions`, apiKey, {
     model: GEMINI_MODEL,
     input: [{ type: 'audio', data: wavBase64, mime_type: 'audio/wav' }],
-    generation_config: { transcription_config: { language_codes: ['ja-JP'], mode: 'smart' } },
+    generation_config: { transcription_config: { language_codes: [languageCode], mode: 'smart' } },
   });
   const viaGenerateContent = () => geminiPost(
     `${GEMINI_API}/models/${GEMINI_MODEL}:generateContent`, apiKey, {
@@ -161,13 +164,21 @@ async function transcribeWithGemini(wavBase64, apiKey) {
 const GEMINI_CORRECT_MODELS = new Set(['gemini-2.5-flash-lite', 'gemini-2.5-flash']);
 const DEFAULT_CORRECT_MODEL = 'gemini-2.5-flash-lite';
 
-async function correctTextWithGemini(rawText, apiKey, { model, hints } = {}) {
+async function correctTextWithGemini(rawText, apiKey, { model, hints, lang } = {}) {
   const input = String(rawText || '').trim();
   if (!input) return { ok: true, text: '' };
   if (!apiKey) return { ok: false, error: 'no-key', text: input };
   const targetModel = GEMINI_CORRECT_MODELS.has(model) ? model : DEFAULT_CORRECT_MODEL;
   const cleanHints = String(hints || '').trim().slice(0, 500);
-  const instruction = [
+  const instruction = (lang === 'en' ? [
+    'You are a proofreader that fixes errors in English speech recognition output.',
+    'Follow these rules strictly and output only the corrected text.',
+    '- Fix misrecognized words, homophones and technical terms to fit the context.',
+    '- Add appropriate punctuation and capitalization.',
+    '- Remove filler words such as "um", "uh" and "you know".',
+    '- Do not change the speaker\'s meaning. Do not answer questions, explain, add a preface or wrap the text in quotes.',
+    cleanHints ? `- Hints for frequently used words and proper nouns (prefer these): ${cleanHints}` : '',
+  ] : [
     'あなたは日本語の音声認識結果の誤変換を補正する校正器です。',
     '以下のルールを厳守し、補正後のテキストのみを出力してください。',
     '- 誤変換・同音異義語・英単語や技術用語のカタカナ化を文脈に合わせて自然に修正する。',
@@ -175,7 +186,7 @@ async function correctTextWithGemini(rawText, apiKey, { model, hints } = {}) {
     '- 「えーと」「あのー」などの不要なフィラーは取り除く。',
     '- 話者の意図や意味を変えない。質問に回答したり、説明・前置き・引用符を付けたりしない。',
     cleanHints ? `- よく使う単語・固有名詞のヒント（優先して使う）：${cleanHints}` : '',
-  ].filter(Boolean).join('\n');
+  ]).filter(Boolean).join('\n');
 
   const postCorrect = async (includeThinkingConfig) => {
     const controller = new AbortController();
@@ -231,11 +242,17 @@ const DEFAULT_ENGINE = 'reazon';
 function download(url, dest, onProgress) {
   return new Promise((resolve, reject) => {
     const request = (target, redirects) => {
-      https.get(target, { headers: { 'User-Agent': 'MuseDisplay' } }, (res) => {
+      // 例外は reject にする（メインプロセスで投げるとエラーのダイアログで止まる）
+      let req;
+      try {
+        req = https.get(target, { headers: { 'User-Agent': 'MuseDisplay' } }, (res) => {
         if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
           res.resume();
-          if (redirects >= 5) { reject(new Error('リダイレクトが多すぎます')); return; }
-          request(res.headers.location, redirects + 1);
+          if (redirects >= 5) { reject(new Error(t('リダイレクトが多すぎます'))); return; }
+          // 転送先は相対パスのこともある（Hugging Face 等）。元の URL を基準に直す
+          let next;
+          try { next = new URL(res.headers.location, target).toString(); } catch (err) { reject(err); return; }
+          request(next, redirects + 1);
           return;
         }
         if (res.statusCode !== 200) {
@@ -263,7 +280,11 @@ function download(url, dest, onProgress) {
         });
         out.on('error', reject);
         res.on('error', reject);
-      }).on('error', reject);
+        });
+        req.on('error', reject);
+      } catch (err) {
+        reject(err);
+      }
     };
     request(url, 0);
   });
@@ -276,6 +297,7 @@ function createVoiceInput(send, userDataDir, getGeminiKey = () => '') {
   const vadPath = path.join(modelsRoot, 'silero_vad.onnx');
 
   let engine = DEFAULT_ENGINE;
+  let language = 'ja'; // 認識する言語（ja / en）
   let generation = 0; // エンジン切替で増やし、古い起動処理を無効化する
   let proc = null;
   let wantOn = false;
@@ -294,11 +316,11 @@ function createVoiceInput(send, userDataDir, getGeminiKey = () => '') {
       if (gen !== generation || !wantOn) return;
       const apiKey = getGeminiKey();
       if (!apiKey) {
-        send({ type: 'error', error: 'no-key', message: 'Gemini APIキーが設定されていません' });
+        send({ type: 'error', error: 'no-key', message: t('Gemini APIキーが設定されていません') });
         return;
       }
       try {
-        const text = await transcribeWithGemini(String(ev.wav || ''), apiKey);
+        const text = await transcribeWithGemini(String(ev.wav || ''), apiKey, language);
         if (gen !== generation || !wantOn) return;
         if (text) send({ type: 'final', text });
       } catch (err) {
@@ -332,7 +354,7 @@ function createVoiceInput(send, userDataDir, getGeminiKey = () => '') {
     if (modelsReady()) return;
     fs.mkdirSync(modelsRoot, { recursive: true });
     if (!fs.existsSync(vadPath)) {
-      send({ type: 'status', text: '音声認識モデルをダウンロードしています（VAD）' });
+      send({ type: 'status', text: t('音声認識モデルをダウンロードしています（VAD）') });
       await download(VAD_URL, vadPath);
     }
     const cfg = engineConfig();
@@ -340,13 +362,13 @@ function createVoiceInput(send, userDataDir, getGeminiKey = () => '') {
     for (const [file, remote] of cfg.files) {
       const dest = path.join(modelDir(), file);
       if (modelFileExists(file)) continue;
-      const label = `${cfg.label}モデルをダウンロードしています（${cfg.sizeLabel}、初回だけ）`;
+      const label = t('{name}モデルをダウンロードしています（{size}、初回だけ）', { name: cfg.label, size: t(cfg.sizeLabel) });
       send({ type: 'status', text: `${label} ${file} 0%` });
       await download(`${cfg.base}/${remote}`, dest, (pct) => {
         send({ type: 'status', text: `${label} ${file} ${pct}%` });
       });
     }
-    if (!modelsReady()) throw new Error('モデルファイルが揃いませんでした');
+    if (!modelsReady()) throw new Error(t('モデルファイルが揃いませんでした'));
   }
 
   function workerScriptPath() {
@@ -377,6 +399,7 @@ function createVoiceInput(send, userDataDir, getGeminiKey = () => '') {
     if (!wantOn || proc || preparing) return;
     const gen = generation;
     const startEngine = engine;
+    const startLang = language;
     preparing = (async () => {
       try {
         await ensureModels();
@@ -389,7 +412,7 @@ function createVoiceInput(send, userDataDir, getGeminiKey = () => '') {
       const startedAt = Date.now();
       let child;
       try {
-        child = spawn(process.execPath, [workerScriptPath(), startEngine, modelDir(), vadPath], {
+        child = spawn(process.execPath, [workerScriptPath(), startEngine, modelDir(), vadPath, startLang], {
           windowsHide: true,
           stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
           env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
@@ -462,11 +485,21 @@ function createVoiceInput(send, userDataDir, getGeminiKey = () => '') {
       stopProcess();
       if (wantOn) start();
     },
-    setOn(on, nextEngine) {
+    // nextLang（ja / en）が変わったとき、Whisper はワーカーの起動時に言語を
+    // 決めるので起動し直す。Gemini は送るたびに言語を渡すので起動し直さない
+    setOn(on, nextEngine, nextLang) {
+      const langChanged = (nextLang === 'en' || nextLang === 'ja') && nextLang !== language;
+      if (langChanged) language = nextLang;
       if (ENGINES[nextEngine] && nextEngine !== engine) {
         engine = nextEngine;
         generation += 1;
         stopProcess();
+      } else if (langChanged && engine === 'whisper-turbo') {
+        generation += 1;
+        stopProcess();
+      }
+      if (on && language === 'en' && engine === 'reazon') {
+        send({ type: 'status', text: t('ReazonSpeech は日本語専用です。英語で話すときは Whisper か Gemini を選んでください') });
       }
       wantOn = Boolean(on);
       paused = false;

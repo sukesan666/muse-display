@@ -1,4 +1,6 @@
 'use strict';
+// 表示言語（renderer/i18n.js）。日本語の文言をそのまま渡すと、英語のときは訳を返す
+const t = (ja, vars) => window.i18n.t(ja, vars);
 const LABELS = {
   idle: '待機中',
   working: '作業中',
@@ -28,7 +30,6 @@ const iconModeBtn = document.getElementById('btn-icon-mode');
 const iconModeExitBtn = document.getElementById('btn-icon-mode-exit');
 const iconModeVideoEl = document.getElementById('icon-mode-video');
 const windowButtonsEl = document.getElementById('window-buttons');
-const buttonsFoldBtn = document.getElementById('btn-buttons-fold');
 const iconModeImageEl = document.getElementById('icon-mode-image');
 
 // ---- 承認音（同梱の音声ファイル） ----
@@ -43,9 +44,9 @@ function selectedNotificationSoundId() {
 function notificationSoundLabel() {
   const id = selectedNotificationSoundId();
   const bundled = NOTIFICATION_SOUNDS.find((s) => s.id === id);
-  if (bundled) return bundled.label;
+  if (bundled) return t(bundled.label);
   if (id.startsWith('custom:')) return id.slice('custom:'.length);
-  return '「承認お願いします」（音声）';
+  return t('「承認お願いします」（音声）');
 }
 async function applyNotificationSound() {
   const id = selectedNotificationSoundId();
@@ -82,8 +83,8 @@ function renderSoundBtn() {
   soundBtn.textContent = soundMuted ? '🔇' : '🔊';
   soundBtn.classList.toggle('active', !soundMuted);
   soundBtn.title = soundMuted
-    ? '通知音：オフ（クリックでオン）'
-    : `通知音：オン（${notificationSoundLabel()}／音量${notificationVolumePercent()}%、クリックでオフ。種類・音量は設定の音声タブ）`;
+    ? t('通知音：オフ（クリックでオン）')
+    : t('通知音：オン（{sound}／音量{volume}%、クリックでオフ。種類・音量は設定の音声タブ）', { sound: notificationSoundLabel(), volume: notificationVolumePercent() });
 }
 async function playApprovalSound() {
   if (soundMuted) return;
@@ -119,9 +120,13 @@ let chatZoomPercent = (() => {
   if (!Number.isFinite(saved) || saved <= 0) return 100;
   return Math.min(CHAT_ZOOM_MAX, Math.max(CHAT_ZOOM_MIN, Math.round(saved / CHAT_ZOOM_STEP) * CHAT_ZOOM_STEP));
 })();
+// ミニモード中は、裏のチャットを縮小表示にして入力欄が画面内に収まるようにする
+// （収まらないと音声入力の文字を入れられない）。renderIconMode が切り替える。
+const CHAT_ZOOM_MINI_FACTOR = 0.4;
+let chatZoomMiniMode = false;
 function applyChatZoom() {
   try {
-    chatWebview.setZoomFactor(chatZoomPercent / 100);
+    chatWebview.setZoomFactor(chatZoomMiniMode ? CHAT_ZOOM_MINI_FACTOR : chatZoomPercent / 100);
   } catch {
     // WebView準備前などは dom-ready / did-finish-load で再適用する
   }
@@ -159,9 +164,9 @@ let folderDropdownOpen = false;
 let folderDropdownRequest = 0;
 function folderPermissionLabel(item) {
   if (!item || !item.muselink) return '';
-  const parts = [['search', '検'], ['read', '読'], ['write', '書'], ['exec', '実']]
+  const parts = [['search', t('検')], ['read', t('読')], ['write', t('書')], ['exec', t('実')]]
     .filter(([key]) => item[key]).map(([, label]) => label);
-  return parts.length ? parts.join('・') : '権限なし';
+  return parts.length ? parts.join(t('・')) : t('権限なし');
 }
 function closeFolderDropdown() {
   folderDropdownOpen = false;
@@ -178,7 +183,7 @@ function folderDropdownFooter() {
   openBtn.type = 'button';
   openBtn.className = 'folder-dropdown-footer';
   openBtn.setAttribute('role', 'menuitem');
-  openBtn.textContent = 'MuseLinkを開く';
+  openBtn.textContent = t('MuseLinkを開く');
   openBtn.addEventListener('click', () => {
     closeFolderDropdown();
     if (window.museDisplay.openMuseLink) window.museDisplay.openMuseLink().catch(() => {});
@@ -189,14 +194,14 @@ function renderFolderDropdown(result) {
   const nodes = [];
   const title = document.createElement('div');
   title.className = 'folder-dropdown-title';
-  title.textContent = '登録フォルダー（クリックでパスをチャットへ）';
+  title.textContent = t('登録フォルダー（クリックでパスをチャットへ）');
   nodes.push(title);
   const items = result && Array.isArray(result.items) ? result.items : [];
   if (!items.length) {
     const empty = document.createElement('div');
     empty.className = 'folder-dropdown-empty';
     const error = result && result.muselink && result.muselink.error;
-    empty.textContent = error || '登録フォルダーがありません。追加はMuseLink側で行ってください。';
+    empty.textContent = error || t('登録フォルダーがありません。追加はMuseLink側で行ってください。');
     nodes.push(empty);
   }
   for (const item of items) {
@@ -207,11 +212,11 @@ function renderFolderDropdown(result) {
     btn.type = 'button';
     btn.className = 'folder-dropdown-item';
     btn.setAttribute('role', 'menuitem');
-    btn.title = item.path + '\nクリックでチャット入力欄へ入れる';
+    btn.title = item.path + t('\nクリックでチャット入力欄へ入れる');
     const nameRow = document.createElement('span');
     nameRow.className = 'folder-dropdown-name';
     const name = document.createElement('span');
-    name.textContent = '📁 ' + (item.name || item.path) + (item.exists ? '' : '（見つかりません）');
+    name.textContent = '📁 ' + (item.name || item.path) + (item.exists ? '' : t('（見つかりません）'));
     nameRow.append(name);
     const perm = folderPermissionLabel(item);
     if (perm) {
@@ -235,7 +240,7 @@ function renderFolderDropdown(result) {
       openBtn.className = 'folder-dropdown-open';
       openBtn.setAttribute('role', 'menuitem');
       openBtn.textContent = '📂';
-      openBtn.title = 'エクスプローラーで開く\n' + item.path;
+      openBtn.title = t('エクスプローラーで開く\n') + item.path;
       openBtn.addEventListener('click', (event) => {
         event.stopPropagation();
         closeFolderDropdown();
@@ -259,7 +264,7 @@ async function toggleFolderDropdown() {
   foldersBtn.setAttribute('aria-expanded', 'true');
   const loading = document.createElement('div');
   loading.className = 'folder-dropdown-empty';
-  loading.textContent = '読み込み中…';
+  loading.textContent = t('読み込み中…');
   folderDropdown.replaceChildren(loading);
   folderDropdown.hidden = false;
   let result = null;
@@ -310,100 +315,14 @@ approvalBtn.addEventListener('click', () => {
   if (window.museDisplay.openApprovalFloat) window.museDisplay.openApprovalFloat().catch(() => {});
 });
 
-// ---- 右側アイコンウィンドウの畳む／広げる ----
-// 畳むと細い帯になり、帯を1回クリックすると広がる。畳んだときの
-// 長さ（高さ）は広げたときと同じにするため、畳む直前の高さを固定する。
-// 状態と高さは保存し、次回起動時も同じ形で開く。
-function setButtonsFolded(folded, savedHeight) {
-  if (folded) {
-    const height = savedHeight || windowButtonsEl.offsetHeight;
-    if (height > 0) {
-      windowButtonsEl.style.height = `${height}px`;
-      localStorage.setItem('museDisplayButtonsFoldedHeight', String(height));
-    }
-    closeFolderDropdown();
-  } else {
-    windowButtonsEl.style.height = '';
-  }
-  windowButtonsEl.classList.toggle('folded', folded);
-  buttonsFoldBtn.textContent = folded ? '›' : '‹';
-  buttonsFoldBtn.title = folded
-    ? 'アイコンウィンドウを広げる'
-    : 'アイコンウィンドウを畳む';
-  buttonsFoldBtn.setAttribute('aria-expanded', folded ? 'false' : 'true');
-  localStorage.setItem('museDisplayButtonsFolded', folded ? '1' : '0');
-}
-buttonsFoldBtn.addEventListener('click', () => {
-  setButtonsFolded(!windowButtonsEl.classList.contains('folded'));
-});
-if (localStorage.getItem('museDisplayButtonsFolded') === '1') {
-  const savedHeight = Number(localStorage.getItem('museDisplayButtonsFoldedHeight'));
-  setButtonsFolded(true, Number.isFinite(savedHeight) && savedHeight > 0 ? savedHeight : 0);
-}
-
-// ---- アイコンウィンドウ（メインウィンドウ左外の別ウィンドウ）との同期 ----
-// ボタン列の実体と処理はこのメイン画面に置いたまま（表示だけ隠す）、
-// 外側ウィンドウへ状態を送り、外側のクリックをここのボタンへ転送する。
-// 音声入力・読み上げ等の既存処理には触らない。
-const ICON_WINDOW_BUTTON_IDS = [
-  'btn-buttons-fold', 'btn-health', 'btn-approval',
-  'btn-speech-toggle', 'btn-speech-stop', 'btn-speech-skip', 'btn-speech-replay',
-  'btn-voice-input', 'btn-stream', 'btn-folders', 'btn-icon-mode', 'btn-settings',
-  'btn-sound', 'btn-pin', 'btn-reload', 'btn-browser',
-  'btn-min', 'btn-max', 'btn-close',
-];
-let lastIconWindowStateJson = '';
-function sendIconWindowState(force = false) {
-  if (!window.museDisplay.sendIconWindowState) return;
-  const buttons = {};
-  for (const id of ICON_WINDOW_BUTTON_IDS) {
-    const el = document.getElementById(id);
-    if (!el) continue;
-    buttons[id] = {
-      // 承認（バッジ付き）とアイコンモード（画像付き）は文字を送らない
-      text: id === 'btn-approval' || id === 'btn-icon-mode' ? '' : el.textContent,
-      title: el.title || '',
-      active: el.classList.contains('active'),
-      listening: el.classList.contains('listening'),
-      alert: el.classList.contains('alert'),
-      ariaPressed: el.getAttribute('aria-pressed'),
-      ariaExpanded: el.getAttribute('aria-expanded'),
-    };
-  }
-  const state = {
-    folded: windowButtonsEl.classList.contains('folded'),
-    badgeHidden: approvalBadge.hidden,
-    buttons,
-  };
-  const json = JSON.stringify(state);
-  if (!force && json === lastIconWindowStateJson) return;
-  lastIconWindowStateJson = json;
-  window.museDisplay.sendIconWindowState(state).catch(() => {});
-}
-if (window.museDisplay.onIconWindowAction) {
-  window.museDisplay.onIconWindowAction((action) => {
-    if (action === 'drag-handle-dblclick') {
-      document.getElementById('drag-handle').dispatchEvent(new MouseEvent('dblclick'));
-    } else if (ICON_WINDOW_BUTTON_IDS.includes(action)) {
-      const el = document.getElementById(action);
-      if (el) el.click();
-    } else {
-      return;
-    }
-    // クリックで変わった状態（畳む／バッジ／オン・オフ等）をすぐ外側へ返す
-    setTimeout(() => sendIconWindowState(true), 50);
-    setTimeout(() => sendIconWindowState(true), 400);
+// ---- トレイのメニュー・ショートカットキーからのボタン操作 ----
+// ボタン列（#window-buttons、表示はしない）のボタンを押したのと同じ扱いにする。
+if (window.museDisplay.onWindowButtonPress) {
+  window.museDisplay.onWindowButtonPress((id) => {
+    const el = typeof id === 'string' ? document.getElementById(id) : null;
+    if (el && windowButtonsEl.contains(el)) el.click();
   });
 }
-// 状態変化は監視＋定期確認の両方で拾う（取りこぼしで外側が古くならないよう）
-try {
-  const iconWindowObserver = new MutationObserver(() => sendIconWindowState());
-  iconWindowObserver.observe(windowButtonsEl, {
-    attributes: true, childList: true, subtree: true, characterData: true,
-  });
-} catch { /* 定期確認だけでも同期できる */ }
-setInterval(() => sendIconWindowState(), 500);
-sendIconWindowState(true);
 
 // ---- 許可フォルダーのパスをチャット入力欄へ反映 ----
 // フォルダーフロートで選んだパスを、チャットWebViewの入力欄の
@@ -415,8 +334,8 @@ const CHAT_INSERT_SCRIPT = (text, addSpacing = true) => `(() => {
     if (!el || el.disabled || el.readOnly) return false;
     if (el.closest('[hidden], [aria-hidden="true"]')) return false;
     const rect = el.getBoundingClientRect();
-    if (rect.width < 80 || rect.height < 16) return false;
-    if (rect.bottom < 0 || rect.top > innerHeight) return false;
+    if (rect.width < 30 || rect.height < 16) return false;
+    if (rect.bottom < 0 || rect.top > innerHeight + 400) return false;
     const style = getComputedStyle(el);
     if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) return false;
     if (el.closest('header, nav, [role="navigation"], [role="banner"]')) return false;
@@ -487,8 +406,8 @@ const CHAT_FOCUS_SCRIPT = `(() => {
     if (!el || el.disabled || el.readOnly) return false;
     if (el.closest('[hidden], [aria-hidden="true"]')) return false;
     const rect = el.getBoundingClientRect();
-    if (rect.width < 80 || rect.height < 16) return false;
-    if (rect.bottom < 0 || rect.top > innerHeight) return false;
+    if (rect.width < 30 || rect.height < 16) return false;
+    if (rect.bottom < 0 || rect.top > innerHeight + 400) return false;
     const style = getComputedStyle(el);
     if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) return false;
     if (el.closest('header, nav, [role="navigation"], [role="banner"]')) return false;
@@ -587,8 +506,8 @@ async function insertTextToChat(rawPath) {
     try { await window.museDisplay.copyFolderPath(target); } catch { /* 無視 */ }
     if (window.museDisplay.notifyStatus) {
       window.museDisplay.notifyStatus({
-        title: 'Muse 入力文',
-        body: 'チャット入力欄へ入れられなかったため、コピーしました。貼り付けてください: ' + target,
+        title: t('Muse 入力文'),
+        body: t('チャット入力欄へ入れられなかったため、コピーしました。貼り付けてください: ') + target,
       }).catch(() => {});
     }
   }
@@ -918,6 +837,11 @@ function renderIconMode() {
     else iconModeVideoEl.pause();
   }
   document.body.classList.toggle('icon-mode', iconMode);
+  // ミニモードでは裏のチャットを縮小表示にして、入力欄が画面内に収まるようにする
+  // （収まらないと音声入力の文字を入れられない）
+  // （倍率の実体は applyChatZoom。再読み込み時の再適用でも縮小のままにするため）
+  chatZoomMiniMode = iconMode;
+  applyChatZoom();
   iconModeBtn.classList.toggle('active', iconMode);
   iconModeBtn.setAttribute('aria-pressed', String(iconMode));
 }
@@ -928,10 +852,17 @@ async function setIconMode(enabled) {
     iconMode = Boolean(enabled);
   }
   renderIconMode();
-  if (iconMode) refreshStatus();
+  if (iconMode) {
+    refreshStatus();
+    // ミニモードではマイク入れっぱなしをオンにする（配信中モードの間は除く）
+    const streaming = localStorage.getItem('museDisplayStreamMode') === '1';
+    if (!streaming && typeof setVoiceInputOn === 'function') setVoiceInputOn(true);
+  }
+  if (typeof pushBubbleState === 'function') pushBubbleState(true);
 }
 iconModeBtn.addEventListener('click', () => setIconMode(true));
 iconModeExitBtn.addEventListener('click', () => setIconMode(false));
+if (window.museDisplay.onBubbleReturn) window.museDisplay.onBubbleReturn(() => setIconMode(false));
 iconModeEl.addEventListener('dblclick', (event) => {
   if (event.target !== iconModeExitBtn) setIconMode(false);
 });
@@ -939,7 +870,7 @@ function renderIconModeStatus(state, message) {
   // 承認待ちを検知している間は、status.json よりそちらを優先して出す
   const shownState = approvalPending ? 'waiting_approval' : state;
   iconModeEl.dataset.state = shownState; // 動きの速さ・揺れをCSS側で切り替える
-  iconModeStateEl.textContent = LABELS[shownState] || LABELS.idle;
+  iconModeStateEl.textContent = t(LABELS[shownState] || LABELS.idle);
   iconModeMessageEl.textContent = message || '';
 }
 let approvalPending = false; // 承認コンソール側で検知した承認待ち
@@ -974,7 +905,7 @@ async function refreshStatus() {
   if (window.museDisplay.notifyStatus) {
     window.museDisplay
       .notifyStatus({
-        title: 'Muse ' + LABELS[state],
+        title: 'Muse ' + t(LABELS[state]),
         body: message,
         state,
         updatedAt: fileStatus.updatedAt || '',
@@ -1095,7 +1026,7 @@ const CHAT_INPUT_RECT_SCRIPT = `(() => {
   const els = [...document.querySelectorAll('textarea, [contenteditable="true"], [role="textbox"]')]
     .filter((el) => {
       const rect = el.getBoundingClientRect();
-      if (rect.width < 80 || rect.height < 16) return false;
+      if (rect.width < 30 || rect.height < 16) return false;
       const style = getComputedStyle(el);
       if (style.visibility === 'hidden' || style.display === 'none') return false;
       return !el.closest('header, nav, aside, [role="navigation"], [role="banner"]');
@@ -1110,7 +1041,8 @@ const CHAT_INPUT_RECT_SCRIPT = `(() => {
     box = node;
   }
   const r = box.getBoundingClientRect();
-  return { top: r.top, left: r.left, width: r.width, innerWidth: window.innerWidth, innerHeight: window.innerHeight };
+  return { top: r.top, left: r.left, width: r.width,
+    innerWidth: window.innerWidth, innerHeight: window.innerHeight };
 })()`;
 let lastChatInputLayoutKey = '';
 async function reportChatInputLayout() {
@@ -1134,11 +1066,86 @@ async function reportChatInputLayout() {
       };
     }
   }
+  positionVoiceOverlay(rect);
   const key = JSON.stringify(layout);
   if (key === lastChatInputLayoutKey) return;
   lastChatInputLayoutKey = key;
   try { await window.museDisplay.setChatInputLayout(layout); } catch { /* 位置が分からなくても既定位置に出る */ }
 }
+
+// 入力欄の枠の上に🎤などのボタン列を重ねる。
+function positionVoiceOverlay(rect) {
+  const btn = document.getElementById('btn-voice-input-overlay');
+  if (!btn) return;
+  // 入力欄が一時的に見つからないとき（muse.ai のマイク録音中は textarea が消える、
+  // 読み込み中など）は、ボタン列を前の位置のまま残す。一部だけ隠すと、
+  // 録音中に🎤（入れっぱなしのオフ）を押せなくなる。
+  if (!rect || !(rect.innerWidth > 0) || !(rect.innerHeight > 0)) return;
+  const zoomX = chatWebview.clientWidth / rect.innerWidth;
+  const zoomY = chatWebview.clientHeight / rect.innerHeight;
+  if (!Number.isFinite(zoomX) || !Number.isFinite(zoomY) || zoomX <= 0 || zoomY <= 0) return;
+  // ボタン列はメッセージ入力欄の枠の上に1列で貼り付ける。
+  // 入力欄が2列分に伸びても枠の上端に追従する。掴んで動かした分は足す。
+  const micLeft = Math.round(rect.left * zoomX + 50);
+  const micTop = Math.round(Math.max(4, rect.top * zoomY - 46));
+  const off = (el) => (window.__overlayOffsets && window.__overlayOffsets[el.id || el.dataset.target]) || { x: 0, y: 0 };
+  btn.style.left = (micLeft + off(btn).x) + 'px';
+  btn.style.top = (micTop + off(btn).y) + 'px';
+  btn.hidden = false;
+  const approvalBtn = document.getElementById('btn-approval-overlay');
+  if (approvalBtn) {
+    // 承認ボタンは🎤の左隣
+    const approvalLeft = micLeft - 42 + off(approvalBtn).x;
+    const approvalTop = micTop + off(approvalBtn).y;
+    approvalBtn.style.left = Math.round(Math.max(4, Math.min(approvalLeft, chatWebview.clientWidth - 42))) + 'px';
+    approvalBtn.style.top = Math.round(Math.max(4, Math.min(approvalTop, chatWebview.clientHeight - 42))) + 'px';
+    approvalBtn.hidden = false;
+    const badge = document.getElementById('approval-overlay-badge');
+    if (badge) badge.hidden = approvalBadge.hidden;
+  }
+  const tidyBtn = document.getElementById('btn-tidy-overlay');
+  if (tidyBtn) {
+    // 整頓ボタンは承認ボタンの左隣
+    tidyBtn.style.left = Math.round(Math.max(4, micLeft - 84 + off(tidyBtn).x)) + 'px';
+    tidyBtn.style.top = (micTop + off(tidyBtn).y) + 'px';
+    tidyBtn.hidden = false;
+  }
+  const stopBtn = document.getElementById('btn-speech-stop-overlay');
+  if (stopBtn) {
+    stopBtn.style.left = (micLeft + 42 + off(stopBtn).x) + 'px';
+    stopBtn.style.top = (micTop + off(stopBtn).y) + 'px';
+    stopBtn.hidden = false;
+  }
+  // 読み上げ停止の右に、ボタン列（表示しない #window-buttons）の代わりのボタンを並べる
+  const overlayBtns = document.querySelectorAll('.overlay-btn');
+  // 承認・🎤・⏹を含めて1列に並べる
+  const perRow = overlayBtns.length + 3;
+  overlayBtns.forEach((overlayBtn, index) => {
+    const pos = index + 3;
+    const col = pos % perRow;
+    const row = Math.floor(pos / perRow);
+    overlayBtn.style.left = (micLeft - 42 + col * 42 + off(overlayBtn).x) + 'px';
+    overlayBtn.style.top = (micTop + row * 42 + off(overlayBtn).y) + 'px';
+    overlayBtn.hidden = false;
+    const target = document.getElementById(overlayBtn.dataset.target);
+    if (target) {
+      overlayBtn.classList.toggle('active', target.classList.contains('active'));
+      overlayBtn.title = target.title || overlayBtn.title;
+    }
+  });
+  // マイクレベルの表示も入力欄の枠の上（ボタン列の上）に貼り付ける。
+  // ドラッグで動かした保存位置があるときはそちらを優先する。
+  const interim = document.getElementById('voice-input-interim');
+  if (interim && !interim.hidden && !document.body.classList.contains('icon-mode') && !localStorage.getItem('museDisplayVoiceInputInterimPos')) {
+    const inputLeft = rect.left * zoomX;
+    const inputRight = (rect.left + rect.width) * zoomX;
+    interim.style.left = Math.round((inputLeft + inputRight) / 2) + 'px';
+    interim.style.top = 'auto';
+    interim.style.bottom = Math.round(chatWebview.clientHeight - (rect.top * zoomY - 52)) + 'px';
+    interim.style.transform = 'translateX(-50%)';
+  }
+}
+setInterval(() => { reportChatInputLayout().catch(() => {}); }, 1000);
 
 // executeJavaScript が返ってこないと検知が止まったままになるため、
 // 時間切れで次回に回す（承認ピルが出なくなる原因の一つ）。
@@ -1282,8 +1289,9 @@ const CHAT_DETECT_SCRIPT = `(() => {
     '送信', '停止', '添付', '音声入力', '新しいチャット', '設定', 'ライブラリ',
     'コピー', '再生成', '編集', '削除', '共有', 'Send', 'Stop', 'Attach',
     'New chat', 'Settings', 'Library', 'Copy', 'Regenerate', 'Edit', 'Delete', 'Share',
+    'Voice input',
   ]);
-  const CONFIRM_RE = /^(許可|承認|拒否|はい|いいえ|実行する|実行しない|キャンセル|OK|Yes|No|Allow|Approve|Deny|Reject|Cancel)$/i;
+  const CONFIRM_RE = /^(許可|承認|拒否|はい|いいえ|実行する|実行しない|キャンセル|OK|Yes|No|Allow|Approve|Deny|Reject|Cancel|Run|Don't run|Do not run)$/i;
   const candidates = [];
   for (const el of document.querySelectorAll('button, [role="button"], [role="radio"], [role="option"]')) {
     const text = norm(el.innerText || el.textContent);
@@ -1419,17 +1427,18 @@ async function detectChatPromptInner() {
 // 前回スナップショットとの差分（新しく増えた分）が安定したら読み上げる。
 // 起動直後の既存返信・チャット切替時の履歴は基準化して読まない。
 const SPEECH_ENGINES = [
-  ['edge-tts', 'Microsoft Edge TTS（無料）', 'https://speech.platform.bing.com', 'ja-JP-NanamiNeural'],
-  ['google-tts', 'Google TTS（無料）', 'https://translate.googleapis.com', 'ja'],
-  ['voicevox', 'VOICEVOX', 'http://127.0.0.1:50021', '0'],
-  ['voicevox-nemo', 'VOICEVOX Nemo', 'http://127.0.0.1:50121', '0'],
-  ['aivisspeech', 'AivisSpeech', 'http://127.0.0.1:10101', '0'],
-  ['sharevox', 'SHAREVOX', 'http://127.0.0.1:50025', '0'],
-  ['coeiroink', 'COEIROINK (v2)', 'http://127.0.0.1:50032', ''],
-  ['style-bert-vits2', 'Style-Bert-VITS2', 'http://127.0.0.1:5000', '0::0::Neutral'],
-  ['voiceger', 'Voiceger', 'http://127.0.0.1:9880', 'gpt::ja'],
-  ['kokoro', 'Kokoro TTS', 'http://127.0.0.1:8880/v1', 'jf_alpha'],
-  ['openai-tts', 'OpenAI TTS（有料）', 'https://api.openai.com/v1', 'tts-1::nova'],
+  // [id, 表示名, 既定の接続先, 既定の話者, 英語の文の既定の話者（'' は同じ話者で読む）]
+  ['edge-tts', 'Microsoft Edge TTS（無料）', 'https://speech.platform.bing.com', 'ja-JP-NanamiNeural', 'en-US-AvaMultilingualNeural'],
+  ['google-tts', 'Google TTS（無料）', 'https://translate.googleapis.com', 'ja', 'en-US'],
+  ['voicevox', 'VOICEVOX', 'http://127.0.0.1:50021', '0', ''],
+  ['voicevox-nemo', 'VOICEVOX Nemo', 'http://127.0.0.1:50121', '0', ''],
+  ['aivisspeech', 'AivisSpeech', 'http://127.0.0.1:10101', '0', ''],
+  ['sharevox', 'SHAREVOX', 'http://127.0.0.1:50025', '0', ''],
+  ['coeiroink', 'COEIROINK (v2)', 'http://127.0.0.1:50032', '', ''],
+  ['style-bert-vits2', 'Style-Bert-VITS2', 'http://127.0.0.1:5000', '0::0::Neutral', ''],
+  ['voiceger', 'Voiceger', 'http://127.0.0.1:9880', 'gpt::ja', 'gpt::en'],
+  ['kokoro', 'Kokoro TTS', 'http://127.0.0.1:8880/v1', 'jf_alpha', 'af_heart'],
+  ['openai-tts', 'OpenAI TTS（有料）', 'https://api.openai.com/v1', 'tts-1::nova', ''],
 ];
 const speechToggleBtn = document.getElementById('btn-speech-toggle');
 const speechStopBtn = document.getElementById('btn-speech-stop');
@@ -1441,6 +1450,9 @@ let speechAudioUrl = null;
 let speechAudioResolve = null;
 let speechQueue = [];
 let speechPlaying = false;
+// ミニモードの吹き出し用（下の「ミニモードの吹き出し」）。上の方で使うので先に宣言する
+let speechNowText = ''; // 今読み上げている文
+let bubbleTranscript = ''; // 最後に聞き取った文
 let speechGeneration = 0;
 let speechConsecutiveFailures = 0;
 let lastSpokenReplyText = '';
@@ -1483,6 +1495,7 @@ function loadSpeechSettings() {
   const r = Number(localStorage.getItem('museDisplaySpeechRate'));
   speechRatePercent = Number.isFinite(r) && r >= 50 && r <= 200 ? r : 100;
   speechVoicesByEngine = speechStore('museDisplaySpeechVoices');
+  speechVoicesEnByEngine = speechStore('museDisplaySpeechVoicesEn');
   speechBaseUrlsByEngine = speechStore('museDisplaySpeechBaseUrls');
   speechDictionary = loadSpeechDictionary();
   if (speechAudio) {
@@ -1497,6 +1510,8 @@ function speechStore(key) {
   } catch { return {}; }
 }
 let speechVoicesByEngine = speechStore('museDisplaySpeechVoices');
+// 英語の文の話者（エンジンごと）。'same' は日本語と同じ話者、未設定は一覧の既定
+let speechVoicesEnByEngine = speechStore('museDisplaySpeechVoicesEn');
 let speechBaseUrlsByEngine = speechStore('museDisplaySpeechBaseUrls');
 function speechEngineInfo() {
   return SPEECH_ENGINES.find(([id]) => id === speechEngine) || SPEECH_ENGINES[0];
@@ -1506,6 +1521,17 @@ function speechBaseUrl() {
 }
 function speechVoiceId() {
   return speechVoicesByEngine[speechEngine] || speechEngineInfo()[3];
+}
+// かな・漢字を含まず英字の単語がある塊を英語とみなす
+function isEnglishSpeechText(text) {
+  const s = String(text || '');
+  return !/[\u3040-\u30ff\u3400-\u9fff\uff66-\uff9f]/.test(s) && /[A-Za-z]{2,}/.test(s);
+}
+function speechVoiceIdFor(text) {
+  if (!isEnglishSpeechText(text)) return speechVoiceId();
+  const saved = speechVoicesEnByEngine[speechEngine];
+  if (saved === 'same') return speechVoiceId();
+  return saved || speechEngineInfo()[4] || speechVoiceId();
 }
 let lastSpeechStatusText = '';
 let lastSpeechStatusAt = 0;
@@ -1526,8 +1552,8 @@ function renderSpeechToggle() {
   speechToggleBtn.classList.toggle('active', speechEnabled);
   speechToggleBtn.textContent = speechEnabled ? '🗣' : '🤐';
   speechToggleBtn.title = speechEnabled
-    ? '返信の読み上げ：オン（クリックでオフ）'
-    : '返信の読み上げ：オフ（クリックでオン）';
+    ? t('返信の読み上げ：オン（クリックでオフ）')
+    : t('返信の読み上げ：オフ（クリックでオン）');
 }
 speechToggleBtn.addEventListener('click', () => {
   // 起動直後の一時停止中に手動操作したら、その操作を優先して自動復帰を取り消す。
@@ -1625,6 +1651,12 @@ const VOICE_INPUT_ENGINES = {
 let voiceInputEngine = localStorage.getItem('museDisplayVoiceInputEngine');
 if (!VOICE_INPUT_ENGINES[voiceInputEngine]) voiceInputEngine = 'reazon';
 function voiceInputEngineLabel() { return VOICE_INPUT_ENGINES[voiceInputEngine]; }
+// 音声入力で認識する言語（ja / en）。設定が auto（既定）なら表示言語に合わせる
+function voiceInputLang() {
+  const v = localStorage.getItem('museDisplayVoiceInputLanguage');
+  if (v === 'ja' || v === 'en') return v;
+  return window.i18n.lang();
+}
 let voiceInputWantOn = localStorage.getItem('museDisplayVoiceInputAlwaysOn') === '1';
 let voiceInputInterimTimer = null;
 let voiceInputPausedForSpeech = false;
@@ -1701,7 +1733,7 @@ async function maybeVoiceAutoSend() {
     const remainSec = Math.ceil((VOICE_AUTO_SEND_SILENCE_MS - silenceMs) / 1000);
     if (remainSec !== voiceAutoSendCountdownSec) {
       voiceAutoSendCountdownSec = remainSec;
-      showVoiceInputInterim(`🎤 あと${remainSec}秒無音で送信します（喋ると数え直し）`);
+      showVoiceInputInterim(t('🎤 あと{n}秒無音で送信します（喋ると数え直し）', { n: remainSec }));
     }
     return;
   }
@@ -1726,7 +1758,7 @@ async function voiceSendChat(snapshot) {
     }
     if (snapshot && before !== snapshot) {
       voiceInputDiag('auto-send-cancelled', { reason: 'changed' });
-      showVoiceInputInterim('🎤 入力欄が変わったので自動送信しませんでした', 5000);
+      showVoiceInputInterim(t('🎤 入力欄が変わったので自動送信しませんでした'), 5000);
       return;
     }
     if (typeof chatWebview.sendInputEvent !== 'function') {
@@ -1738,22 +1770,23 @@ async function voiceSendChat(snapshot) {
     const after = await readChatInputText();
     if (after !== null && after === before) {
       voiceInputDiag('auto-send-failed', { reason: 'not-cleared', len: before.length });
-      showVoiceInputInterim('🎤 自動送信できませんでした。Enterを押してください', 8000);
+      showVoiceInputInterim(t('🎤 自動送信できませんでした。Enterを押してください'), 8000);
       return;
     }
     voiceInputDiag('auto-send-ok', { len: before.length });
     lastVoiceInsertedText = '';
-    showVoiceInputInterim('🎤 送信しました（聞き取り中）');
+    showVoiceInputInterim(t('🎤 送信しました（聞き取り中）'));
   } catch (err) {
     voiceInputDiag('auto-send-error', { error: String(err && err.name || err) });
-    showVoiceInputInterim('🎤 自動送信できませんでした。Enterを押してください', 8000);
+    showVoiceInputInterim(t('🎤 自動送信できませんでした。Enterを押してください'), 8000);
   } finally {
     voiceAutoSendSending = false;
   }
 }
 // ---- 声で操作する（入れっぱなしの音声入力の途中で） ----
 // 1回の発話がまるごと合図の言葉のときだけ操作として扱い、入力欄には入れない
-// （文の途中に出てくる「送信」などでは動かない）。
+// （文の途中に出てくる「送信」などでは動かない）。英語でも言える（send / clear / undo /
+// stop / skip / repeat / open approval / stream mode。下の voiceCommandOf）。
 //   送信／送って → すぐ送る（5秒待たない。自動送信の設定がオフでも送る）
 //   消して／クリア → 入力欄を空にする
 //   取り消し／1つ戻す → 直前に音声入力で入れた1文だけ消す
@@ -1763,15 +1796,16 @@ async function voiceSendChat(snapshot) {
 //   承認開いて → 承認フロートを開く（許可ボタンは押さない）
 //   配信モード → 配信中モードのオン／オフを切り替える
 function voiceCommandOf(text) {
-  const k = String(text || '').replace(/[\s、。，．,.!！?？「」『』]/g, '');
-  if (/^(送信|送信して|送信します|送って|そうしん)$/.test(k)) return 'send';
-  if (/^(消して|けして|消す|クリア|全部消して|ぜんぶけして)$/.test(k)) return 'clear';
-  if (/^(取り消し|とりけし|取り消して|とりけして|1つ戻す|ひとつもどす|一つ戻す|戻して|もどして)$/.test(k)) return 'undo';
-  if (/^(止めて|とめて|止まって|ストップ|読み上げ止めて|よみあげとめて)$/.test(k)) return 'stop';
-  if (/^(次へ|つぎへ|スキップ|飛ばして|とばして|次の文|つぎのぶん)$/.test(k)) return 'skip';
-  if (/^(もう一回|もういっかい|もう1回|聞き直す|ききなおす|もういちど|もう一度)$/.test(k)) return 'replay';
-  if (/^(承認開いて|しょうにんひらいて|承認画面|しょうにんがめん|承認を見せて)$/.test(k)) return 'open-approval';
-  if (/^(配信モード|はいしんもーど|配信中モード)$/.test(k)) return 'stream-mode';
+  // 英語は空白・アポストロフィ・ハイフンを除いて小文字で比べる（"Send it." → sendit）
+  const k = String(text || '').replace(/[\s、。，．,.!！?？「」『』'’-]/g, '').toLowerCase();
+  if (/^(送信|送信して|送信します|送って|そうしん|send|sendit|sendmessage|submit)$/.test(k)) return 'send';
+  if (/^(消して|けして|消す|クリア|全部消して|ぜんぶけして|clear|clearit|clearall|eraseit|eraseall)$/.test(k)) return 'clear';
+  if (/^(取り消し|とりけし|取り消して|とりけして|1つ戻す|ひとつもどす|一つ戻す|戻して|もどして|undo|undothat|undoit)$/.test(k)) return 'undo';
+  if (/^(止めて|とめて|止まって|ストップ|読み上げ止めて|よみあげとめて|stop|stopit|stopreading|stopspeaking|bequiet)$/.test(k)) return 'stop';
+  if (/^(次へ|つぎへ|スキップ|飛ばして|とばして|次の文|つぎのぶん|skip|skipit|skipthat|nextsentence)$/.test(k)) return 'skip';
+  if (/^(もう一回|もういっかい|もう1回|聞き直す|ききなおす|もういちど|もう一度|repeat|repeatthat|replay|sayitagain|readitagain|onemoretime)$/.test(k)) return 'replay';
+  if (/^(承認開いて|しょうにんひらいて|承認画面|しょうにんがめん|承認を見せて|openapproval|openapprovals|showapproval|showapprovals)$/.test(k)) return 'open-approval';
+  if (/^(配信モード|はいしんもーど|配信中モード|streammode|streamingmode)$/.test(k)) return 'stream-mode';
   return null;
 }
 // 入力欄の文を置き換える（React の入力欄でも反映されるよう、値の設定と
@@ -1796,12 +1830,12 @@ async function runVoiceCommand(cmd) {
   voiceInputDiag('command', { cmd });
   if (cmd === 'stop') {
     stopSpeech();
-    showVoiceInputInterim('🎤 読み上げを止めました', 3000);
+    showVoiceInputInterim(t('🎤 読み上げを止めました'), 3000);
     return;
   }
   if (cmd === 'skip') {
     const skipped = skipCurrentSpeech();
-    showVoiceInputInterim(skipped ? '🎤 次の文へ飛ばしました' : '🎤 読み上げ中ではありません', 2500);
+    showVoiceInputInterim(skipped ? t('🎤 次の文へ飛ばしました') : t('🎤 読み上げ中ではありません'), 2500);
     return;
   }
   if (cmd === 'replay') {
@@ -1812,7 +1846,7 @@ async function runVoiceCommand(cmd) {
     if (window.museDisplay.openApprovalFloat) {
       window.museDisplay.openApprovalFloat().catch(() => {});
     }
-    showVoiceInputInterim('🎤 承認フロートを開きました', 3000);
+    showVoiceInputInterim(t('🎤 承認フロートを開きました'), 3000);
     return;
   }
   if (cmd === 'stream-mode') {
@@ -1822,30 +1856,30 @@ async function runVoiceCommand(cmd) {
   cancelVoiceAutoSend('command');
   if (cmd === 'undo') {
     if (!lastVoiceInsertedText) {
-      showVoiceInputInterim('🎤 戻せる直前の入力がありません', 3000);
+      showVoiceInputInterim(t('🎤 戻せる直前の入力がありません'), 3000);
       return;
     }
     const current = await readChatInputText();
     if (current === null || !current.endsWith(lastVoiceInsertedText)) {
-      showVoiceInputInterim('🎤 入力欄が変わっているため戻せませんでした', 3000);
+      showVoiceInputInterim(t('🎤 入力欄が変わっているため戻せませんでした'), 3000);
       return;
     }
     const next = current.slice(0, current.length - lastVoiceInsertedText.length);
     const ok = await setChatInputText(next);
     if (ok) lastVoiceInsertedText = '';
-    showVoiceInputInterim(ok ? '🎤 直前の1文を取り消しました' : '🎤 取り消せませんでした', 3000);
+    showVoiceInputInterim(ok ? t('🎤 直前の1文を取り消しました') : t('🎤 取り消せませんでした'), 3000);
     return;
   }
   if (cmd === 'clear') {
     const ok = await setChatInputText('');
     if (ok) lastVoiceInsertedText = '';
-    showVoiceInputInterim(ok ? '🎤 入力欄を消しました' : '🎤 入力欄を消せませんでした', 3000);
+    showVoiceInputInterim(ok ? t('🎤 入力欄を消しました') : t('🎤 入力欄を消せませんでした'), 3000);
     return;
   }
   if (cmd === 'send') {
     const text = await readChatInputText();
     if (text === null || !text.trim()) {
-      showVoiceInputInterim('🎤 入力欄が空なので送りませんでした', 3000);
+      showVoiceInputInterim(t('🎤 入力欄が空なので送りませんでした'), 3000);
       return;
     }
     await voiceSendChat('');
@@ -1856,12 +1890,12 @@ function voiceCorrectEnabled() {
 }
 async function maybeCorrectVoiceText(text) {
   if (!text || !voiceCorrectEnabled() || !window.museDisplay.correctVoiceText) return text;
-  showVoiceInputInterim('🎤 Gemini で文字起こしを補正中…');
+  showVoiceInputInterim(t('🎤 Gemini で文字起こしを補正中…'));
   noteVoiceActivity();
   try {
     const model = localStorage.getItem('museDisplayVoiceCorrectModel') || 'gemini-2.5-flash-lite';
     const hints = localStorage.getItem('museDisplayVoiceCorrectHints') || '';
-    const r = await window.museDisplay.correctVoiceText({ text, model, hints });
+    const r = await window.museDisplay.correctVoiceText({ text, model, hints, lang: voiceInputLang() });
     noteVoiceActivity();
     if (r && r.ok && typeof r.text === 'string' && r.text.trim()) {
       voiceInputDiag('correct-ok', { inLen: text.length, outLen: r.text.trim().length });
@@ -1869,7 +1903,7 @@ async function maybeCorrectVoiceText(text) {
     }
     voiceInputDiag('correct-fallback', { error: (r && r.error) || 'unknown' });
     if (r && (r.error === 'no-key' || r.error === 'bad-key')) {
-      showVoiceInputInterim('🎤 Gemini APIキーを確認してください（原文のまま入力しました）', 6000);
+      showVoiceInputInterim(t('🎤 Gemini APIキーを確認してください（原文のまま入力しました）'), 6000);
     }
     return text;
   } catch (err) {
@@ -1888,10 +1922,11 @@ async function insertVoiceTextToChat(text) {
   if (ok) {
     lastVoiceInsertedText = finalText;
     noteVoiceActivity();
-    showVoiceInputInterim('🎤 聞き取り中（入れっぱなし）');
+    bubbleTranscript = finalText; // 吹き出しには確定した文を出す
+    showVoiceInputInterim(iconMode ? finalText : t('🎤 聞き取り中（入れっぱなし）'));
     await armVoiceAutoSend(finalText);
   } else {
-    showVoiceInputInterim('🎤 入力欄へ入れられませんでした（コピー済み）: ' + finalText, 8000);
+    showVoiceInputInterim(t('🎤 入力欄へ入れられませんでした（コピー済み）: ') + finalText, 8000);
   }
   return ok;
 }
@@ -1905,13 +1940,24 @@ function voiceInputDiag(event, extra = {}) {
   } catch { /* 診断ログの失敗で落とさない */ }
 }
 function renderVoiceInputBtn() {
+  const overlayBtn = document.getElementById('btn-voice-input-overlay');
+  if (overlayBtn) {
+    overlayBtn.classList.toggle('listening', voiceInputWantOn);
+    overlayBtn.setAttribute('aria-pressed', voiceInputWantOn ? 'true' : 'false');
+    overlayBtn.title = voiceInputWantOn
+      ? t('音声入力：入れっぱなし中（クリックで止める）')
+      : t('音声入力を入れっぱなしにする');
+  }
   if (!voiceInputBtn) return;
   voiceInputBtn.classList.toggle('listening', voiceInputWantOn);
   voiceInputBtn.classList.toggle('active', voiceInputWantOn);
   voiceInputBtn.setAttribute('aria-pressed', voiceInputWantOn ? 'true' : 'false');
   voiceInputBtn.title = voiceInputWantOn
-    ? `音声入力：入れっぱなし中（${voiceInputEngineLabel()}）${voiceInputStatusText ? '（' + voiceInputStatusText + '）' : ''}（クリックで止める）`
-    : `音声入力を入れっぱなしにする（${voiceInputEngineLabel()}、喋り終わっても止まらず、確定した文がチャット入力欄に入り、5秒無音で送信します。エンジンと自動送信は設定の音声タブで変更）`;
+    ? t('音声入力：入れっぱなし中（{engine}）{status}（クリックで止める）', {
+      engine: voiceInputEngineLabel(),
+      status: voiceInputStatusText ? t('（{text}）', { text: voiceInputStatusText }) : '',
+    })
+    : t('音声入力を入れっぱなしにする（{engine}、喋り終わっても止まらず、確定した文がチャット入力欄に入り、5秒無音で送信します。エンジンと自動送信は設定の音声タブで変更）', { engine: voiceInputEngineLabel() });
 }
 function updateVoiceInputMeter(rms) {
   if (!voiceInputMeterEl || !voiceInputMeterBarEl) return;
@@ -1927,7 +1973,7 @@ function updateVoiceInputMeter(rms) {
   voiceInputMeterBarEl.style.width = Math.round(level * 100) + '%';
   voiceInputMeterBarEl.classList.toggle('active', rms >= VOICE_ACTIVITY_RMS);
 }
-function showVoiceInputInterim(text, stickyMs = 0) {
+function showVoiceInputInterim(text, stickyMs = 0, isTranscript = false) {
   if (!voiceInputInterimEl) return;
   // 失敗表示（sticky）は、途中経過・聞き取り中表示で上書きしない
   if (!stickyMs && text && Date.now() < voiceInputStickyUntil) return;
@@ -1943,6 +1989,12 @@ function showVoiceInputInterim(text, stickyMs = 0) {
   voiceInputInterimEl.hidden = false;
   if (voiceInputInterimTextEl) voiceInputInterimTextEl.textContent = text;
   else voiceInputInterimEl.textContent = text;
+  const transcriptEl = document.getElementById('icon-mode-transcript');
+  if (transcriptEl) transcriptEl.textContent = text;
+  // 吹き出しには、聞き取った文だけを出す（状態の文言は吹き出しの見出しが出す）
+  if (isTranscript) {
+    bubbleTranscript = text.replace(/^🎤 /, '');
+  }
   clampVoiceInputInterimPos();
   if (stickyMs > 0) {
     voiceInputInterimTimer = setTimeout(() => showVoiceInputInterim(''), stickyMs);
@@ -1971,7 +2023,12 @@ function applyVoiceInputInterimPos(left, top) {
 }
 function initVoiceInputInterimDrag() {
   if (!voiceInputInterimEl) return;
-  voiceInputInterimEl.title = 'ドラッグで移動、ダブルクリックで元の位置に戻る';
+  voiceInputInterimEl.title = t('ドラッグで移動、ダブルクリックで元の位置に戻る');
+  // 位置リセット（2026-12-17依頼）: 一度だけ保存位置を消して既定位置へ
+  if (!localStorage.getItem('museDisplayVoicePosReset20261217')) {
+    localStorage.removeItem(VOICE_INPUT_INTERIM_POS_KEY);
+    localStorage.setItem('museDisplayVoicePosReset20261217', '1');
+  }
   try {
     const saved = JSON.parse(localStorage.getItem(VOICE_INPUT_INTERIM_POS_KEY) || 'null');
     if (saved && Number.isFinite(saved.left) && Number.isFinite(saved.top)) {
@@ -2029,7 +2086,7 @@ async function startVoiceMic() {
     });
     if (!voiceInputWantOn) { stream.getTracks().forEach((t) => t.stop()); return; }
     const context = new AudioContext({ sampleRate: 16000 });
-    // アイコンウィンドウ（別ウィンドウ）からのクリックでは、この画面に
+    // トレイ・ショートカットキーからのオンでは、この画面に
     // ユーザー操作が無いため suspended で始まる場合がある。明示的に再開する。
     if (context.state === 'suspended') context.resume().catch(() => {});
     const source = context.createMediaStreamSource(stream);
@@ -2092,8 +2149,8 @@ async function startVoiceMic() {
     await voiceMicStarting;
   } catch (err) {
     voiceInputDiag('mic-failed', { error: String(err && err.name || err) });
-    voiceInputFailed('マイクを開けません。マイクの接続とWindowsのマイク設定を確認してください');
-    window.museDisplay.setVoiceInput(false, voiceInputEngine).catch(() => {});
+    voiceInputFailed(t('マイクを開けません。マイクの接続とWindowsのマイク設定を確認してください'));
+    window.museDisplay.setVoiceInput(false, voiceInputEngine, voiceInputLang()).catch(() => {});
   } finally {
     voiceMicStarting = null;
   }
@@ -2110,13 +2167,13 @@ function setVoiceInputOn(on) {
   if (on) voiceInputLastActivityAt = Date.now();
   localStorage.setItem('museDisplayVoiceInputAlwaysOn', on ? '1' : '0');
   voiceInputPausedForSpeech = false;
-  voiceInputStatusText = on ? '起動中' : '';
+  voiceInputStatusText = on ? t('起動中') : '';
   voiceInputDiag(on ? 'toggle-on' : 'stop');
   renderVoiceInputBtn();
-  showVoiceInputInterim(on ? '🎤 音声入力を起動しています' : '');
+  showVoiceInputInterim(on ? t('🎤 音声入力を起動しています') : '');
   if (on) startVoiceMic(); else stopVoiceMic();
   if (!on && museMicEngine()) museMicRelease().catch(() => {});
-  window.museDisplay.setVoiceInput(on, voiceInputEngine).catch((err) => {
+  window.museDisplay.setVoiceInput(on, voiceInputEngine, voiceInputLang()).catch((err) => {
     voiceInputDiag('set-failed', { error: String(err && err.name || err) });
   });
 }
@@ -2142,13 +2199,16 @@ function museMicScript(action, sentText = '') {
     const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 2 && r.height > 2; };
     // 見えているものを優先。アイコンモードでチャット画面が隠れているときは
     // 大きさが0になるので、見えるものが無ければ最後の一致を使う
-    const byLabel = (label) => {
-      const all = [...document.querySelectorAll('[aria-label="' + label + '"]')];
+    // 日本語の aria-label は実機で確認済み（2026-12-17）。英語表示のときの
+    // aria-label は未確認（推測）で、ありそうな言い方を正規表現で受ける
+    const byLabel = (re) => {
+      const all = [...document.querySelectorAll('[aria-label]')]
+        .filter((el) => re.test((el.getAttribute('aria-label') || '').trim()));
       return all.filter(vis).pop() || all.pop() || null;
     };
-    const mic = byLabel('メッセージを音声入力');
-    const stop = byLabel('録音を停止');
-    const cancel = byLabel('録音をキャンセル');
+    const mic = byLabel(/^(メッセージを音声入力|(start )?voice (input|typing|message)( for message)?|dictate( message)?|use microphone|start recording)$/i);
+    const stop = byLabel(/^(録音を停止|stop recording|stop dictation)$/i);
+    const cancel = byLabel(/^(録音をキャンセル|cancel recording|cancel dictation|discard recording)$/i);
     const ta = document.querySelector('textarea');
     const state = { recording: Boolean(stop), canStart: Boolean(mic) && !stop, text: ta ? ta.value : null, clicked: false };
     const action = ${JSON.stringify(action)};
@@ -2156,7 +2216,7 @@ function museMicScript(action, sentText = '') {
     if (action === 'stop' && stop) { stop.click(); state.clicked = true; }
     if (action === 'cancel' && cancel) { cancel.click(); state.clicked = true; }
     if (action === 'send' && stop) {
-      const send = byLabel('送信');
+      const send = byLabel(/^(送信|send( message)?)$/i);
       if (send) {
         // 録音中は入力欄が無く送った文を控えられないので、ここで控える
         // （読み上げで自分の発言を読まないため。CHAT_REPLY_SCRIPT が使う）
@@ -2200,7 +2260,7 @@ async function museMicEnsureRecording() {
       museMicMissing += 1;
       if (museMicMissing === 5) {
         voiceInputDiag('muse-no-button');
-        showVoiceInputInterim('🎤 muse.ai のマイクボタンが見つかりません（チャット画面を開いてください）', 8000);
+        showVoiceInputInterim(t('🎤 muse.ai のマイクボタンが見つかりません（チャット画面を開いてください）'), 8000);
       }
       return;
     }
@@ -2211,7 +2271,7 @@ async function museMicEnsureRecording() {
       museMicSpeechSinceStart = false;
       museMicMissing = 0;
       voiceInputDiag('muse-start');
-      voiceInputStatusText = '聞き取り中';
+      voiceInputStatusText = t('聞き取り中');
       renderVoiceInputBtn();
     }
   } finally {
@@ -2255,6 +2315,7 @@ async function museMicCommit(keepGoing = true) {
       return;
     }
     voiceInputDiag('final', { len: added.length });
+    bubbleTranscript = added;
     if (keepGoing) {
       if (voiceCorrectEnabled()) {
         const corrected = await maybeCorrectVoiceText(added);
@@ -2268,7 +2329,7 @@ async function museMicCommit(keepGoing = true) {
         }
       }
       lastVoiceInsertedText = added;
-      showVoiceInputInterim('🎤 ' + added);
+      showVoiceInputInterim('🎤 ' + added, 0, true);
       await armVoiceAutoSend(added);
     }
   } finally {
@@ -2303,7 +2364,7 @@ async function museMicAutoSend(draft) {
     const res = await museMicRun('send', draft);
     if (!res || !res.clicked) {
       voiceInputDiag('auto-send-failed', { reason: 'muse-no-send' });
-      showVoiceInputInterim('🎤 自動送信できませんでした。送信ボタンを押してください', 8000);
+      showVoiceInputInterim(t('🎤 自動送信できませんでした。送信ボタンを押してください'), 8000);
       return true;
     }
     museMicRecording = false;
@@ -2313,10 +2374,10 @@ async function museMicAutoSend(draft) {
       if (s && !s.recording && s.text !== null) {
         if (s.text.trim()) {
           voiceInputDiag('auto-send-failed', { reason: 'not-cleared', len: s.text.length });
-          showVoiceInputInterim('🎤 自動送信できませんでした。Enterを押してください', 8000);
+          showVoiceInputInterim(t('🎤 自動送信できませんでした。Enterを押してください'), 8000);
         } else {
           voiceInputDiag('auto-send-ok', { len: draft.length, via: 'muse' });
-          showVoiceInputInterim('🎤 送信しました（聞き取り中）');
+          showVoiceInputInterim(t('🎤 送信しました（聞き取り中）'));
         }
         return true;
       }
@@ -2333,21 +2394,21 @@ setInterval(() => {
 window.museDisplay.onVoiceInputEvent((ev) => {
   if (!voiceInputWantOn || !ev) return;
   if (ev.type === 'ready') {
-    voiceInputStatusText = voiceInputPausedForSpeech ? '読み上げ中は一時停止' : '聞き取り中';
+    voiceInputStatusText = voiceInputPausedForSpeech ? t('読み上げ中は一時停止') : t('聞き取り中');
     voiceInputDiag('start');
     renderVoiceInputBtn();
-    if (!voiceInputPausedForSpeech) showVoiceInputInterim('🎤 聞き取り中（入れっぱなし）');
+    if (!voiceInputPausedForSpeech) showVoiceInputInterim(t('🎤 聞き取り中（入れっぱなし）'));
   } else if (ev.type === 'status') {
     // モデルの初回ダウンロード等
-    voiceInputStatusText = 'モデル準備中';
+    voiceInputStatusText = t('モデル準備中');
     renderVoiceInputBtn();
-    showVoiceInputInterim('🎤 ' + String(ev.text || ''));
+    showVoiceInputInterim('🎤 ' + String(ev.text || ''), 0, true);
   } else if (ev.type === 'hypothesis') {
     if (voiceInputPausedForSpeech || voiceOutputPlaying()) return;
     noteVoiceActivity(); // VADが発話を検知したので無音タイマーを数え直す
     if (museMicEngine()) museMicSpeechSinceStart = true;
     const text = String(ev.text || '').trim();
-    if (text) showVoiceInputInterim('🎤 ' + text);
+    if (text) showVoiceInputInterim('🎤 ' + text, 0, true);
   } else if (ev.type === 'utterance') {
     // muse.ai エンジン：話し終わり。録音を止めて文を入力欄に入れる
     if (!museMicEngine() || voiceInputPausedForSpeech || voiceOutputPlaying()) return;
@@ -2379,7 +2440,7 @@ window.museDisplay.onVoiceInputEvent((ev) => {
       return;
     }
     voiceInputDiag('final', { len: text.length });
-    showVoiceInputInterim('🎤 聞き取り中（入れっぱなし）');
+    showVoiceInputInterim(t('🎤 聞き取り中（入れっぱなし）'));
     // 確定文が続けて来ても順番どおり入るよう直列化する。
     // 挿入が終わるまでは5秒無音でもEnterしない。
     voiceFinalInsertPending += 1;
@@ -2387,7 +2448,7 @@ window.museDisplay.onVoiceInputEvent((ev) => {
       .then(() => insertVoiceTextToChat(text))
       .catch((err) => {
         voiceInputDiag('insert-error', { error: String(err && err.name || err) });
-        showVoiceInputInterim('🎤 入力欄へ入れられませんでした: ' + text, 8000);
+        showVoiceInputInterim(t('🎤 入力欄へ入れられませんでした: ') + text, 8000);
       })
       .finally(() => { voiceFinalInsertPending -= 1; });
   } else if (ev.type === 'dropped') {
@@ -2401,14 +2462,14 @@ window.museDisplay.onVoiceInputEvent((ev) => {
   } else if (ev.type === 'error') {
     voiceInputDiag('error', { error: String(ev.error || 'unknown') });
     const cloudMessages = {
-      'no-key': 'Gemini APIキーが未設定です。設定の音声タブで登録してください',
-      'bad-key': 'Gemini APIキーが無効か、権限がありません',
-      quota: 'Gemini の利用上限に達しました。しばらく待つか、プランを確認してください',
-      cloud: 'Gemini での文字起こしに失敗しました',
+      'no-key': t('Gemini APIキーが未設定です。設定の音声タブで登録してください'),
+      'bad-key': t('Gemini APIキーが無効か、権限がありません'),
+      quota: t('Gemini の利用上限に達しました。しばらく待つか、プランを確認してください'),
+      cloud: t('Gemini での文字起こしに失敗しました'),
     };
     voiceInputStatusText = ev.error === 'model'
-      ? 'モデルのダウンロードに失敗しました。ネット接続を確認してください'
-      : cloudMessages[ev.error] || '再開待ち（' + ev.error + '）';
+      ? t('モデルのダウンロードに失敗しました。ネット接続を確認してください')
+      : cloudMessages[ev.error] || t('再開待ち（{error}）', { error: ev.error });
     renderVoiceInputBtn();
     if (ev.error === 'model' || ev.error === 'init' || ev.error === 'load'
       || ev.error === 'exited' || ev.error === 'decode' || ev.error === 'spawn'
@@ -2417,30 +2478,117 @@ window.museDisplay.onVoiceInputEvent((ev) => {
         + (ev.message ? '（' + String(ev.message).slice(0, 120) + '）' : ''), 8000);
     }
   } else if (ev.type === 'restarting') {
-    voiceInputStatusText = '自動で入れ直します';
+    voiceInputStatusText = t('自動で入れ直します');
     renderVoiceInputBtn();
-    showVoiceInputInterim('🎤 音声入力を入れ直しています');
+    showVoiceInputInterim(t('🎤 音声入力を入れ直しています'));
   }
 });
 if (voiceInputBtn) {
   voiceInputBtn.addEventListener('click', () => setVoiceInputOn(!voiceInputWantOn));
 }
-// 設定（音声タブ）でエンジンが変わったら即時反映する。オンの最中なら
+const voiceOverlayBtn = document.getElementById('btn-voice-input-overlay');
+if (voiceOverlayBtn) {
+  voiceOverlayBtn.addEventListener('click', () => setVoiceInputOn(!voiceInputWantOn));
+}
+const approvalOverlayBtn = document.getElementById('btn-approval-overlay');
+if (approvalOverlayBtn) {
+  approvalOverlayBtn.addEventListener('click', () => {
+    const target = document.getElementById('btn-approval');
+    if (target) target.click();
+  });
+}
+const speechStopOverlayBtn = document.getElementById('btn-speech-stop-overlay');
+if (speechStopOverlayBtn) {
+  speechStopOverlayBtn.addEventListener('click', () => {
+    const target = document.getElementById('btn-speech-stop');
+    if (target) target.click();
+  });
+}
+document.querySelectorAll('.overlay-btn').forEach((overlayBtn) => {
+  overlayBtn.addEventListener('click', () => {
+    const target = document.getElementById(overlayBtn.dataset.target);
+    if (target) target.click();
+  });
+});
+// アイコンは個別に掴んで自由に移動できる（位置は保存、ダブルクリックでそのアイコンだけ戻る）
+try {
+  const saved = JSON.parse(localStorage.getItem('overlayOffsets') || 'null');
+  if (saved && typeof saved === 'object') window.__overlayOffsets = saved;
+} catch { /* 続行 */ }
+if (!window.__overlayOffsets) window.__overlayOffsets = {};
+(() => {
+  let drag = null;
+  const selector = '#btn-voice-input-overlay, #btn-approval-overlay, #btn-speech-stop-overlay, #btn-tidy-overlay, .overlay-btn';
+  document.querySelectorAll(selector).forEach((el) => {
+    const key = el.id || el.dataset.target;
+    el.style.cursor = 'grab';
+    el.style.touchAction = 'none';
+    el.addEventListener('pointerdown', (e) => {
+      drag = { key, el, x: e.clientX, y: e.clientY, moved: false,
+        base: { ...(window.__overlayOffsets[key] || { x: 0, y: 0 }) },
+        startLeft: parseFloat(el.style.left) || 0, startTop: parseFloat(el.style.top) || 0 };
+      el.style.cursor = 'grabbing';
+      el.style.zIndex = '40';
+      el.style.transform = 'scale(1.15)';
+      try { el.setPointerCapture(e.pointerId); } catch { /* 続行 */ }
+    });
+    el.addEventListener('dblclick', () => {
+      delete window.__overlayOffsets[key];
+      try { localStorage.setItem('overlayOffsets', JSON.stringify(window.__overlayOffsets)); } catch { /* 続行 */ }
+      reportChatInputLayout().catch(() => {});
+    });
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x; const dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 3) return;
+    drag.moved = true;
+    window.__overlayOffsets[drag.key] = { x: drag.base.x + dx, y: drag.base.y + dy };
+    // 非同期の再配置を待たず、その場で直接動かす（掴んだ感を出す）
+    drag.el.style.left = (drag.startLeft + dx) + 'px';
+    drag.el.style.top = (drag.startTop + dy) + 'px';
+  });
+  window.addEventListener('pointerup', () => {
+    if (!drag) return;
+    drag.el.style.cursor = 'grab';
+    drag.el.style.zIndex = '';
+    drag.el.style.transform = '';
+    if (drag.moved) {
+      try { localStorage.setItem('overlayOffsets', JSON.stringify(window.__overlayOffsets)); } catch { /* 続行 */ }
+      const block = (e) => { e.stopPropagation(); e.preventDefault(); window.removeEventListener('click', block, true); };
+      window.addEventListener('click', block, true);
+      setTimeout(() => window.removeEventListener('click', block, true), 300);
+    }
+    drag = null;
+  });
+})();
+// 設定（音声タブ）でエンジンか認識言語が変わったら即時反映する。オンの最中なら
 // 新しいエンジンで起動し直す（初回はモデルのダウンロード進捗が出る）。
+let voiceInputLastLang = voiceInputLang();
 if (window.museDisplay.onSettingsChanged) {
   window.museDisplay.onSettingsChanged(() => {
     if (!voiceAutoSendEnabled()) cancelVoiceAutoSend('disabled');
+    const nextLang = voiceInputLang();
+    const langChanged = nextLang !== voiceInputLastLang;
+    voiceInputLastLang = nextLang;
     const next = localStorage.getItem('museDisplayVoiceInputEngine');
-    if (!VOICE_INPUT_ENGINES[next] || next === voiceInputEngine) return;
+    if (!VOICE_INPUT_ENGINES[next] || next === voiceInputEngine) {
+      // エンジンはそのままで言語だけ変わった（Whisper はメイン側で起動し直す）
+      if (langChanged && voiceInputWantOn) {
+        voiceInputDiag('lang-change', { lang: nextLang });
+        window.museDisplay.setVoiceInput(true, voiceInputEngine, nextLang).catch(() => {});
+      }
+      return;
+    }
     if (museMicEngine()) museMicRelease().catch(() => {}); // muse.ai から切り替えるときは録音をやめる
     voiceInputEngine = next;
     voiceInputDiag('engine-change', { engine: next });
     renderVoiceInputBtn();
     if (voiceInputWantOn) {
-      voiceInputStatusText = '起動中';
+      voiceInputStatusText = t('起動中');
       renderVoiceInputBtn();
-      showVoiceInputInterim(`🎤 音声入力エンジンを${voiceInputEngineLabel()}に切り替えています`);
-      window.museDisplay.setVoiceInput(true, voiceInputEngine).catch(() => {});
+      showVoiceInputInterim(t('🎤 音声入力エンジンを{name}に切り替えています', { name: voiceInputEngineLabel() }));
+      window.museDisplay.setVoiceInput(true, voiceInputEngine, nextLang).catch(() => {});
     }
   });
 }
@@ -2464,11 +2612,11 @@ function updateVoiceInputPause() {
       updateVoiceInputMeter(0);
       // muse.ai の録音も止める（読み上げの声を認識させない）。再開は1秒ごとの見張りが行う
       if (museMicEngine()) museMicRelease().catch(() => {});
-      voiceInputStatusText = listens ? '読み上げ中（「止めて」で止まる）' : '読み上げ中は一時停止';
+      voiceInputStatusText = listens ? t('読み上げ中（「止めて」で止まる）') : t('読み上げ中は一時停止');
       renderVoiceInputBtn();
       showVoiceInputInterim(listens
-        ? '🎤 読み上げ中です（「止めて」と言うと止まります）'
-        : '🎤 読み上げ中は一時停止しています');
+        ? t('🎤 読み上げ中です（「止めて」と言うと止まります）')
+        : t('🎤 読み上げ中は一時停止しています'));
     }
     return;
   }
@@ -2477,9 +2625,9 @@ function updateVoiceInputPause() {
     voiceInputPausedForSpeech = false;
     voiceInputResumeAt = Date.now();
     window.museDisplay.setVoiceInputPaused(false).catch(() => {});
-    voiceInputStatusText = '聞き取り中';
+    voiceInputStatusText = t('聞き取り中');
     renderVoiceInputBtn();
-    showVoiceInputInterim('🎤 聞き取り中（入れっぱなし）');
+    showVoiceInputInterim(t('🎤 聞き取り中（入れっぱなし）'));
   }
 }
 setInterval(() => {
@@ -2521,8 +2669,8 @@ function renderStreamBtn() {
   streamBtn.classList.toggle('active', on);
   streamBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
   streamBtn.title = on
-    ? '配信中モード：オン（🎤と読み上げを止めています。クリックか Ctrl+Alt+B で元に戻す）'
-    : '配信中モード：🎤と読み上げをまとめて止める（Ctrl+Alt+B）';
+    ? t('配信中モード：オン（🎤と読み上げを止めています。クリックか Ctrl+Alt+B で元に戻す）')
+    : t('配信中モード：🎤と読み上げをまとめて止める（Ctrl+Alt+B）');
 }
 function setStreamMode(on) {
   if (on === streamModeOn()) return;
@@ -2532,7 +2680,7 @@ function setStreamMode(on) {
     localStorage.setItem(STREAM_MODE_KEY, '1');
     if (voiceInputWantOn) setVoiceInputOn(false);
     setSpeechEnabledSaved(false);
-    showVoiceInputInterim('📡 配信中モード：🎤と読み上げを止めました', 4000);
+    showVoiceInputInterim(t('📡 配信中モード：🎤と読み上げを止めました'), 4000);
   } else {
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(STREAM_SAVED_KEY) || 'null'); } catch { saved = null; }
@@ -2540,7 +2688,7 @@ function setStreamMode(on) {
     localStorage.removeItem(STREAM_SAVED_KEY);
     if (saved && saved.speech) setSpeechEnabledSaved(true);
     if (saved && saved.voice && !voiceInputWantOn) setVoiceInputOn(true);
-    showVoiceInputInterim('📡 配信中モードを終えて、元に戻しました', 4000);
+    showVoiceInputInterim(t('📡 配信中モードを終えて、元に戻しました'), 4000);
   }
   renderStreamBtn();
 }
@@ -2566,35 +2714,43 @@ function applySpeechDictionary(text) {
 }
 function cleanSpeechText(raw) {
   let text = String(raw || '');
-  text = text.replace(/https?:\/\/\S+/g, 'リンク省略');
-  text = text.replace(/[A-Za-z]:\\[^\s、。）)]+/g, 'パス省略');
+  // 置き換え文は、元の文が英語なら英語にする（英語の話者で読むため）。CHAT_REPLY_SCRIPT が
+  // コード・表を置き換えた日本語の決まり文句は、英語の判定から外して後で訳す
+  const english = isEnglishSpeechText(text.replace(/コードは省略します。|表は省略します。/g, ''));
+  if (english) text = text.replace(/コードは省略します。/g, ' Code omitted. ').replace(/表は省略します。/g, ' Table omitted. ');
+  text = text.replace(/https?:\/\/\S+/g, english ? 'link omitted' : 'リンク省略');
+  text = text.replace(/[A-Za-z]:\\[^\s、。）)]+/g, english ? 'path omitted' : 'パス省略');
   text = text.replace(/`([^`]+)`/g, '$1');
   text = applySpeechDictionary(text);
   text = text.replace(/[*_#>|~]/g, '');
   text = text.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}️]/gu, '');
   text = text.replace(/\s+/g, ' ').trim();
   const MAX = 3000;
-  if (text.length > MAX) text = text.slice(0, MAX) + '。以下省略します。';
+  if (text.length > MAX) text = text.slice(0, MAX) + (english ? '. The rest is omitted.' : '。以下省略します。');
   return text;
+}
+// 区切る位置を from〜to の間で後ろから探す。文末 → 読点・カンマ → 空白の順に
+// 優先する（英語は単語ごとに空白があるので、空白を先に見ると文の途中で切れる）
+function findSpeechBreak(text, from, to) {
+  for (const marks of ['。！？.!?', '、,', ' ']) {
+    for (let i = from; i >= to; i--) {
+      if (marks.includes(text[i])) return i + 1;
+    }
+  }
+  return -1;
 }
 function splitSpeechChunks(text, maxLen = 240) {
   const chunks = [];
   let rest = text;
   // 最初の塊を小さくして、合成待ちを短くし喋り始めを早くする
   if (rest.length > 60) {
-    let firstBreak = -1;
-    for (let i = 59; i >= 20; i--) {
-      if ('。！？.!?、, '.includes(rest[i])) { firstBreak = i + 1; break; }
-    }
+    let firstBreak = findSpeechBreak(rest, 59, 20);
     if (firstBreak === -1) firstBreak = 60;
     chunks.push(rest.slice(0, firstBreak).trim());
     rest = rest.slice(firstBreak).trim();
   }
   while (rest.length > maxLen) {
-    let breakAt = -1;
-    for (let i = maxLen - 1; i >= Math.floor(maxLen * 0.4); i--) {
-      if ('。！？.!?、, '.includes(rest[i])) { breakAt = i + 1; break; }
-    }
+    let breakAt = findSpeechBreak(rest, maxLen - 1, Math.floor(maxLen * 0.4));
     if (breakAt === -1) breakAt = maxLen;
     chunks.push(rest.slice(0, breakAt).trim());
     rest = rest.slice(breakAt).trim();
@@ -2653,12 +2809,12 @@ function skipCurrentSpeech() {
 }
 function replayLastSpeech() {
   if (!lastSpokenReplyText || !lastSpokenReplyText.trim()) {
-    showVoiceInputInterim('🔁 読み上げる直前の返信がありません', 3000);
+    showVoiceInputInterim(t('🔁 読み上げる直前の返信がありません'), 3000);
     return false;
   }
   stopSpeech();
   enqueueSpeech(lastSpokenReplyText, true);
-  showVoiceInputInterim('🔁 直前の返信をもう一回読みます', 3000);
+  showVoiceInputInterim(t('🔁 直前の返信をもう一回読みます'), 3000);
   return true;
 }
 function enqueueSpeech(rawText, force = false) {
@@ -2683,7 +2839,7 @@ async function synthesizeChunk(text) {
   const payload = {
     engine: speechEngine,
     baseUrl: speechBaseUrl(),
-    voiceId: speechVoiceId(),
+    voiceId: speechVoiceIdFor(text),
     text,
   };
   let result = null;
@@ -2695,14 +2851,14 @@ async function synthesizeChunk(text) {
   if ((!result || !result.ok) && speechEngine !== 'google-tts') {
     // 選んだエンジンで失敗したら、無料のGoogle TTSで読み上げを続ける
     setSpeechStatus(
-      '読み上げに失敗したためGoogle TTSで代替しました：' +
-        ((result && result.error) || '不明なエラー')
+      t('読み上げに失敗したためGoogle TTSで代替しました：') +
+        ((result && result.error) || t('不明なエラー'))
     );
     try {
       result = await window.museDisplay.ttsSynthesize({
         engine: 'google-tts',
         baseUrl: 'https://translate.googleapis.com',
-        voiceId: 'ja',
+        voiceId: isEnglishSpeechText(text) ? 'en-US' : 'ja',
         text,
       });
     } catch (err) {
@@ -2710,7 +2866,7 @@ async function synthesizeChunk(text) {
     }
   }
   if (!result || !result.ok) {
-    throw new Error((result && result.error) || '音声合成に失敗しました');
+    throw new Error((result && result.error) || t('音声合成に失敗しました'));
   }
   return result;
 }
@@ -2726,8 +2882,9 @@ function startSpeechPrefetch(item) {
 async function playNextSpeech() {
   if (speechPlaying) return;
   const item = speechQueue.shift();
-  if (!item) return;
+  if (!item) { speechNowText = ''; return; }
   speechPlaying = true;
+  speechNowText = item.text; // ミニモードの吹き出しに字幕で出す
   const generation = speechGeneration;
   try {
     startSpeechPrefetch(item);
@@ -2758,7 +2915,7 @@ async function playNextSpeech() {
       URL.revokeObjectURL(url);
     }
   } catch (err) {
-    setSpeechStatus('読み上げに失敗しました：' + (err instanceof Error ? err.message : String(err)));
+    setSpeechStatus(t('読み上げに失敗しました：') + (err instanceof Error ? err.message : String(err)));
     // 1チャンクの失敗で後続の返信まで捨てない。連続で失敗する場合だけ
     // キューを空にして、壊れたエンジンで延々と試し続けないようにする。
     speechConsecutiveFailures += 1;
@@ -3083,24 +3240,30 @@ function noteReplyProgress(result, sentByHook, now) {
 function healthInfo() {
   if (museLinkHealthState === 'local-down') {
     return { key: 'local-down', text: '⚠', alert: true,
-      title: 'MuseLink が応答していません。MuseLink を開いて、接続が止まって（一時停止して）いないか確かめてください' };
+      title: t('MuseLink が応答していません。MuseLink を開いて、接続が止まって（一時停止して）いないか確かめてください') };
   }
   if (museLinkHealthState === 'tunnel-down') {
     return { key: 'tunnel-down', text: '⚠', alert: true,
-      title: 'この PC の MuseLink は動いていますが、外（トンネル）からつながりません。Tailscale と MuseLink の接続を確かめてください' };
+      title: t('この PC の MuseLink は動いていますが、外（トンネル）からつながりません。Tailscale と MuseLink の接続を確かめてください') };
   }
   if (replyStuck) {
     return { key: 'stuck', text: '⏳', alert: true,
-      title: 'Muse の返信が5分以上進んでいません。MuseLink は応答しているので、muse.ai 側で止まっているかもしれません（長いコマンドの実行中のこともあります）。止めて送り直してください' };
+      title: t('Muse の返信が5分以上進んでいません。MuseLink は応答しているので、muse.ai 側で止まっているかもしれません（長いコマンドの実行中のこともあります）。止めて送り直してください') };
   }
   return { key: 'ok', text: '🟢', alert: false,
     title: museLinkHealthState === 'ok'
-      ? 'MuseLink は応答しています。Muse の返信も止まっていません（クリックで詳細）'
-      : 'MuseLink の接続を確かめています' };
+      ? t('MuseLink は応答しています。Muse の返信も止まっていません（クリックで詳細）')
+      : t('MuseLink の接続を確かめています') };
 }
 function renderHealthBtn() {
-  if (!healthBtn) return;
   const info = healthInfo();
+  const dot = document.getElementById('health-dot');
+  if (dot) {
+    dot.textContent = info.text;
+    dot.title = info.title;
+    dot.classList.toggle('alert', info.alert);
+  }
+  if (!healthBtn) return;
   healthBtn.textContent = info.text;
   healthBtn.title = info.title;
   healthBtn.classList.toggle('alert', info.alert);
@@ -3112,7 +3275,7 @@ function renderHealthBtn() {
       if (info.key === 'stuck' && window.museDisplay.notifyHealth) {
         window.museDisplay.notifyHealth('stuck').catch(() => {});
       }
-      else if (wasAlert) showVoiceInputInterim('🟢 元に戻りました', 5000);
+      else if (wasAlert) showVoiceInputInterim(t('🟢 元に戻りました'), 5000);
     } catch { /* 起動直後で表示の準備ができていない */ }
   }
 }
@@ -3121,6 +3284,10 @@ if (healthBtn) {
     const info = healthInfo();
     showVoiceInputInterim(info.text + ' ' + info.title, 8000);
   });
+}
+const healthDot = document.getElementById('health-dot');
+if (healthDot && healthBtn) {
+  healthDot.addEventListener('click', () => healthBtn.click());
 }
 if (window.museDisplay.onMuseLinkHealth) {
   window.museDisplay.onMuseLinkHealth((v) => {
@@ -3454,7 +3621,7 @@ async function init() {
   const renderPinBtn = (on) => {
     pinBtn.classList.toggle('active', on);
     pinBtn.setAttribute('aria-pressed', String(on));
-    pinBtn.title = on ? '常に最前面：オン（クリックで解除）' : '常に最前面：オフ（クリックでオン）';
+    pinBtn.title = on ? t('常に最前面：オン（クリックで解除）') : t('常に最前面：オフ（クリックでオン）');
   };
   renderPinBtn(await window.museDisplay.isAlwaysOnTop());
   pinBtn.addEventListener('click', async () => {
@@ -3468,15 +3635,11 @@ async function init() {
   const renderMaxBtn = (maximized) => {
     maxBtn.textContent = maximized ? '❐' : '□';
     maxBtn.setAttribute('aria-pressed', String(Boolean(maximized)));
-    maxBtn.title = maximized ? '元のサイズに戻す' : '最大化';
+    maxBtn.title = maximized ? t('元のサイズに戻す') : t('最大化');
   };
   renderMaxBtn(await window.museDisplay.isMaximized());
   window.museDisplay.onMaximizedChanged(renderMaxBtn);
   maxBtn.addEventListener('click', async () => {
-    renderMaxBtn(await window.museDisplay.toggleMaximize());
-  });
-  // ドラッグハンドルのダブルクリックでも最大化⇄復元
-  document.getElementById('drag-handle').addEventListener('dblclick', async () => {
     renderMaxBtn(await window.museDisplay.toggleMaximize());
   });
   document.getElementById('btn-close').addEventListener('click', () => window.museDisplay.close());
@@ -3495,4 +3658,91 @@ async function init() {
   setInterval(applyHideChatInvite, 2000);
 }
 
+
+// ---- ミニモードの吹き出し（main.js の「ミニモードの吹き出し」） ----
+// 0.4秒ごとに今の状態をまとめて吹き出しへ送る。変わっていなければ送らない。
+let bubbleLastJson = '';
+function bubbleStateNow() {
+  const streamMode = localStorage.getItem('museDisplayStreamMode') === '1';
+  let mode = 'listening';
+  let label = t('🎤 聞き取り中');
+  let remainMs = null;
+  let totalMs = null;
+  if (approvalPending) {
+    mode = 'approval'; label = t('🔔 承認待ち（下のピルで許可／拒否）');
+  } else if (!voiceInputWantOn) {
+    mode = 'off'; label = streamMode ? t('📡 配信中モード（マイク停止中）') : t('🎤 マイクは止まっています');
+  } else if (voiceOutputPlaying() || voiceInputPausedForSpeech) {
+    mode = 'speaking'; label = t('🗣 Muse が話しています');
+  } else if (voiceAutoSendSending) {
+    mode = 'sending'; label = t('📨 送信しています');
+  } else if (voiceAutoSendPending && voiceAutoSendEnabled()) {
+    totalMs = VOICE_AUTO_SEND_SILENCE_MS;
+    remainMs = Math.max(0, VOICE_AUTO_SEND_SILENCE_MS - (Date.now() - voiceInputLastActivityAt));
+    mode = 'countdown'; label = t('⏱ あと{n}秒黙ると送信', { n: Math.ceil(remainMs / 1000) });
+  } else if (Date.now() - voiceInputLastActivityAt < 1500) {
+    mode = 'recognizing'; label = t('💬 聞き取っています…');
+  }
+  return {
+    mode, label, remainMs, totalMs, streamMode,
+    text: bubbleTranscript,
+    subtitle: speechNowText && (speechPlaying || voiceOutputPlaying()) ? speechNowText : '',
+  };
+}
+function pushBubbleState(force = false) {
+  if (!window.museDisplay.setBubbleState) return;
+  const state = bubbleStateNow();
+  // 残り時間は100ms単位に丸めて、送る回数を抑える
+  const key = JSON.stringify({ ...state, remainMs: state.remainMs === null ? null : Math.round(state.remainMs / 100) });
+  if (!force && key === bubbleLastJson) return;
+  bubbleLastJson = key;
+  window.museDisplay.setBubbleState(state).catch(() => {});
+}
+setInterval(() => { if (iconMode) pushBubbleState(); }, 400);
+// 吹き出しのボタン
+if (window.museDisplay.onBubbleAction) {
+  window.museDisplay.onBubbleAction((name) => {
+    if (name === 'send') runVoiceCommand('send').catch(() => {});
+    else if (name === 'clear') {
+      bubbleTranscript = '';
+      runVoiceCommand('clear').catch(() => {});
+    } else if (name === 'cancel') {
+      cancelVoiceAutoSend('bubble');
+      showVoiceInputInterim(t('🎤 自動送信をやめました（入力欄の文はそのまま）'), 3000);
+    }
+    pushBubbleState(true);
+  });
+}
+
 init();
+
+// ---- 表示言語 ----
+// 固定の文言（index.html）を訳し、メインプロセスへ言語を知らせる（トレイ・通知用）。
+// 設定で言語が変わったら、ボタンの説明など動的な文言も描き直す。
+let uiLanguageApplied = null;
+function applyUiLanguage() {
+  const lang = window.i18n.lang();
+  const changed = uiLanguageApplied !== null && uiLanguageApplied !== lang;
+  uiLanguageApplied = lang;
+  if (window.museDisplay.setLanguage) window.museDisplay.setLanguage(lang).catch(() => {});
+  if (changed) {
+    for (const fn of [renderSoundBtn, renderSpeechToggle, renderVoiceInputBtn, renderStreamBtn, renderHealthBtn]) {
+      try { fn(); } catch { /* 起動直後で未初期化のものは次の描画で直る */ }
+    }
+  }
+  window.i18n.applyDom(document.body);
+}
+applyUiLanguage();
+if (window.museDisplay.onSettingsChanged) window.museDisplay.onSettingsChanged(applyUiLanguage);
+
+const clearInputBtn = document.getElementById('btn-clear-input');
+if (clearInputBtn) clearInputBtn.addEventListener('click', async () => {
+  if (typeof setChatInputText === 'function') await setChatInputText('');
+});
+
+const tidyOverlayBtn = document.getElementById('btn-tidy-overlay');
+if (tidyOverlayBtn) tidyOverlayBtn.addEventListener('click', () => {
+  window.__overlayOffsets = {};
+  try { localStorage.setItem('overlayOffsets', '{}'); } catch { /* 続行 */ }
+  if (typeof reportChatInputLayout === 'function') reportChatInputLayout().catch(() => {});
+});

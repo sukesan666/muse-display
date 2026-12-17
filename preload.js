@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('museDisplay', {
   getStatus: () => ipcRenderer.invoke('status:get'),
+  // 表示言語（ja / en）をメインプロセスへ知らせる（トレイ・通知・ダイアログ用）
+  setLanguage: (lang) => ipcRenderer.invoke('app:set-language', lang),
   approvalUrl: () => ipcRenderer.invoke('approval:url'),
   chatUrl: () => ipcRenderer.invoke('chat:url'),
   notifyApproval: (payload) => ipcRenderer.invoke('approval:notify', payload),
@@ -35,6 +37,14 @@ contextBridge.exposeInMainWorld('museDisplay', {
   setChatInputLayout: (layout) => ipcRenderer.invoke('approval:chat-input-layout', layout),
   focusMain: () => ipcRenderer.invoke('window:focus-main'),
   getIconMode: () => ipcRenderer.invoke('window:get-icon-mode'),
+  setBubbleState: (state) => ipcRenderer.invoke('bubble:set-state', state),
+  onBubbleState: (cb) => ipcRenderer.on('bubble:state', (_event, state) => cb(state)),
+  setBubbleCollapsed: (collapsed) => ipcRenderer.invoke('bubble:set-collapsed', collapsed),
+  setBubbleIgnoreMouse: (ignore) => ipcRenderer.invoke('bubble:set-ignore-mouse', ignore),
+  bubbleAction: (name) => ipcRenderer.invoke('bubble:action', name),
+  onBubbleAction: (cb) => ipcRenderer.on('bubble:action', (_event, name) => cb(name)),
+  bubbleReturn: () => ipcRenderer.invoke('bubble:return'),
+  onBubbleReturn: (cb) => ipcRenderer.on('bubble:return', () => cb()),
   setIconMode: (enabled) => ipcRenderer.invoke('window:set-icon-mode', enabled),
   minimize: () => ipcRenderer.invoke('window:minimize'),
   toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),
@@ -55,7 +65,7 @@ contextBridge.exposeInMainWorld('museDisplay', {
   closeSettings: () => ipcRenderer.invoke('settings:close'),
   notifySettingsChanged: () => ipcRenderer.invoke('settings:changed'),
   onSettingsChanged: (cb) => ipcRenderer.on('settings:changed', () => cb()),
-  setVoiceInput: (on, engine) => ipcRenderer.invoke('voice-input:set', on, engine),
+  setVoiceInput: (on, engine, lang) => ipcRenderer.invoke('voice-input:set', on, engine, lang),
   getMuseLinkHealth: () => ipcRenderer.invoke('muselink:get-health'),
   getDiagSummary: () => ipcRenderer.invoke('diag:summary'),
   copyDiagText: (text) => ipcRenderer.invoke('diag:copy-text', text),
@@ -68,12 +78,6 @@ contextBridge.exposeInMainWorld('museDisplay', {
   sendVoiceAudio: (chunk) => ipcRenderer.send('voice-input:audio', chunk),
   onVoiceInputEvent: (cb) => ipcRenderer.on('voice-input:event', (_event, ev) => cb(ev)),
   onChatZoomKey: (cb) => ipcRenderer.on('chat:zoom-key', (_event, action) => cb(action)),
-  // アイコンウィンドウ（メインウィンドウ右外の別ウィンドウ）との橋渡し。
-  // ボタン操作はメイン画面へ転送して既存の処理をそのまま使う。
-  sendIconWindowAction: (action) => ipcRenderer.invoke('icon-window:action', action),
-  onIconWindowAction: (cb) => ipcRenderer.on('icon-window:action', (_event, action) => cb(action)),
-  sendIconWindowState: (state) => ipcRenderer.invoke('icon-window:state', state),
-  onIconWindowState: (cb) => ipcRenderer.on('icon-window:state', (_event, state) => cb(state)),
-  requestIconWindowState: () => ipcRenderer.invoke('icon-window:request-state'),
-  dragMainWindow: (dx, dy) => ipcRenderer.send('icon-window:drag', { dx, dy }),
+  // トレイのメニューとショートカットキーから、ボタン列のボタンを押す
+  onWindowButtonPress: (cb) => ipcRenderer.on('window-button:press', (_event, id) => cb(id)),
 });

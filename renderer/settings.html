@@ -20,6 +20,15 @@
 
 <section id="panel-display" role="tabpanel">
   <div class="field">
+    <label for="ui-language">表示言語 / Language</label>
+    <select id="ui-language" data-no-i18n>
+      <option value="auto">自動（OSに合わせる） / Auto (follow OS)</option>
+      <option value="ja">日本語</option>
+      <option value="en">English</option>
+    </select>
+    <div class="hint">画面・トレイメニュー・通知の言語です。</div>
+  </div>
+  <div class="field">
     <label for="font-scale">フォントの倍率（チャット）</label>
     <div class="row">
       <button id="btn-scale-out" title="小さく（Ctrl+-）">−</button>
@@ -106,6 +115,11 @@
     </div>
   </div>
   <div class="field">
+    <label for="speech-voice-en">英語の文の話者</label>
+    <select id="speech-voice-en"></select>
+    <div class="hint">かな・漢字を含まない英語の文だけ、この話者で読みます。VOICEVOX など日本語専用のエンジンは「同じ話者で読む」にしておくのがおすすめです。</div>
+  </div>
+  <div class="field">
     <label for="speech-volume">音量 <span id="speech-volume-value">80%</span></label>
     <input id="speech-volume" type="range" min="0" max="100" step="1">
   </div>
@@ -149,6 +163,15 @@
       <option value="muse-ai">muse.ai のマイク（クラウド・無料）</option>
     </select>
     <div class="hint">ReazonSpeech と Whisper はローカル認識で音声はPCの外へ出ません。Whisperは初回だけモデル（約1GB）をダウンロードし、文ごとに数秒かかることがあります。Gemini は話した区間の音声を Google へ送って文字にします（ネット接続とAPIキーが必要、有料：1時間あたり約0.19ドル、無料枠あり）。muse.ai は、チャット画面のマイクボタンを自動で押して使います（音声は Meta の音声認識へ送られます。録音中はチャットの入力欄が隠れます）。切り替えは音声入力中でも即時反映されます。</div>
+  </div>
+  <div class="field">
+    <label for="voice-input-language">🎤 音声入力で話す言語</label>
+    <select id="voice-input-language">
+      <option value="auto">表示言語に合わせる</option>
+      <option value="ja">日本語</option>
+      <option value="en">英語</option>
+    </select>
+    <div class="hint">Whisper と Gemini は英語も認識できます。ReazonSpeech は日本語専用です。muse.ai のマイクは muse.ai 側の設定に従います。</div>
   </div>
   <div class="field">
     <label for="voice-gemini-key">Gemini APIキー（Gemini 音声認識・文字起こし補正で共用）</label>
@@ -205,6 +228,7 @@
     <pre id="diag-log-preview"></pre>
   </div>
 </section>
+<script src="i18n.js"></script>
 <script src="notification-sounds.js"></script>
 <script src="settings.js"></script>
 </body>

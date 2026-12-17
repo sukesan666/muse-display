@@ -6,6 +6,7 @@
 //   muse-ai = 区切りだけ行い、話し終わりを {type:'utterance'} で知らせる。
 //   認識は muse.ai 自身のマイク（メイン画面が操作する）が行う）。
 // メインプロセス（voice-input.js）から子プロセスとして起動される。
+//   引数  : engine modelDir vadModel lang（lang は ja / en。Whisper の認識言語）
 //   stdin : 16kHz mono Float32 PCM（バイナリ、入れっぱなしで流れ続ける）
 //   fd 3  : 制御コマンド（1行1つ）pause / resume / flush
 //   stdout: 1行1JSON {type:'ready'} / {type:'hypothesis',text} /
@@ -21,6 +22,8 @@ const engine = ['whisper-turbo', 'gemini-transcribe', 'muse-ai'].includes(proces
 const cloud = engine === 'gemini-transcribe' || engine === 'muse-ai';
 const modelDir = process.argv[3];
 const vadModel = process.argv[4];
+// 認識する言語（ja / en）。Whisper にだけ効く（ReazonSpeech は日本語専用）
+const lang = process.argv[5] === 'en' ? 'en' : 'ja';
 
 function send(obj) {
   try { process.stdout.write(JSON.stringify(obj) + '\n'); } catch { /* 終了間際 */ }
@@ -42,7 +45,7 @@ try {
       whisper: {
         encoder: path.join(modelDir, 'turbo-encoder.int8.onnx'),
         decoder: path.join(modelDir, 'turbo-decoder.int8.onnx'),
-        language: 'ja',
+        language: lang,
         task: 'transcribe',
         tailPaddings: -1,
       },
@@ -195,11 +198,15 @@ function drainSegments() {
       if (!text) continue;
       // Whisper は短い／小さい雑音区間で返事っぽい定型文を幻聴する
       const stockPhrase = /^(ご視聴ありがとうございました|ご清聴ありがとうございました|ご覧いただきありがとうございました|ありがとうございました|お疲れ様でした|よろしくお願い(いた)?します|はい[、,]?承知(いた)?しました|承知(いた)?しました|かしこまりました|チャンネル登録.*|次回もお楽しみに|それではまた.*|またお会いしましょう)[。！!]?$/.test(text);
-      const hallucination = engine === 'whisper-turbo' && stockPhrase
+      // 英語でも同じ種類の定型文を幻聴する（"Thank you for watching." など）
+      const stockPhraseEn = /^(thank you( (so|very) much)?( for watching| for listening)?|thanks for watching|please subscribe.*|see you (next time|in the next video)|bye[- ]?bye|you)[.!]?$/i.test(text);
+      const hallucination = engine === 'whisper-turbo' && (lang === 'en' ? stockPhraseEn : stockPhrase)
         && (seconds < 3.5 || rms < 0.02);
       // 区間の長さに対して文字数が多すぎる文は、音声に無い文を
       // 生成している（通常の日本語発話は1秒に5〜8文字程度）
-      const tooDense = text.length >= 8 && text.length / Math.max(seconds, 0.1) > 14;
+      // 英語はアルファベットで数えるので1秒に12〜18文字程度になる。上限を広げる
+      const denseLimit = lang === 'en' ? 30 : 14;
+      const tooDense = text.length >= 8 && text.length / Math.max(seconds, 0.1) > denseLimit;
       // 同じ文が短時間に繰り返し出るのは残響・幻聴の繰り返し
       const now = Date.now();
       const duplicate = text === lastFinalText && now - lastFinalAt < 3000;
@@ -285,4 +292,4 @@ try {
   control.on('error', () => {});
 } catch { /* fd 3 が無ければ制御なしで動く */ }
 
-send({ type: 'ready', engine });
+send({ type: 'ready', engine, lang });

@@ -1,11 +1,14 @@
 'use strict';
 const { app, BrowserWindow, ipcMain, shell, Notification, session, safeStorage, screen, clipboard, Menu, dialog, globalShortcut, Tray, nativeImage } = require('electron');
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
 const tts = require('./tts');
 const { createVoiceInput, correctTextWithGemini } = require('./voice-input');
+// 表示言語。画面側（メイン画面）から app:set-language で受け取るまでは OS の言語
+const i18n = require('./renderer/i18n');
+const { t } = i18n;
 
 // 承認コンソールのURLは個人の接続先を含むため、コードには埋め込まない。
 // 環境変数 MUSE_DISPLAY_APPROVAL_URL、または approval-url.txt
@@ -141,14 +144,11 @@ let minimizeToTray = false;
 // 位置・大きさと、アイコンモード時の位置・大きさを別々に覚える。
 let iconMode = false;
 let chatBounds = null;
+let chatMaximized = false;
 let iconBounds = null;
 let settingsWin = null;
 let approvalFloatWin = null;
-// アイコンウィンドウ（ボタン列）。メインウィンドウの外・左側に別ウィンドウで
-// 出し、メインの移動・リサイズに追従させる。ボタン処理の実体はメイン画面側。
-let iconWindow = null;
-let iconWindowFolded = false;
-let lastIconWindowState = null;
+let bubbleWindow = null;
 let approvalPendingState = false;
 let approvalPendingSignature = '';
 // 手動で閉じた承認と同じ署名の間は、定期通知でピルを出し直さない。
@@ -223,7 +223,7 @@ function createSettingsWindow(tab) {
     alwaysOnTop: win && !win.isDestroyed() ? win.isAlwaysOnTop() : false,
     autoHideMenuBar: true,
     backgroundColor: '#111827',
-    title: 'MuseDisplay 設定',
+    title: t('MuseDisplay 設定'),
     icon: APP_ICON,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -303,7 +303,19 @@ function approvalFloatAnchor() {
   const height = Math.min(approvalFloatSize.height, area.height);
   let x;
   let y;
-  if (main && approvalFloatCollapsed) {
+  const bubbleShown = iconMode && bubbleWindow && !bubbleWindow.isDestroyed() && bubbleWindow.isVisible();
+  if (bubbleShown && approvalFloatCollapsed) {
+    // ミニモード：メインウィンドウは隠れているので、吹き出しのすぐ下（入らなければ上）に出す
+    const b = bubbleWindow.getBounds();
+    const barea = screen.getDisplayMatching(b).workArea;
+    width = Math.min(barea.width, Math.max(APPROVAL_FLOAT_PILL_WIDTH_MIN, 460));
+    x = b.x + b.width - width;
+    y = b.y + b.height + 8;
+    if (y + height > barea.y + barea.height) y = b.y - height - 8;
+    x = Math.min(Math.max(x, barea.x), barea.x + barea.width - width);
+    y = Math.min(Math.max(y, barea.y), barea.y + barea.height - height);
+    return { x, y, width, height };
+  } else if (main && approvalFloatCollapsed) {
     // ピル：チャット入力欄のすぐ上に、入力欄（ウィンドウ）の幅いっぱいで出す
     const content = win.getContentBounds();
     const layout = chatInputLayout;
@@ -368,7 +380,7 @@ function createApprovalFloatWindow() {
     hasShadow: false,
     roundedCorners: false,
     thickFrame: false,
-    title: 'MuseDisplay 承認',
+    title: t('MuseDisplay 承認'),
     icon: APP_ICON,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -677,7 +689,7 @@ function readMuseLinkPolicy() {
   }
   return {
     ok: false, source: 'none', mode: null, execEnabled, items: [],
-    error: 'MuseLinkの設定（file-access.json）が見つかりませんでした。',
+    error: t('MuseLinkの設定（file-access.json）が見つかりませんでした。'),
   };
 }
 function refreshMuseLinkPolicy() {
@@ -734,7 +746,7 @@ async function openMuseLinkApp() {
       if (!err) return { ok: true, path: candidate };
     } catch { /* 次の候補へ */ }
   }
-  return { ok: false, error: 'MuseLinkの実行ファイルが見つかりませんでした。' };
+  return { ok: false, error: t('MuseLinkの実行ファイルが見つかりませんでした。') };
 }
 
 function focusWindow() {
@@ -828,9 +840,9 @@ function showApprovalNotification(payload) {
   }
   const shown = showNotification({
     kind: 'approval',
-    title: 'コマンド承認が必要です',
+    title: t('コマンド承認が必要です'),
     body: '',
-    fallbackBody: 'コマンド承認が必要です',
+    fallbackBody: t('コマンド承認が必要です'),
     dedupeSuffix: payload && payload.dedupeSuffix,
     urgency: 'critical',
     timeoutType: 'never',
@@ -1030,9 +1042,9 @@ function showStatusNotification(payload) {
   if (isMainWindowInFront()) return false;
   return showNotification({
     kind: 'done',
-    title: payload.title || 'Muse 完了',
+    title: payload.title || t('Muse 完了'),
     body: payload.body,
-    fallbackBody: '作業が終わったよ。',
+    fallbackBody: t('作業が終わったよ。'),
     dedupeSuffix: payload.updatedAt || '',
     urgency: 'normal',
     timeoutType: 'default',
@@ -1043,9 +1055,9 @@ function showStatusNotification(payload) {
 // メインウィンドウはチャット画面だけなので、クリックで前面に出すだけ。
 function showChatNotification(payload) {
   return showNotification({
-    title: 'Muse チャットで確認待ち',
+    title: t('Muse チャットで確認待ち'),
     body: payload && payload.body,
-    fallbackBody: 'チャットに選択肢や確認が出てるよ。答えてね。',
+    fallbackBody: t('チャットに選択肢や確認が出てるよ。答えてね。'),
     urgency: 'normal',
     timeoutType: 'default',
   });
@@ -1109,8 +1121,9 @@ function showHealthNotification(state, prev) {
     if (prev !== 'local-down' && prev !== 'tunnel-down') return false; // 起動直後の確認では出さない
     key = 'recovered';
   }
-  const text = HEALTH_NOTIFICATIONS[key];
-  if (!text) return false;
+  const raw = HEALTH_NOTIFICATIONS[key];
+  if (!raw) return false;
+  const text = raw.map((v) => t(v));
   return showNotification({
     kind: 'health',
     title: text[0],
@@ -1198,120 +1211,218 @@ function listOsFonts() {
   });
 }
 
-// ---- アイコンウィンドウ（メインウィンドウ左外） ----
-const ICON_WINDOW_WIDTH = 49;
-const ICON_WINDOW_FOLDED_WIDTH = 28;
-const ICON_WINDOW_GAP = 3;
-const ICON_WINDOW_ZOOM = 0.5; // アイコンは半分のサイズで表示する
-const ICON_WINDOW_MAX_HEIGHT = 980;
-function iconWindowBounds() {
-  const main = win.getBounds();
-  const area = screen.getDisplayMatching(main).workArea;
-  const width = iconWindowFolded ? ICON_WINDOW_FOLDED_WIDTH : ICON_WINDOW_WIDTH;
-  const height = Math.max(200, Math.min(main.height, area.height, ICON_WINDOW_MAX_HEIGHT));
-  // メインウィンドウの左外へ。画面左端に収まらないとき（最大化時など）は
-  // 見えなくならないよう作業領域の左端に寄せる（その場合は左端に重なる）。
-  let x = main.x - width - ICON_WINDOW_GAP;
-  if (x < area.x) x = area.x;
-  x = Math.min(x, area.x + area.width - width);
-  let y = Math.round(main.y + (main.height - height) / 2);
-  y = Math.min(Math.max(y, area.y), area.y + area.height - height);
-  return { x: Math.round(x), y, width, height: Math.round(height) };
+// アイコンだけのモードへ切り替える。小さいウィンドウに縮め、戻るときは
+// チャット表示時の位置・大きさへ復元する。モード自体も保存するので、
+// 次回起動時も同じモードで開く。
+// ---- ミニモードの吹き出し ----
+// ミニモード（メインウィンドウを隠す）の間だけ出す小さなウィンドウ。
+// メイン画面から 0.4 秒ごとに届く状態（聞き取り中・送信まで何秒・読み上げ中・
+// 承認待ち・聞き取った文・読み上げている文）を表示する。
+// - 普段はマウスが通り抜ける。吹き出しにマウスを乗せたときだけ押せる
+// - ドラッグで動かせて、画面の端に吸い付き、位置を覚える（bubble-position.json）
+// - しばらく何も起きないと小さな点になる（吹き出し側が決めて知らせてくる）
+// - 全画面のゲームや動画の間と、配信中モードの間は隠す
+const BUBBLE_FULL = { width: 340, height: 240 };
+const BUBBLE_DOT = { width: 60, height: 60 };
+const BUBBLE_SNAP = 24;
+let bubbleState = null;
+let bubbleCollapsed = false;
+let bubblePos = null; // 保存した左上の位置 { x, y, right }（right=true なら右端に揃える）
+let bubbleSuppressMove = false;
+let fullscreenBusy = false;
+function bubblePosFile() {
+  return path.join(app.getPath('userData'), 'bubble-position.json');
 }
-// raise=false は1秒ごとの見張りから。そのときは前面へ出し直さない。
-function positionIconWindow(raise = true) {
-  if (!iconWindow || iconWindow.isDestroyed()) return;
-  if (!win || win.isDestroyed() || iconMode || win.isMinimized() || !win.isVisible()) {
-    if (iconWindow.isVisible()) iconWindow.hide();
-    return;
-  }
-  // 1秒ごとに呼ばれるので、変わったときだけ触る。毎回 setAlwaysOnTop・
-  // moveTop でウィンドウの重なり順を変えると、設定ウィンドウ等で開いた
-  // 選択欄（<select>）の一覧がすぐ閉じてしまう（2026-12-15 実機で再現）。
-  const onTop = win.isAlwaysOnTop();
-  if (iconWindow.isAlwaysOnTop() !== onTop) iconWindow.setAlwaysOnTop(onTop);
-  const next = iconWindowBounds();
-  const cur = iconWindow.getBounds();
-  // 画面の拡大率によっては設定値と読み戻しが1px程度ずれるので、差が
-  // 小さいときは動いていない扱いにする（毎秒動かし直さないため）
-  const off = (a, b) => Math.abs(a - b) > 2;
-  const moved = off(next.x, cur.x) || off(next.y, cur.y)
-    || off(next.width, cur.width) || off(next.height, cur.height);
-  if (moved) iconWindow.setBounds(next);
-  const wasHidden = !iconWindow.isVisible();
-  if (wasHidden) iconWindow.showInactive();
-  // メインが前面に来た後でも左外／左端で見えるよう、前面へ戻す
-  // （フォーカスは奪わない）。動いた・出し直したとき、または
-  // ウィンドウ操作（フォーカス・表示・移動など）のときだけ行う。
-  if (raise || moved || wasHidden) {
-    try { iconWindow.moveTop(); } catch { /* 続行 */ }
-  }
+function loadBubblePos() {
+  if (bubblePos) return bubblePos;
+  try {
+    const v = JSON.parse(fs.readFileSync(bubblePosFile(), 'utf8'));
+    if (Number.isFinite(v.x) && Number.isFinite(v.y)) bubblePos = { x: v.x, y: v.y, right: v.right === true };
+  } catch { /* 無ければ既定の位置 */ }
+  return bubblePos;
 }
-function createIconWindow() {
-  if (iconWindow && !iconWindow.isDestroyed()) { positionIconWindow(); return iconWindow; }
-  if (!win || win.isDestroyed()) return null;
-  iconWindow = new BrowserWindow({
-    ...iconWindowBounds(),
-    // 親ウィンドウにすると、最大化時など左端に重なってもメインの
-    // 後ろに隠れない（別ウィンドウのままだとメインを前面に出した
-    // 瞬間にアイコンウィンドウが裏へ回って消えたように見えた）。
-    parent: win,
+function saveBubblePos() {
+  try { fs.writeFileSync(bubblePosFile(), JSON.stringify(bubblePos)); } catch { /* 保存できなくても続行 */ }
+}
+function bubbleSize() {
+  return bubbleCollapsed ? BUBBLE_DOT : BUBBLE_FULL;
+}
+function bubbleTargetBounds() {
+  const size = bubbleSize();
+  const pos = loadBubblePos();
+  let x;
+  let y;
+  let area;
+  if (pos) {
+    area = screen.getDisplayNearestPoint({ x: Math.round(pos.x), y: Math.round(pos.y) }).workArea;
+    // 右端に吸い付けた吹き出しは、点になっても右端に揃える
+    x = pos.right ? area.x + area.width - size.width : pos.x;
+    y = pos.y;
+  } else {
+    const main = win && !win.isDestroyed() ? win.getBounds() : null;
+    area = main ? screen.getDisplayMatching(main).workArea : screen.getPrimaryDisplay().workArea;
+    // 点になっても位置が跳ねないよう、広げたときの幅で左端を決める
+    x = main ? main.x + main.width - BUBBLE_FULL.width : area.x + area.width - BUBBLE_FULL.width - 16;
+    y = main ? main.y + 40 : area.y + 80;
+  }
+  x = Math.min(Math.max(x, area.x), area.x + area.width - size.width);
+  y = Math.min(Math.max(y, area.y), area.y + area.height - size.height);
+  return { x: Math.round(x), y: Math.round(y), width: size.width, height: size.height };
+}
+function placeBubble() {
+  if (!bubbleWindow || bubbleWindow.isDestroyed()) return;
+  bubbleSuppressMove = true;
+  bubbleWindow.setBounds(bubbleTargetBounds());
+  setTimeout(() => { bubbleSuppressMove = false; }, 300);
+}
+// ドラッグで動かし終わったら、画面の端に近ければ吸い付けて位置を覚える
+function onBubbleMoved() {
+  if (bubbleSuppressMove || !bubbleWindow || bubbleWindow.isDestroyed()) return;
+  const b = bubbleWindow.getBounds();
+  const area = screen.getDisplayMatching(b).workArea;
+  let { x, y } = b;
+  let right = false;
+  if (x - area.x < BUBBLE_SNAP) x = area.x;
+  if (area.x + area.width - (x + b.width) < BUBBLE_SNAP) { x = area.x + area.width - b.width; right = true; }
+  if (y - area.y < BUBBLE_SNAP) y = area.y;
+  if (area.y + area.height - (y + b.height) < BUBBLE_SNAP) y = area.y + area.height - b.height;
+  bubblePos = { x, y, right };
+  saveBubblePos();
+  if (x !== b.x || y !== b.y) placeBubble();
+  positionApprovalFloat();
+}
+function ensureBubbleWindow() {
+  if (bubbleWindow && !bubbleWindow.isDestroyed()) return bubbleWindow;
+  bubbleWindow = new BrowserWindow({
+    ...bubbleTargetBounds(),
     frame: false,
-    titleBarStyle: 'hidden',
     transparent: true,
-    backgroundMaterial: 'none',
-    backgroundColor: '#00000000',
-    hasShadow: false,
-    roundedCorners: false,
-    thickFrame: false,
-    resizable: false,
-    minimizable: false,
-    maximizable: false,
+    alwaysOnTop: true,
     skipTaskbar: true,
+    resizable: false,
+    maximizable: false,
+    fullscreenable: false,
     show: false,
-    alwaysOnTop: win.isAlwaysOnTop(),
-    autoHideMenuBar: true,
-    title: 'MuseDisplay アイコン',
-    icon: APP_ICON,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      webviewTag: false,
       backgroundThrottling: false,
     },
   });
-  iconWindow.setMenuBarVisibility(false);
-  setupHostContents(iconWindow.webContents);
-  iconWindow.webContents.setZoomFactor(ICON_WINDOW_ZOOM);
-  iconWindow.loadFile(path.join(__dirname, 'renderer', 'icon-window.html'));
-  iconWindow.webContents.on('did-finish-load', () => iconWindow.webContents.setZoomFactor(ICON_WINDOW_ZOOM));
-  iconWindow.once('ready-to-show', () => positionIconWindow());
-  // ready-to-show が来ない環境でも出しっぱなしにしないための保険
-  iconWindow.webContents.once('did-finish-load', () => positionIconWindow());
-  setTimeout(() => positionIconWindow(), 800);
-  setTimeout(() => positionIconWindow(), 2500);
-  iconWindow.on('closed', () => {
-    iconWindow = null;
-    // メインが生きているのに外側だけ閉じられたら出し直す
-    // （メイン終了時は win が先に null になるので復活しない）
-    if (win && !win.isDestroyed() && !iconMode) {
-      setTimeout(() => { if (win && !win.isDestroyed()) createIconWindow(); }, 500);
+  bubbleWindow.setMenuBarVisibility(false);
+  bubbleWindow.setIgnoreMouseEvents(true, { forward: true });
+  bubbleWindow.loadFile(path.join(__dirname, 'renderer', 'bubble.html'));
+  bubbleWindow.webContents.on('did-finish-load', () => sendBubbleState());
+  bubbleWindow.on('moved', onBubbleMoved);
+  bubbleWindow.on('closed', () => { bubbleWindow = null; });
+  return bubbleWindow;
+}
+function sendBubbleState() {
+  if (!bubbleWindow || bubbleWindow.isDestroyed() || bubbleWindow.webContents.isLoading()) return;
+  bubbleWindow.webContents.send('bubble:state', bubbleState);
+}
+function updateBubbleVisibility() {
+  const want = Boolean(iconMode && bubbleState && !bubbleState.streamMode && !fullscreenBusy);
+  updateFullscreenWatcher();
+  if (!want) {
+    if (bubbleWindow && !bubbleWindow.isDestroyed() && bubbleWindow.isVisible()) {
+      bubbleWindow.hide();
+      positionApprovalFloat();
+    }
+    return;
+  }
+  ensureBubbleWindow();
+  if (!bubbleWindow.isVisible()) {
+    placeBubble();
+    bubbleWindow.showInactive();
+    bubbleWindow.setAlwaysOnTop(true, 'floating');
+    // ミニモードで起動したときもメインウィンドウを隠す（吹き出しが出てから隠すので、
+    // 何も見えなくなることはない）
+    if (win && !win.isDestroyed() && win.isVisible()) win.hide();
+    positionApprovalFloat();
+  }
+}
+function setBubbleState(state) {
+  if (!state || typeof state !== 'object') return false;
+  const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+  bubbleState = {
+    mode: str(state.mode, 20),
+    label: str(state.label, 80),
+    text: str(state.text, 500),
+    subtitle: str(state.subtitle, 500),
+    remainMs: Number.isFinite(state.remainMs) ? state.remainMs : null,
+    totalMs: Number.isFinite(state.totalMs) ? state.totalMs : null,
+    streamMode: state.streamMode === true,
+  };
+  updateBubbleVisibility();
+  sendBubbleState();
+  return true;
+}
+function setBubbleCollapsed(collapsed) {
+  if (collapsed === bubbleCollapsed) return true;
+  bubbleCollapsed = collapsed;
+  placeBubble();
+  positionApprovalFloat();
+  return true;
+}
+// 全画面のアプリ（ゲーム・動画・プレゼン）が前にあるかを、Windows の
+// SHQueryUserNotificationState で調べる。PowerShell を1つだけ常駐させ、
+// 1.5秒ごとの結果を読む。ミニモードの間だけ動かす。
+// 2=全画面アプリ、3=Direct3D の全画面、4=プレゼンテーション
+let fullscreenWatcher = null;
+function updateFullscreenWatcher() {
+  const need = iconMode && process.platform === 'win32';
+  if (need && !fullscreenWatcher) startFullscreenWatcher();
+  if (!need && fullscreenWatcher) {
+    try { fullscreenWatcher.kill(); } catch { /* 無視 */ }
+    fullscreenWatcher = null;
+    fullscreenBusy = false;
+  }
+}
+function startFullscreenWatcher() {
+  const script = [
+    "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class MuseQuns { [DllImport(\"shell32.dll\")] public static extern int SHQueryUserNotificationState(out int s); }'",
+    'while ($true) { $s = 0; [void][MuseQuns]::SHQueryUserNotificationState([ref]$s); [Console]::Out.WriteLine($s); [Console]::Out.Flush(); Start-Sleep -Milliseconds 1500 }',
+  ].join('; ');
+  let child;
+  try {
+    child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true });
+  } catch {
+    return;
+  }
+  fullscreenWatcher = child;
+  let buf = '';
+  child.stdout.on('data', (chunk) => {
+    buf += chunk.toString();
+    const lines = buf.split(/\r?\n/);
+    buf = lines.pop();
+    const last = lines.filter(Boolean).pop();
+    if (last === undefined) return;
+    const busy = ['2', '3', '4'].includes(last.trim());
+    if (busy !== fullscreenBusy) {
+      fullscreenBusy = busy;
+      updateBubbleVisibility();
     }
   });
-  return iconWindow;
+  child.on('error', () => {});
+  child.on('exit', () => {
+    if (fullscreenWatcher !== child) return;
+    fullscreenWatcher = null;
+    fullscreenBusy = false;
+    // 落ちたら少し待って入れ直す（ミニモードのままなら）
+    setTimeout(() => { if (iconMode && !fullscreenWatcher) updateBubbleVisibility(); }, 5000);
+  });
 }
 
-// アイコンだけのモードへ切り替える。小さいウィンドウに縮め、戻るときは
-// チャット表示時の位置・大きさへ復元する。モード自体も保存するので、
-// 次回起動時も同じモードで開く。
 function setIconMode(enabled) {
   if (!win || win.isDestroyed()) return iconMode;
   const next = Boolean(enabled);
   if (next === iconMode) return iconMode;
   if (win.isMinimized()) win.restore();
   if (next) {
-    if (win.isMaximized()) win.unmaximize();
+    chatMaximized = win.isMaximized();
+    if (chatMaximized) win.unmaximize();
     chatBounds = win.getNormalBounds();
     iconMode = true;
     const target = { ...(iconBounds || { x: chatBounds.x, y: chatBounds.y, width: 340, height: 460 }) };
@@ -1324,15 +1435,30 @@ function setIconMode(enabled) {
     } catch { /* 画面情報が取れなければそのまま使う */ }
     win.setMinimumSize(ICON_MIN_WIDTH, ICON_MIN_HEIGHT);
     win.setBounds(target);
+    // ミニモードではメインウィンドウ自体を隠し、吹き出しだけ残す
+    setTimeout(() => { if (win && !win.isDestroyed() && iconMode) win.hide(); }, 400);
+    updateBubbleVisibility();
   } else {
     iconBounds = win.getNormalBounds();
     iconMode = false;
-    if (chatBounds) win.setBounds(chatBounds);
+    updateBubbleVisibility();
+    win.show();
     win.setMinimumSize(CHAT_MIN_WIDTH, CHAT_MIN_HEIGHT);
+    const restore = { ...(chatBounds || {}) };
+    if (!restore.width || restore.width < CHAT_MIN_WIDTH) restore.width = 760;
+    if (!restore.height || restore.height < CHAT_MIN_HEIGHT) restore.height = 860;
+    win.setBounds(restore);
+    chatBounds = restore;
+    // setBounds直後はgetNormalBoundsが旧サイズを返すことがあり、保存で
+    // chatBoundsが小さいサイズに上書きされる。少し待ってもう一度当てる。
+    setTimeout(() => {
+      if (!win || win.isDestroyed() || iconMode) return;
+      win.setBounds(restore);
+      chatBounds = restore;
+      if (chatMaximized) win.maximize();
+    }, 350);
   }
   saveWindowState(true);
-  // アイコンモード中はアイコンウィンドウを隠し、チャット表示で右外へ戻す
-  positionIconWindow();
   return iconMode;
 }
 
@@ -1349,21 +1475,22 @@ function applyWindowOpacity(percent) {
   saveWindowState(true);
   return windowOpacityPercent;
 }
+let uiLanguageReported = false;
 function updateTrayMenu() {
   if (!tray || tray.isDestroyed()) return;
   const triggerBtn = (id) => {
-    if (win && !win.isDestroyed()) win.webContents.send('icon-window:action', id);
+    if (win && !win.isDestroyed()) win.webContents.send('window-button:press', id);
   };
   const menu = Menu.buildFromTemplate([
-    { label: 'MuseDisplay を表示', click: () => focusWindow() },
-    { label: '承認フロートを開く（🛡️）', click: () => { clearApprovalSuppress(); showApprovalFloat({ auto: false }); } },
+    { label: t('MuseDisplay を表示'), click: () => focusWindow() },
+    { label: t('承認フロートを開く（🛡️）'), click: () => { clearApprovalSuppress(); showApprovalFloat({ auto: false }); } },
     { type: 'separator' },
-    { label: '配信中モードの切替（📡）', click: () => triggerBtn('btn-stream') },
-    { label: '返信の読み上げ オン／オフ（🗣）', click: () => triggerBtn('btn-speech-toggle') },
-    { label: '音声入力 オン／オフ（🎤）', click: () => triggerBtn('btn-voice-input') },
+    { label: t('配信中モードの切替（📡）'), click: () => triggerBtn('btn-stream') },
+    { label: t('返信の読み上げ オン／オフ（🗣）'), click: () => triggerBtn('btn-speech-toggle') },
+    { label: t('音声入力 オン／オフ（🎤）'), click: () => triggerBtn('btn-voice-input') },
     { type: 'separator' },
-    { label: '設定を開く（⚙）', click: () => createSettingsWindow() },
-    { label: '終了', click: () => { isQuitting = true; app.quit(); } },
+    { label: t('設定を開く（⚙）'), click: () => createSettingsWindow() },
+    { label: t('終了'), click: () => { isQuitting = true; app.quit(); } },
   ]);
   tray.setContextMenu(menu);
 }
@@ -1450,40 +1577,27 @@ function createWindow() {
   win.on('unmaximize', notifyMaximized);
   const onMainBoundsChanged = () => {
     saveWindowState();
-    positionIconWindow();
     if (approvalFloatWin && !approvalFloatWin.isDestroyed() && approvalFloatWin.isVisible()) {
       positionApprovalFloat();
     }
   };
   win.on('move', onMainBoundsChanged);
   win.on('resize', onMainBoundsChanged);
-  win.on('minimize', () => positionIconWindow());
   win.on('restore', () => {
-    positionIconWindow();
     if (approvalPendingState && !isApprovalSuppressed(approvalPendingSignature)) {
       showApprovalFloat({ auto: true });
     }
   });
-  win.on('show', () => positionIconWindow());
-  win.on('hide', () => positionIconWindow());
-  // アイコンウィンドウをメイン右外に出す（アイコンモード時は隠れたまま）
-  createIconWindow();
   win.on('close', (event) => {
     saveWindowState(true);
     if (minimizeToTray && !isQuitting && tray && !tray.isDestroyed()) {
       event.preventDefault();
       win.hide();
-      positionIconWindow();
     }
   });
-  win.on('focus', () => { win.flashFrame(false); positionIconWindow(); });
-  // 遷移時だけに頼らず、表示すべき間は定期的に出し直す
-  // （裏へ回る／隠れたままになる取りこぼし対策）。
-  const iconWindowTimer = setInterval(() => positionIconWindow(false), 1000);
-  win.once('closed', () => clearInterval(iconWindowTimer));
+  win.on('focus', () => { win.flashFrame(false); });
   win.on('closed', () => {
     win = null;
-    if (iconWindow && !iconWindow.isDestroyed()) iconWindow.close();
     if (settingsWin && !settingsWin.isDestroyed()) settingsWin.close();
     if (approvalFloatWin && !approvalFloatWin.isDestroyed()) approvalFloatWin.close();
   });
@@ -1601,7 +1715,7 @@ function ensureStartMenuShortcut() {
     shell.writeShortcutLink(shortcutPath, 'replace', {
       target: process.execPath,
       cwd: path.dirname(process.execPath),
-      description: 'MuseLink専用 Muse表示アプリ',
+      description: t('MuseLink専用 Muse表示アプリ'),
       appUserModelId: 'jp.yukki.muse-display',
     });
   } catch {
@@ -1721,7 +1835,7 @@ function setupContextMenu(contents) {
       sections.push(phraseItems);
     } else {
       sections.push([{
-        label: '入力文を設定…',
+        label: t('入力文を設定…'),
         click: () => createSettingsWindow('phrases'),
       }]);
     }
@@ -1731,50 +1845,50 @@ function setupContextMenu(contents) {
     if (selection) {
       sections.push([
         {
-          label: `ブラウザでGoogle検索「${truncateLabel(selection, 24)}」`,
+          label: t('ブラウザでGoogle検索「{text}」', { text: truncateLabel(selection, 24) }),
           click: () => shell.openExternal(
             'https://www.google.com/search?q=' + encodeURIComponent(selection)
           ),
         },
-        { label: 'コピー', accelerator: 'CmdOrCtrl+C', click: () => contents.copy() },
+        { label: t('コピー'), accelerator: 'CmdOrCtrl+C', click: () => contents.copy() },
       ]);
     }
     // リンク
     if (params.linkURL) {
       sections.push([
-        { label: 'リンクをブラウザで開く', click: () => openExternalSafe(params.linkURL) },
-        { label: 'リンクアドレスをコピー', click: () => clipboard.writeText(params.linkURL) },
+        { label: t('リンクをブラウザで開く'), click: () => openExternalSafe(params.linkURL) },
+        { label: t('リンクアドレスをコピー'), click: () => clipboard.writeText(params.linkURL) },
       ]);
     }
     // 画像・メディア
     if (params.mediaType === 'image' && params.srcURL) {
       sections.push([
-        { label: '画像をコピー', click: () => contents.copyImageAt(params.x, params.y) },
-        { label: '画像を保存', click: () => contents.downloadURL(params.srcURL) },
-        { label: '画像をブラウザで開く', click: () => openExternalSafe(params.srcURL) },
-        { label: '画像アドレスをコピー', click: () => clipboard.writeText(params.srcURL) },
+        { label: t('画像をコピー'), click: () => contents.copyImageAt(params.x, params.y) },
+        { label: t('画像を保存'), click: () => contents.downloadURL(params.srcURL) },
+        { label: t('画像をブラウザで開く'), click: () => openExternalSafe(params.srcURL) },
+        { label: t('画像アドレスをコピー'), click: () => clipboard.writeText(params.srcURL) },
       ]);
     } else if (params.srcURL && params.mediaType && params.mediaType !== 'none') {
       sections.push([
-        { label: 'メディアをブラウザで開く', click: () => openExternalSafe(params.srcURL) },
-        { label: 'メディアアドレスをコピー', click: () => clipboard.writeText(params.srcURL) },
+        { label: t('メディアをブラウザで開く'), click: () => openExternalSafe(params.srcURL) },
+        { label: t('メディアアドレスをコピー'), click: () => clipboard.writeText(params.srcURL) },
       ]);
     }
     // 編集（入力欄）
     if (params.isEditable) {
       const items = [];
-      if (edit.canUndo) items.push({ label: '元に戻す', accelerator: 'CmdOrCtrl+Z', click: () => contents.undo() });
-      if (edit.canRedo) items.push({ label: 'やり直し', accelerator: 'CmdOrCtrl+Y', click: () => contents.redo() });
+      if (edit.canUndo) items.push({ label: t('元に戻す'), accelerator: 'CmdOrCtrl+Z', click: () => contents.undo() });
+      if (edit.canRedo) items.push({ label: t('やり直し'), accelerator: 'CmdOrCtrl+Y', click: () => contents.redo() });
       if (items.length) items.push({ type: 'separator' });
-      if (edit.canCut) items.push({ label: '切り取り', accelerator: 'CmdOrCtrl+X', click: () => contents.cut() });
-      if (edit.canCopy && !selection) items.push({ label: 'コピー', accelerator: 'CmdOrCtrl+C', click: () => contents.copy() });
-      if (edit.canPaste) items.push({ label: '貼り付け', accelerator: 'CmdOrCtrl+V', click: () => contents.paste() });
-      if (edit.canDelete) items.push({ label: '削除', click: () => contents.delete() });
-      if (edit.canSelectAll) items.push({ label: 'すべて選択', accelerator: 'CmdOrCtrl+A', click: () => contents.selectAll() });
+      if (edit.canCut) items.push({ label: t('切り取り'), accelerator: 'CmdOrCtrl+X', click: () => contents.cut() });
+      if (edit.canCopy && !selection) items.push({ label: t('コピー'), accelerator: 'CmdOrCtrl+C', click: () => contents.copy() });
+      if (edit.canPaste) items.push({ label: t('貼り付け'), accelerator: 'CmdOrCtrl+V', click: () => contents.paste() });
+      if (edit.canDelete) items.push({ label: t('削除'), click: () => contents.delete() });
+      if (edit.canSelectAll) items.push({ label: t('すべて選択'), accelerator: 'CmdOrCtrl+A', click: () => contents.selectAll() });
       if (items.length) sections.push(items);
     } else if (!selection) {
       sections.push([
-        { label: 'すべて選択', accelerator: 'CmdOrCtrl+A', click: () => contents.selectAll() },
+        { label: t('すべて選択'), accelerator: 'CmdOrCtrl+A', click: () => contents.selectAll() },
       ]);
     }
     // ナビゲーション
@@ -1782,12 +1896,12 @@ function setupContextMenu(contents) {
     const history = contents.navigationHistory;
     const canBack = history ? history.canGoBack() : contents.canGoBack && contents.canGoBack();
     const canForward = history ? history.canGoForward() : contents.canGoForward && contents.canGoForward();
-    if (canBack) nav.push({ label: '戻る', click: () => (history ? history.goBack() : contents.goBack()) });
-    if (canForward) nav.push({ label: '進む', click: () => (history ? history.goForward() : contents.goForward()) });
-    nav.push({ label: '再読み込み', accelerator: 'CmdOrCtrl+R', click: () => contents.reload() });
+    if (canBack) nav.push({ label: t('戻る'), click: () => (history ? history.goBack() : contents.goBack()) });
+    if (canForward) nav.push({ label: t('進む'), click: () => (history ? history.goForward() : contents.goForward()) });
+    nav.push({ label: t('再読み込み'), accelerator: 'CmdOrCtrl+R', click: () => contents.reload() });
     const pageURL = params.pageURL || contents.getURL();
     if (/^https?:\/\//.test(pageURL || '')) {
-      nav.push({ label: 'このページをブラウザで開く', click: () => openExternalSafe(pageURL) });
+      nav.push({ label: t('このページをブラウザで開く'), click: () => openExternalSafe(pageURL) });
     }
     sections.push(nav);
     const template = [];
@@ -1834,10 +1948,10 @@ async function addCustomSound() {
     const result = await dialog.showOpenDialog(
       owner && !owner.isDestroyed() ? owner : undefined,
       {
-        title: '通知音に使う音声ファイルを選ぶ',
+        title: t('通知音に使う音声ファイルを選ぶ'),
         properties: ['openFile'],
         filters: [
-          { name: '音声ファイル', extensions: ['wav', 'mp3', 'ogg', 'm4a', 'aac', 'flac', 'webm'] },
+          { name: t('音声ファイル'), extensions: ['wav', 'mp3', 'ogg', 'm4a', 'aac', 'flac', 'webm'] },
         ],
       }
     );
@@ -1845,17 +1959,17 @@ async function addCustomSound() {
     const src = result.filePaths[0];
     const ext = path.extname(src).toLowerCase();
     if (!CUSTOM_SOUND_EXTS.has(ext)) {
-      return { ok: false, error: '対応していない形式です（wav / mp3 / ogg / m4a / aac / flac / webm）。' };
+      return { ok: false, error: t('対応していない形式です（wav / mp3 / ogg / m4a / aac / flac / webm）。') };
     }
     let stat;
     try {
       stat = fs.statSync(src);
     } catch {
-      return { ok: false, error: 'ファイルを読めませんでした。' };
+      return { ok: false, error: t('ファイルを読めませんでした。') };
     }
-    if (!stat.isFile()) return { ok: false, error: 'ファイルではありません。' };
+    if (!stat.isFile()) return { ok: false, error: t('ファイルではありません。') };
     if (stat.size > CUSTOM_SOUND_MAX_BYTES) {
-      return { ok: false, error: '10MBまでのファイルにしてください。' };
+      return { ok: false, error: t('10MBまでのファイルにしてください。') };
     }
     const dir = customSoundsDir();
     fs.mkdirSync(dir, { recursive: true });
@@ -1880,7 +1994,7 @@ function customSoundPath(name) {
 }
 function removeCustomSound(name) {
   const target = customSoundPath(name);
-  if (!target) return { ok: false, error: '削除対象が不正です。' };
+  if (!target) return { ok: false, error: t('削除対象が不正です。') };
   try {
     fs.unlinkSync(target);
   } catch {
@@ -1890,16 +2004,16 @@ function removeCustomSound(name) {
 }
 function customSoundData(name) {
   const target = customSoundPath(name);
-  if (!target) return { ok: false, error: '通知音が不正です。' };
+  if (!target) return { ok: false, error: t('通知音が不正です。') };
   try {
     const buf = fs.readFileSync(target);
     if (buf.length > CUSTOM_SOUND_MAX_BYTES) {
-      return { ok: false, error: '追加した通知音ファイルが大きすぎます（10MBまで）。' };
+      return { ok: false, error: t('追加した通知音ファイルが大きすぎます（10MBまで）。') };
     }
     const mime = CUSTOM_SOUND_MIME[path.extname(target).toLowerCase()] || 'application/octet-stream';
     return { ok: true, dataUrl: `data:${mime};base64,${buf.toString('base64')}` };
   } catch {
-    return { ok: false, error: '追加した通知音ファイルが見つかりません。' };
+    return { ok: false, error: t('追加した通知音ファイルが見つかりません。') };
   }
 }
 
@@ -1925,7 +2039,7 @@ function setupMediaPermissions() {
 const voiceInput = createVoiceInput((event) => {
   if (win && !win.isDestroyed()) win.webContents.send('voice-input:event', event);
 }, app.getPath('userData'), () => geminiApiKey.get());
-ipcMain.handle('voice-input:set', (_event, on, engine) => { voiceInput.setOn(on, engine); });
+ipcMain.handle('voice-input:set', (_event, on, engine, lang) => { voiceInput.setOn(on, engine, lang); });
 ipcMain.handle('voice-input:pause', (_event, paused) => { voiceInput.setPaused(paused); });
 // メイン画面で取得したマイク音声（16kHz mono Float32 PCM）を受け取る
 ipcMain.on('voice-input:audio', (_event, chunk) => {
@@ -1936,12 +2050,13 @@ app.on('before-quit', () => {
 });
 app.on('will-quit', () => {
   voiceInput.stop();
+  if (fullscreenWatcher) { try { fullscreenWatcher.kill(); } catch { /* 無視 */ } }
   globalShortcut.unregisterAll();
   if (tray && !tray.isDestroyed()) tray.destroy();
 });
 
 // ---- ショートカットキー（ほかのアプリを使っている間も効く） ----
-// ボタン列のボタンを押したのと同じ扱いにする（icon-window:action と同じ経路）。
+// ボタン列のボタンを押したのと同じ扱いにする（window-button:press で送る）。
 // 承認の「許可」は押し間違いが危ないので割り当てない。
 // ほかのアプリが先に使っているキーは登録できないので、その分は飛ばす。
 const GLOBAL_SHORTCUTS = [
@@ -1958,7 +2073,7 @@ function registerGlobalShortcuts() {
     let ok = false;
     try {
       ok = globalShortcut.register(accelerator, () => {
-        if (win && !win.isDestroyed()) win.webContents.send('icon-window:action', buttonId);
+        if (win && !win.isDestroyed()) win.webContents.send('window-button:press', buttonId);
       });
     } catch { ok = false; }
     if (!ok) failed.push(accelerator);
@@ -2018,7 +2133,8 @@ app.whenReady().then(() => {
     const text = payload && typeof payload.text === 'string' ? payload.text : '';
     const model = payload && typeof payload.model === 'string' ? payload.model : '';
     const hints = payload && typeof payload.hints === 'string' ? payload.hints : '';
-    return correctTextWithGemini(text, geminiApiKey.get(), { model, hints });
+    const lang = payload && payload.lang === 'en' ? 'en' : 'ja';
+    return correctTextWithGemini(text, geminiApiKey.get(), { model, hints, lang });
   });
   ipcMain.handle('approval:pending', (_event, pending, signature) => {
     const wasPending = approvalPendingState;
@@ -2117,10 +2233,10 @@ app.whenReady().then(() => {
     return true;
   });
   ipcMain.handle('folders:open-explorer', async (_event, target) => {
-    if (typeof target !== 'string' || !target.trim()) return { ok: false, error: 'パスが空です。' };
+    if (typeof target !== 'string' || !target.trim()) return { ok: false, error: t('パスが空です。') };
     const clean = target.trim();
     const allowed = registeredFolderItems().some((item) => item.path === clean);
-    if (!allowed) return { ok: false, error: '許可フォルダー一覧に含まれないパスです。' };
+    if (!allowed) return { ok: false, error: t('許可フォルダー一覧に含まれないパスです。') };
     try {
       const err = await shell.openPath(clean);
       if (err) return { ok: false, error: err };
@@ -2163,6 +2279,16 @@ app.whenReady().then(() => {
     }
     return true;
   });
+  // 表示言語（ja / en）。メイン画面が起動時と設定の変更時に知らせる。
+  // トレイメニューを作り直す（通知・右クリックメニューは出すたびに訳す）
+  ipcMain.handle('app:set-language', (_event, lang) => {
+    const next = lang === 'en' ? 'en' : 'ja';
+    if (i18n.lang() === next && uiLanguageReported) return next;
+    uiLanguageReported = true;
+    i18n.setLang(next);
+    updateTrayMenu();
+    return next;
+  });
   ipcMain.handle('window:focus-main', () => { focusWindow(); return true; });
   ipcMain.handle('window:get-icon-mode', () => iconMode);
   ipcMain.handle('window:set-icon-mode', (_event, enabled) => setIconMode(enabled));
@@ -2181,38 +2307,29 @@ app.whenReady().then(() => {
     if (!win) return false;
     win.setAlwaysOnTop(!win.isAlwaysOnTop());
     saveWindowState(true);
-    positionIconWindow(); // アイコンウィンドウの最前面も合わせる
     return win.isAlwaysOnTop();
   });
-  // アイコンウィンドウ（右外）: 操作をメイン画面へ転送し、状態を外側へ同期する
-  ipcMain.handle('icon-window:action', (_event, action) => {
-    if (typeof action !== 'string' || !win || win.isDestroyed()) return false;
-    win.webContents.send('icon-window:action', action);
-    return true;
-  });
-  ipcMain.handle('icon-window:state', (_event, state) => {
-    if (!state || typeof state !== 'object') return false;
-    lastIconWindowState = state;
-    const folded = state.folded === true;
-    const foldedChanged = folded !== iconWindowFolded;
-    iconWindowFolded = folded;
-    if (iconWindow && !iconWindow.isDestroyed()) {
-      iconWindow.webContents.send('icon-window:state', state);
+  // ミニモードの吹き出し
+  ipcMain.handle('bubble:set-state', (_event, state) => setBubbleState(state));
+  ipcMain.handle('bubble:set-collapsed', (_event, collapsed) => setBubbleCollapsed(collapsed === true));
+  ipcMain.handle('bubble:set-ignore-mouse', (_event, ignore) => {
+    if (bubbleWindow && !bubbleWindow.isDestroyed()) {
+      bubbleWindow.setIgnoreMouseEvents(ignore === true, { forward: true });
     }
-    // 畳む／広げるで幅が変わる。長さ（高さ）は変えない
-    if (foldedChanged) positionIconWindow();
     return true;
   });
-  ipcMain.handle('icon-window:request-state', () => lastIconWindowState);
-  ipcMain.on('icon-window:drag', (_event, delta) => {
-    // アイコンウィンドウのドラッグハンドルでメインウィンドウごと動かす
-    if (!win || win.isDestroyed() || iconMode || win.isMaximized() || win.isMinimized()) return;
-    const dx = delta && Number.isFinite(delta.dx) ? Math.round(delta.dx) : 0;
-    const dy = delta && Number.isFinite(delta.dy) ? Math.round(delta.dy) : 0;
-    if (!dx && !dy) return;
-    const b = win.getBounds();
-    win.setBounds({ ...b, x: b.x + dx, y: b.y + dy });
-    positionIconWindow();
+  ipcMain.handle('bubble:action', (_event, name) => {
+    if (!['send', 'clear', 'cancel'].includes(name)) return false;
+    if (win && !win.isDestroyed()) win.webContents.send('bubble:action', name);
+    return true;
+  });
+  ipcMain.handle('bubble:return', () => {
+    // 先にこちらでミニモードを終える。メイン画面へ知らせるだけだと、その返事が
+    // 来るまでの間に 0.4 秒ごとの状態送信が届き、吹き出しが出直してメイン
+    // ウィンドウがまた隠れることがある。メイン画面には表示を合わせてもらう。
+    setIconMode(false);
+    if (win && !win.isDestroyed()) { win.webContents.send('bubble:return'); win.show(); win.focus(); }
+    return true;
   });
   ipcMain.handle('window:always-on-top', () => (win ? win.isAlwaysOnTop() : false));
   ipcMain.handle('window:get-opacity', () => windowOpacityPercent);

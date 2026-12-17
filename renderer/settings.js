@@ -1,4 +1,8 @@
 'use strict';
+// 表示言語（renderer/i18n.js）。日本語の文言をそのまま渡すと、英語のときは訳を返す
+const t = (ja, vars) => window.i18n.t(ja, vars);
+// 固定の文言（settings.html）を訳す。言語を変えたら設定ウィンドウは開き直す
+window.i18n.applyDom(document.body);
 // 設定ウィンドウ（表示タブ／音声タブ）。
 // 承認操作はチャットバー上のフロートウィンドウに一本化した。
 // 設定値はメイン画面と同じ localStorage キーに保存し、変更は IPC で
@@ -6,17 +10,18 @@
 // IPC で受け取って表示を合わせる。
 
 const SPEECH_ENGINES = [
-  ['edge-tts', 'Microsoft Edge TTS（無料）', 'https://speech.platform.bing.com', 'ja-JP-NanamiNeural'],
-  ['google-tts', 'Google TTS（無料）', 'https://translate.googleapis.com', 'ja'],
-  ['voicevox', 'VOICEVOX', 'http://127.0.0.1:50021', '0'],
-  ['voicevox-nemo', 'VOICEVOX Nemo', 'http://127.0.0.1:50121', '0'],
-  ['aivisspeech', 'AivisSpeech', 'http://127.0.0.1:10101', '0'],
-  ['sharevox', 'SHAREVOX', 'http://127.0.0.1:50025', '0'],
-  ['coeiroink', 'COEIROINK (v2)', 'http://127.0.0.1:50032', ''],
-  ['style-bert-vits2', 'Style-Bert-VITS2', 'http://127.0.0.1:5000', '0::0::Neutral'],
-  ['voiceger', 'Voiceger', 'http://127.0.0.1:9880', 'gpt::ja'],
-  ['kokoro', 'Kokoro TTS', 'http://127.0.0.1:8880/v1', 'jf_alpha'],
-  ['openai-tts', 'OpenAI TTS（有料）', 'https://api.openai.com/v1', 'tts-1::nova'],
+  // [id, 表示名, 既定の接続先, 既定の話者, 英語の文の既定の話者（'' は同じ話者で読む）]
+  ['edge-tts', 'Microsoft Edge TTS（無料）', 'https://speech.platform.bing.com', 'ja-JP-NanamiNeural', 'en-US-AvaMultilingualNeural'],
+  ['google-tts', 'Google TTS（無料）', 'https://translate.googleapis.com', 'ja', 'en-US'],
+  ['voicevox', 'VOICEVOX', 'http://127.0.0.1:50021', '0', ''],
+  ['voicevox-nemo', 'VOICEVOX Nemo', 'http://127.0.0.1:50121', '0', ''],
+  ['aivisspeech', 'AivisSpeech', 'http://127.0.0.1:10101', '0', ''],
+  ['sharevox', 'SHAREVOX', 'http://127.0.0.1:50025', '0', ''],
+  ['coeiroink', 'COEIROINK (v2)', 'http://127.0.0.1:50032', '', ''],
+  ['style-bert-vits2', 'Style-Bert-VITS2', 'http://127.0.0.1:5000', '0::0::Neutral', ''],
+  ['voiceger', 'Voiceger', 'http://127.0.0.1:9880', 'gpt::ja', 'gpt::en'],
+  ['kokoro', 'Kokoro TTS', 'http://127.0.0.1:8880/v1', 'jf_alpha', 'af_heart'],
+  ['openai-tts', 'OpenAI TTS（有料）', 'https://api.openai.com/v1', 'tts-1::nova', ''],
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -39,7 +44,7 @@ function switchTab(tab, { skipDiagRefresh = false } = {}) {
   panelAudio.hidden = tab !== 'audio';
   panelPhrases.hidden = tab !== 'phrases';
   if (panelDiag) panelDiag.hidden = tab !== 'diag';
-  $('window-title').textContent = '設定';
+  $('window-title').textContent = t('設定');
   localStorage.setItem('museDisplaySettingsTab', tab);
   if (!skipDiagRefresh && tab === 'diag' && typeof refreshDiagnostics === 'function') refreshDiagnostics();
 }
@@ -68,6 +73,18 @@ function notifyChanged() {
   if (window.museDisplay.notifySettingsChanged) {
     window.museDisplay.notifySettingsChanged().catch(() => {});
   }
+}
+
+// ---- 表示タブ：表示言語（auto / ja / en）----
+// 変えたら他のウィンドウへ知らせ、設定ウィンドウ自身は開き直して全文言を入れ替える
+const uiLanguageSel = $('ui-language');
+if (uiLanguageSel) {
+  uiLanguageSel.value = window.i18n.setting();
+  uiLanguageSel.addEventListener('change', () => {
+    localStorage.setItem(window.i18n.LANG_KEY, uiLanguageSel.value);
+    notifyChanged();
+    location.search = '?tab=display'; // 表示タブのまま開き直す
+  });
 }
 
 // ---- 表示タブ：フォント倍率（チャットズーム） ----
@@ -109,7 +126,7 @@ function renderFontOptions() {
   fontSel.innerHTML = '';
   const def = document.createElement('option');
   def.value = '';
-  def.textContent = '既定（Segoe UI / Yu Gothic UI）';
+  def.textContent = t('既定（Segoe UI / Yu Gothic UI）');
   fontSel.appendChild(def);
   for (const name of names) {
     const opt = document.createElement('option');
@@ -215,16 +232,16 @@ if (autoLaunchInput && window.museDisplay.getAutoLaunch) {
   window.museDisplay.getAutoLaunch().then((r) => {
     autoLaunchInput.checked = Boolean(r && r.enabled);
     if (r && !r.packaged && autoLaunchHint) {
-      autoLaunchHint.textContent = 'Windows にサインインしたときに自動起動します（開発起動ではなく、ビルドした MuseDisplay.exe での利用を推奨）。';
+      autoLaunchHint.textContent = t('Windows にサインインしたときに自動起動します（開発起動ではなく、ビルドした MuseDisplay.exe での利用を推奨）。');
     }
   }).catch(() => {});
   autoLaunchInput.addEventListener('change', async () => {
     try {
       const r = await window.museDisplay.setAutoLaunch(autoLaunchInput.checked);
       if (r && r.ok) autoLaunchInput.checked = Boolean(r.enabled);
-      else if (autoLaunchHint) autoLaunchHint.textContent = '自動起動の設定に失敗しました：' + ((r && r.error) || '');
+      else if (autoLaunchHint) autoLaunchHint.textContent = t('自動起動の設定に失敗しました：') + ((r && r.error) || '');
     } catch {
-      if (autoLaunchHint) autoLaunchHint.textContent = '自動起動の設定に失敗しました。';
+      if (autoLaunchHint) autoLaunchHint.textContent = t('自動起動の設定に失敗しました。');
     }
   });
 }
@@ -270,13 +287,13 @@ async function refreshNotificationSounds() {
   for (const sound of NOTIFICATION_SOUNDS) {
     const opt = document.createElement('option');
     opt.value = sound.id;
-    opt.textContent = sound.label;
+    opt.textContent = t(sound.label);
     notificationSoundSel.appendChild(opt);
   }
   for (const item of custom) {
     const opt = document.createElement('option');
     opt.value = 'custom:' + item.name;
-    opt.textContent = '自分の音：' + item.name;
+    opt.textContent = t('自分の音：') + item.name;
     notificationSoundSel.appendChild(opt);
   }
   if ([...notificationSoundSel.options].some((o) => o.value === selected)) {
@@ -285,7 +302,7 @@ async function refreshNotificationSounds() {
     // 一覧取得に失敗しただけでは選択を既定へ戻さない
     const opt = document.createElement('option');
     opt.value = selected;
-    opt.textContent = '自分の音：' + selected.slice('custom:'.length);
+    opt.textContent = t('自分の音：') + selected.slice('custom:'.length);
     notificationSoundSel.appendChild(opt);
     notificationSoundSel.value = selected;
   } else {
@@ -306,11 +323,11 @@ async function playNotificationPreview() {
       const r = await window.museDisplay.customSoundData(id.slice('custom:'.length));
       if (notificationSoundSel.value !== id) return; // 途中で選び直された
       if (!r || !r.ok || !r.dataUrl) {
-        throw new Error((r && r.error) || '追加した通知音ファイルを読めませんでした。');
+        throw new Error((r && r.error) || t('追加した通知音ファイルを読めませんでした。'));
       }
       src = r.dataUrl;
     }
-    if (!src) throw new Error('通知音が見つかりません。');
+    if (!src) throw new Error(t('通知音が見つかりません。'));
     if (!notificationTestAudio) notificationTestAudio = new Audio();
     if (notificationTestAudio.dataset.soundId !== id) {
       notificationTestAudio.src = src;
@@ -323,12 +340,12 @@ async function playNotificationPreview() {
     if (p && p.catch) {
       p.catch((err) => {
         notificationSoundStatus.textContent =
-          '試聴に失敗しました：' + (err instanceof Error ? err.message : String(err));
+          t('試聴に失敗しました：') + (err instanceof Error ? err.message : String(err));
       });
     }
   } catch (err) {
     notificationSoundStatus.textContent =
-      '試聴に失敗しました：' + (err instanceof Error ? err.message : String(err));
+      t('試聴に失敗しました：') + (err instanceof Error ? err.message : String(err));
   }
 }
 notificationSoundSel.addEventListener('change', () => {
@@ -343,7 +360,7 @@ $('btn-add-notification-sound').addEventListener('click', async () => {
     const r = await window.museDisplay.addCustomSound();
     if (!r || r.canceled) return;
     if (!r.ok) {
-      notificationSoundStatus.textContent = r.error || '音声ファイルを追加できませんでした。';
+      notificationSoundStatus.textContent = r.error || t('音声ファイルを追加できませんでした。');
       return;
     }
     await refreshNotificationSounds();
@@ -355,7 +372,7 @@ $('btn-add-notification-sound').addEventListener('click', async () => {
     playNotificationPreview();
   } catch (err) {
     notificationSoundStatus.textContent =
-      '音声ファイルを追加できませんでした：' + (err instanceof Error ? err.message : String(err));
+      t('音声ファイルを追加できませんでした：') + (err instanceof Error ? err.message : String(err));
   }
 });
 removeNotificationSoundBtn.addEventListener('click', async () => {
@@ -364,7 +381,7 @@ removeNotificationSoundBtn.addEventListener('click', async () => {
   try {
     const r = await window.museDisplay.removeCustomSound(id.slice('custom:'.length));
     if (r && !r.ok) {
-      notificationSoundStatus.textContent = r.error || '削除できませんでした。';
+      notificationSoundStatus.textContent = r.error || t('削除できませんでした。');
       return;
     }
     localStorage.setItem('museDisplayNotificationSound', 'voice-approval');
@@ -372,7 +389,7 @@ removeNotificationSoundBtn.addEventListener('click', async () => {
     notifyChanged();
   } catch (err) {
     notificationSoundStatus.textContent =
-      '削除できませんでした：' + (err instanceof Error ? err.message : String(err));
+      t('削除できませんでした：') + (err instanceof Error ? err.message : String(err));
   }
 });
 notificationVolumeInput.addEventListener('input', () => {
@@ -390,6 +407,7 @@ $('btn-test-notification').addEventListener('click', () => {
 const enabledInput = $('speech-enabled');
 const engineSel = $('speech-engine');
 const voiceSel = $('speech-voice');
+const voiceEnSel = $('speech-voice-en');
 const volumeInput = $('speech-volume');
 const volumeValue = $('speech-volume-value');
 const rateInput = $('speech-rate');
@@ -407,6 +425,33 @@ function store(key) {
   } catch { return {}; }
 }
 let voicesByEngine = store('museDisplaySpeechVoices');
+// 英語の文の話者（エンジンごと）。'same' は日本語と同じ話者、未設定は一覧の既定
+let voicesEnByEngine = store('museDisplaySpeechVoicesEn');
+function renderEnglishVoices(voices) {
+  const engine = speechEngine;
+  voiceEnSel.innerHTML = '';
+  const same = document.createElement('option');
+  same.value = 'same';
+  same.textContent = t('同じ話者で読む');
+  voiceEnSel.appendChild(same);
+  for (const voice of voices) {
+    const opt = document.createElement('option');
+    opt.value = voice.id;
+    opt.textContent = voice.label;
+    voiceEnSel.appendChild(opt);
+  }
+  const saved = voicesEnByEngine[engine];
+  const def = engineInfo()[4] || 'same';
+  const want = saved || def;
+  // 一覧が取れなかったときも、実際に使う話者を表示しておく
+  if (![...voiceEnSel.options].some((o) => o.value === want)) {
+    const opt = document.createElement('option');
+    opt.value = want;
+    opt.textContent = want;
+    voiceEnSel.appendChild(opt);
+  }
+  voiceEnSel.value = want;
+}
 let baseUrlsByEngine = store('museDisplaySpeechBaseUrls');
 function engineInfo() {
   return SPEECH_ENGINES.find(([id]) => id === speechEngine) || SPEECH_ENGINES[0];
@@ -419,7 +464,7 @@ function setStatus(text) { statusEl.textContent = text || ''; }
 for (const [id, label] of SPEECH_ENGINES) {
   const opt = document.createElement('option');
   opt.value = id;
-  opt.textContent = label;
+  opt.textContent = t(label);
   engineSel.appendChild(opt);
 }
 engineSel.value = speechEngine;
@@ -432,7 +477,7 @@ function renderAudio() {
   volumeValue.textContent = volumeInput.value + '%';
   const rate = Number(localStorage.getItem('museDisplaySpeechRate'));
   rateInput.value = String(Number.isFinite(rate) && rate >= 50 && rate <= 200 ? rate : 100);
-  rateValue.textContent = (Number(rateInput.value) / 100).toFixed(2) + '倍';
+  rateValue.textContent = (Number(rateInput.value) / 100).toFixed(2) + t('倍');
   if (document.activeElement !== baseUrlInput) baseUrlInput.value = baseUrl();
 }
 
@@ -444,13 +489,14 @@ async function refreshVoices() {
   voiceSel.innerHTML = '';
   const loading = document.createElement('option');
   loading.value = voicesByEngine[engine] || engineInfo()[3];
-  loading.textContent = '話者を読み込み中…';
+  loading.textContent = t('話者を読み込み中…');
   voiceSel.appendChild(loading);
   try {
     const result = await window.museDisplay.ttsVoices({ engine, baseUrl: baseUrl() });
     if (engine !== speechEngine || generation !== refreshVoicesGeneration) return;
-    if (!result || !result.ok) throw new Error((result && result.error) || '話者一覧を取得できませんでした');
+    if (!result || !result.ok) throw new Error((result && result.error) || t('話者一覧を取得できませんでした'));
     voiceSel.innerHTML = '';
+    renderEnglishVoices(result.voices || []);
     for (const voice of result.voices || []) {
       const opt = document.createElement('option');
       opt.value = voice.id;
@@ -475,9 +521,10 @@ async function refreshVoices() {
     voiceSel.innerHTML = '';
     const opt = document.createElement('option');
     opt.value = voicesByEngine[engine] || engineInfo()[3];
-    opt.textContent = opt.value ? `既定の話者（${opt.value}）` : '話者未取得';
+    opt.textContent = opt.value ? t('既定の話者（{name}）', { name: opt.value }) : t('話者未取得');
     voiceSel.appendChild(opt);
-    setStatus('話者一覧を取得できませんでした：' + (err instanceof Error ? err.message : String(err)));
+    renderEnglishVoices([]);
+    setStatus(t('話者一覧を取得できませんでした：') + (err instanceof Error ? err.message : String(err)));
   }
 }
 
@@ -496,6 +543,11 @@ voiceSel.addEventListener('change', () => {
   localStorage.setItem('museDisplaySpeechVoices', JSON.stringify(voicesByEngine));
   notifyChanged();
 });
+voiceEnSel.addEventListener('change', () => {
+  voicesEnByEngine[speechEngine] = voiceEnSel.value;
+  localStorage.setItem('museDisplaySpeechVoicesEn', JSON.stringify(voicesEnByEngine));
+  notifyChanged();
+});
 volumeInput.addEventListener('input', () => {
   localStorage.setItem('museDisplaySpeechVolume', String(Number(volumeInput.value) || 0));
   volumeValue.textContent = volumeInput.value + '%';
@@ -504,7 +556,7 @@ volumeInput.addEventListener('input', () => {
 });
 rateInput.addEventListener('input', () => {
   localStorage.setItem('museDisplaySpeechRate', String(Number(rateInput.value) || 100));
-  rateValue.textContent = (Number(rateInput.value) / 100).toFixed(2) + '倍';
+  rateValue.textContent = (Number(rateInput.value) / 100).toFixed(2) + t('倍');
   if (testAudio) testAudio.playbackRate = Number(rateInput.value) / 100;
   notifyChanged();
 });
@@ -519,7 +571,7 @@ baseUrlInput.addEventListener('change', () => {
       const parsed = new URL(value);
       if (!/^https?:$/.test(parsed.protocol)) throw new Error('bad protocol');
     } catch {
-      setStatus('接続先URLの形式が正しくありません（http:// または https:// で始めてください）。保存していません。');
+      setStatus(t('接続先URLの形式が正しくありません（http:// または https:// で始めてください）。保存していません。'));
       baseUrlInput.value = baseUrl();
       return;
     }
@@ -536,15 +588,15 @@ $('btn-save-key').addEventListener('click', async () => {
   try {
     const saved = await window.museDisplay.ttsSetOpenaiKey(key);
     openaiKeyInput.value = '';
-    openaiKeyInput.placeholder = saved ? 'OpenAI TTS用（設定済み）' : 'OpenAI TTS用（未設定）';
-    setStatus(saved ? 'OpenAI APIキーを保存しました。' : 'OpenAI APIキーを削除しました。');
+    openaiKeyInput.placeholder = saved ? t('OpenAI TTS用（設定済み）') : t('OpenAI TTS用（未設定）');
+    setStatus(saved ? t('OpenAI APIキーを保存しました。') : t('OpenAI APIキーを削除しました。'));
   } catch {
-    setStatus('OpenAI APIキーの保存に失敗しました。');
+    setStatus(t('OpenAI APIキーの保存に失敗しました。'));
   }
 });
 if (window.museDisplay.ttsHasOpenaiKey) {
   window.museDisplay.ttsHasOpenaiKey().then((has) => {
-    if (has) openaiKeyInput.placeholder = 'OpenAI TTS用（設定済み）';
+    if (has) openaiKeyInput.placeholder = t('OpenAI TTS用（設定済み）');
   }).catch(() => {});
 }
 
@@ -567,17 +619,17 @@ $('btn-stop-test').addEventListener('click', stopTest);
 $('btn-test').addEventListener('click', async () => {
   stopTest();
   const generation = testGeneration;
-  setStatus('試聴の音声を合成中…');
+  setStatus(t('試聴の音声を合成中…'));
   try {
     const payload = {
       engine: speechEngine,
       baseUrl: baseUrl(),
       voiceId: voicesByEngine[speechEngine] || voiceSel.value || engineInfo()[3],
-      text: 'こんにちは。ミューズくんです。返信の読み上げテストだよ。',
+      text: t('こんにちは。ミューズくんです。返信の読み上げテストだよ。'),
     };
     let result = await window.museDisplay.ttsSynthesize(payload);
     if ((!result || !result.ok) && speechEngine !== 'google-tts') {
-      setStatus('合成に失敗したためGoogle TTSで代替しました：' + ((result && result.error) || '不明なエラー'));
+      setStatus(t('合成に失敗したためGoogle TTSで代替しました：') + ((result && result.error) || t('不明なエラー')));
       result = await window.museDisplay.ttsSynthesize({
         engine: 'google-tts',
         baseUrl: 'https://translate.googleapis.com',
@@ -585,7 +637,7 @@ $('btn-test').addEventListener('click', async () => {
         text: payload.text,
       });
     }
-    if (!result || !result.ok) throw new Error((result && result.error) || '音声合成に失敗しました');
+    if (!result || !result.ok) throw new Error((result && result.error) || t('音声合成に失敗しました'));
     if (generation !== testGeneration) return;
     const bytes = Uint8Array.from(atob(result.audioBase64), (c) => c.charCodeAt(0));
     const url = URL.createObjectURL(new Blob([bytes], { type: result.mimeType || 'audio/mpeg' }));
@@ -600,9 +652,9 @@ $('btn-test').addEventListener('click', async () => {
     testAudio.onended = release;
     testAudio.onerror = release;
     await testAudio.play();
-    if (statusEl.textContent.startsWith('試聴')) setStatus('');
+    if (statusEl.textContent.startsWith(t('試聴'))) setStatus('');
   } catch (err) {
-    setStatus('試聴に失敗しました：' + (err instanceof Error ? err.message : String(err)));
+    setStatus(t('試聴に失敗しました：') + (err instanceof Error ? err.message : String(err)));
   }
 });
 
@@ -650,7 +702,7 @@ function renderSpeechDict() {
   if (!list.length) {
     const empty = document.createElement('div');
     empty.className = 'hint';
-    empty.textContent = '登録なし。「＋ 読み替えを追加」から追加できます。';
+    empty.textContent = t('登録なし。「＋ 読み替えを追加」から追加できます。');
     speechDictListEl.appendChild(empty);
     return;
   }
@@ -660,7 +712,7 @@ function renderSpeechDict() {
     const fromInput = document.createElement('input');
     fromInput.type = 'text';
     fromInput.value = item.from;
-    fromInput.placeholder = '変換前（例: MuseLink）';
+    fromInput.placeholder = t('変換前（例: MuseLink）');
     fromInput.spellcheck = false;
     fromInput.addEventListener('input', () => {
       const cur = loadSpeechDict();
@@ -674,7 +726,7 @@ function renderSpeechDict() {
     const toInput = document.createElement('input');
     toInput.type = 'text';
     toInput.value = item.to;
-    toInput.placeholder = '読み方（例: ミューズリンク）';
+    toInput.placeholder = t('読み方（例: ミューズリンク）');
     toInput.spellcheck = false;
     toInput.addEventListener('input', () => {
       const cur = loadSpeechDict();
@@ -684,7 +736,7 @@ function renderSpeechDict() {
     });
     const delBtn = document.createElement('button');
     delBtn.textContent = '×';
-    delBtn.title = '削除';
+    delBtn.title = t('削除');
     delBtn.addEventListener('click', () => {
       const cur = loadSpeechDict();
       cur.splice(index, 1);
@@ -707,6 +759,17 @@ if ($('btn-add-speech-dict')) {
 }
 renderSpeechDict();
 
+// ---- 音声タブ：🎤音声入力で話す言語（auto は表示言語に合わせる） ----
+const voiceInputLangSel = $('voice-input-language');
+if (voiceInputLangSel) {
+  const savedVoiceLang = localStorage.getItem('museDisplayVoiceInputLanguage');
+  voiceInputLangSel.value = savedVoiceLang === 'ja' || savedVoiceLang === 'en' ? savedVoiceLang : 'auto';
+  voiceInputLangSel.addEventListener('change', () => {
+    localStorage.setItem('museDisplayVoiceInputLanguage', voiceInputLangSel.value);
+    notifyChanged();
+  });
+}
+
 // ---- 音声タブ：🎤音声入力エンジン（選択式、既定 ReazonSpeech） ----
 const voiceInputEngineSel = $('voice-input-engine');
 if (voiceInputEngineSel) {
@@ -725,14 +788,14 @@ if (geminiKeyInput && window.museDisplay.voiceSetGeminiKey) {
     try {
       const saved = await window.museDisplay.voiceSetGeminiKey(key);
       geminiKeyInput.value = '';
-      geminiKeyInput.placeholder = saved ? 'Gemini用（設定済み）' : 'Gemini用（未設定）';
-      setStatus(saved ? 'Gemini APIキーを保存しました。' : 'Gemini APIキーを削除しました。');
+      geminiKeyInput.placeholder = saved ? t('Gemini用（設定済み）') : t('Gemini用（未設定）');
+      setStatus(saved ? t('Gemini APIキーを保存しました。') : t('Gemini APIキーを削除しました。'));
     } catch {
-      setStatus('Gemini APIキーの保存に失敗しました。');
+      setStatus(t('Gemini APIキーの保存に失敗しました。'));
     }
   });
   window.museDisplay.voiceHasGeminiKey().then((has) => {
-    if (has) geminiKeyInput.placeholder = 'Gemini用（設定済み）';
+    if (has) geminiKeyInput.placeholder = t('Gemini用（設定済み）');
   }).catch(() => {});
 }
 const voiceCorrectEnabledChk = $('voice-correct-enabled');
@@ -809,7 +872,7 @@ function renderPhrases() {
   if (!phrases.length) {
     const empty = document.createElement('div');
     empty.className = 'hint';
-    empty.textContent = 'まだ入力文がありません。「＋ 入力文を追加」から追加してください。';
+    empty.textContent = t('まだ入力文がありません。「＋ 入力文を追加」から追加してください。');
     phraseListEl.appendChild(empty);
     return;
   }
@@ -821,7 +884,7 @@ function renderPhrases() {
     const area = document.createElement('textarea');
     area.rows = 2;
     area.value = phrase.text;
-    area.placeholder = '例：バグ直して';
+    area.placeholder = t('例：バグ直して');
     area.spellcheck = false;
     area.addEventListener('input', () => {
       const current = loadPhrases();
@@ -834,7 +897,7 @@ function renderPhrases() {
     const groupInput = document.createElement('input');
     groupInput.type = 'text';
     groupInput.value = phrase.group || '';
-    groupInput.placeholder = 'グループ名（任意・サブメニューにまとめる）';
+    groupInput.placeholder = t('グループ名（任意・サブメニューにまとめる）');
     groupInput.spellcheck = false;
     groupInput.addEventListener('input', () => {
       const current = loadPhrases();
@@ -853,7 +916,7 @@ function renderPhrases() {
       current[index].autoSend = sendChk.checked;
       savePhrases(current);
     });
-    sendLabel.append(sendChk, document.createTextNode('そのまま送信'));
+    sendLabel.append(sendChk, document.createTextNode(t('そのまま送信')));
     meta.append(groupInput, sendLabel);
     body.append(area, meta);
     const buttons = document.createElement('div');
@@ -866,19 +929,19 @@ function renderPhrases() {
       btn.addEventListener('click', onClick);
       return btn;
     };
-    buttons.appendChild(makeBtn('↑', '上へ', index === 0, () => {
+    buttons.appendChild(makeBtn('↑', t('上へ'), index === 0, () => {
       const current = loadPhrases();
       [current[index - 1], current[index]] = [current[index], current[index - 1]];
       savePhrases(current);
       renderPhrases();
     }));
-    buttons.appendChild(makeBtn('↓', '下へ', index === phrases.length - 1, () => {
+    buttons.appendChild(makeBtn('↓', t('下へ'), index === phrases.length - 1, () => {
       const current = loadPhrases();
       [current[index + 1], current[index]] = [current[index], current[index + 1]];
       savePhrases(current);
       renderPhrases();
     }));
-    buttons.appendChild(makeBtn('×', '削除', false, () => {
+    buttons.appendChild(makeBtn('×', t('削除'), false, () => {
       const current = loadPhrases();
       current.splice(index, 1);
       savePhrases(current);
@@ -916,24 +979,24 @@ async function refreshDiagnostics() {
     if (window.museDisplay.getDiagSummary) summary = await window.museDisplay.getDiagSummary();
   } catch { summary = null; }
   const healthLabels = {
-    ok: '🟢 正常',
-    'local-down': '⚠ MuseLink 未応答',
-    'tunnel-down': '⚠ トンネル未到達',
-    unknown: '確認中',
+    ok: t('🟢 正常'),
+    'local-down': t('⚠ MuseLink 未応答'),
+    'tunnel-down': t('⚠ トンネル未到達'),
+    unknown: t('確認中'),
   };
   const speechOn = localStorage.getItem('museDisplaySpeechEnabled') !== '0';
   const voiceOn = localStorage.getItem('museDisplayVoiceInputAlwaysOn') === '1';
   const voiceEngine = localStorage.getItem('museDisplayVoiceInputEngine') || 'reazon';
   const streamOn = localStorage.getItem('museDisplayStreamMode') === '1';
   const rows = [
-    ['アプリ', summary ? `v${summary.version}（${summary.packaged ? 'ビルド版' : '開発起動'}）` : '取得失敗'],
-    ['MuseLink 接続', summary ? `${healthLabels[summary.museLinkHealthState] || summary.museLinkHealthState}（port ${summary.museLinkPort}）` : '不明'],
-    ['承認コンソール', summary ? (summary.approvalUrlConfigured ? (summary.approvalApiAuthenticated ? 'ペアリング済み' : '未ペアリング／応答なし') : 'URL未設定') : '不明'],
-    ['承認待ち件数', summary ? `${summary.approvalApiPendingCount} 件（失敗: API ${summary.approvalApiFailures} / 通信 ${summary.approvalApiNetFailures}）` : '不明'],
-    ['許可フォルダー', summary ? (summary.museLinkPolicyOk ? `${summary.museLinkPolicyCount} 件` : '未検出') : '不明'],
-    ['返信読み上げ', `${speechOn ? 'オン' : 'オフ'}（${speechEngine}）`],
-    ['音声入力', `${voiceOn ? 'オン' : 'オフ'}（${voiceEngine}）`],
-    ['配信中モード', streamOn ? 'オン' : 'オフ'],
+    [t('アプリ'), summary ? `v${summary.version}${t('（{text}）', { text: summary.packaged ? t('ビルド版') : t('開発起動') })}` : t('取得失敗')],
+    [t('MuseLink 接続'), summary ? `${healthLabels[summary.museLinkHealthState] || summary.museLinkHealthState}${t('（{text}）', { text: `port ${summary.museLinkPort}` })}` : t('不明')],
+    [t('承認コンソール'), summary ? (summary.approvalUrlConfigured ? (summary.approvalApiAuthenticated ? t('ペアリング済み') : t('未ペアリング／応答なし')) : t('URL未設定')) : t('不明')],
+    [t('承認待ち件数'), summary ? t('{n} 件（失敗: API {api} / 通信 {net}）', { n: summary.approvalApiPendingCount, api: summary.approvalApiFailures, net: summary.approvalApiNetFailures }) : t('不明')],
+    [t('許可フォルダー'), summary ? (summary.museLinkPolicyOk ? t('{n} 件', { n: summary.museLinkPolicyCount }) : t('未検出')) : t('不明')],
+    [t('返信読み上げ'), `${speechOn ? t('オン') : t('オフ')}${t('（{text}）', { text: speechEngine })}`],
+    [t('音声入力'), `${voiceOn ? t('オン') : t('オフ')}${t('（{text}）', { text: voiceEngine })}`],
+    [t('配信中モード'), streamOn ? t('オン') : t('オフ')],
   ];
   diagStatusListEl.innerHTML = '';
   for (const [k, v] of rows) {
@@ -948,18 +1011,18 @@ async function refreshDiagnostics() {
   const speechDiag = readLocalDiag('museDisplaySpeechDiag', 20);
   const voiceDiag = readLocalDiag('museDisplayVoiceInputDiag', 20);
   const lines = [
-    '=== MuseDisplay 診断情報 ===',
-    `時刻: ${new Date().toISOString()}`,
+    t('=== MuseDisplay 診断情報 ==='),
+    t('時刻: {time}', { time: new Date().toISOString() }),
     ...rows.map(([k, v]) => `${k}: ${v}`),
     '',
-    '--- approval-diag.log (末尾) ---',
-    ...((summary && summary.approvalDiagTail && summary.approvalDiagTail.length) ? summary.approvalDiagTail : ['(なし)']),
+    t('--- approval-diag.log (末尾) ---'),
+    ...((summary && summary.approvalDiagTail && summary.approvalDiagTail.length) ? summary.approvalDiagTail : [t('(なし)')]),
     '',
-    '--- speech-diag (末尾20件) ---',
-    ...(speechDiag.length ? speechDiag.map((x) => JSON.stringify(x)) : ['(なし)']),
+    t('--- speech-diag (末尾20件) ---'),
+    ...(speechDiag.length ? speechDiag.map((x) => JSON.stringify(x)) : [t('(なし)')]),
     '',
-    '--- voice-input-diag (末尾20件) ---',
-    ...(voiceDiag.length ? voiceDiag.map((x) => JSON.stringify(x)) : ['(なし)']),
+    t('--- voice-input-diag (末尾20件) ---'),
+    ...(voiceDiag.length ? voiceDiag.map((x) => JSON.stringify(x)) : [t('(なし)')]),
   ];
   lastDiagReportText = lines.join('\n');
   diagLogPreviewEl.textContent = lastDiagReportText;
@@ -979,9 +1042,9 @@ if ($('btn-diag-copy')) {
       } else {
         await navigator.clipboard.writeText(lastDiagReportText);
       }
-      if (diagCopyStatusEl) diagCopyStatusEl.textContent = '診断情報をクリップボードにコピーしました。';
+      if (diagCopyStatusEl) diagCopyStatusEl.textContent = t('診断情報をクリップボードにコピーしました。');
     } catch {
-      if (diagCopyStatusEl) diagCopyStatusEl.textContent = 'コピーに失敗しました。';
+      if (diagCopyStatusEl) diagCopyStatusEl.textContent = t('コピーに失敗しました。');
     }
   });
 }

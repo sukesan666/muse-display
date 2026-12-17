@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<title>MuseDisplay 吹き出し</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
+  font-family: "Segoe UI", "Yu Gothic UI", sans-serif; user-select: none; }
+
+/* 状態ごとの色 */
+body { --c: #3b82f6; }
+body[data-mode="recognizing"] { --c: #8b5cf6; }
+body[data-mode="countdown"] { --c: #f59e0b; }
+body[data-mode="sending"] { --c: #10b981; }
+body[data-mode="speaking"] { --c: #ec4899; }
+body[data-mode="approval"] { --c: #ef4444; }
+body[data-mode="off"] { --c: #6b7280; }
+
+/* 吹き出し本体：普段は半透明、マウスを乗せるとくっきり */
+#card { position: absolute; inset: 6px; display: flex; flex-direction: column; gap: 8px;
+  padding: 10px 12px 10px; border-radius: 16px; background: rgba(17, 24, 39, .97); color: #f9fafb;
+  border: 2px solid var(--c); box-shadow: 0 6px 20px rgba(0,0,0,.35);
+  opacity: .9; transition: opacity .15s, border-color .2s; }
+body.hover #card, body[data-mode="approval"] #card, body[data-mode="countdown"] #card { opacity: 1; }
+
+#head { display: flex; align-items: center; gap: 8px; -webkit-app-region: drag; cursor: move; min-height: 26px; }
+#label { flex: 1; font-size: 14px; font-weight: 700; color: var(--c); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#ring { width: 26px; height: 26px; flex: none; display: none; }
+body[data-mode="countdown"] #ring { display: block; }
+#ring circle { fill: none; stroke-width: 4; }
+#ring .bg { stroke: rgba(255,255,255,.15); }
+#ring .fg { stroke: var(--c); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; transition: stroke-dashoffset .35s linear; }
+#grip { font-size: 13px; color: #9ca3af; }
+
+#text { flex: 1; min-height: 0; overflow: hidden; font-size: 17px; font-weight: 600; line-height: 1.45;
+  word-break: break-word; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+#text:empty::before { content: attr(data-empty); color: #6b7280; font-weight: 400; }
+#subtitle { display: none; font-size: 14px; line-height: 1.45; color: #fbcfe8; border-left: 3px solid #ec4899;
+  padding-left: 8px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+body:not(.has-subtitle) #subtitle { display: none; }
+
+#buttons { display: flex; gap: 6px; -webkit-app-region: no-drag; }
+#buttons button { flex: 1; padding: 6px 0; border: 0; border-radius: 999px; font-size: 13px; font-weight: 700;
+  background: #374151; color: #f9fafb; cursor: pointer; }
+#buttons button:hover { background: #4b5563; }
+#send { background: #2563eb !important; }
+#send:hover { background: #1d4ed8 !important; }
+#cancel { display: none; }
+body[data-mode="countdown"] #cancel { display: block; background: #b45309; }
+
+/* 小さな点 */
+#dot { display: none; position: absolute; inset: 8px; border-radius: 50%; background: rgba(17,24,39,.85);
+  border: 3px solid var(--c); align-items: center; justify-content: center; font-size: 20px;
+  -webkit-app-region: drag; cursor: move; opacity: .7; }
+body.collapsed #card { display: none; }
+body.collapsed #dot { display: flex; }
+body.collapsed.hover #dot { opacity: 1; }
+body[data-mode="recognizing"] #dot, body[data-mode="speaking"] #dot { animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { transform: scale(.88); } }
+</style></head><body data-mode="listening">
+<div id="card">
+  <div id="head">
+    <svg id="ring" viewBox="0 0 26 26"><circle class="bg" cx="13" cy="13" r="10"/><circle class="fg" cx="13" cy="13" r="10"/></svg>
+    <div id="label">🎤 聞き取り中</div>
+    <span id="grip" title="ドラッグで移動">⠿</span>
+  </div>
+  <div id="text" data-empty="話しかけてね"></div>
+  <div id="subtitle"></div>
+  <div id="buttons">
+    <button id="send" title="入力欄の文をすぐ送信">送信</button>
+    <button id="clear" title="入力欄を空にする">消す</button>
+    <button id="cancel" title="自動送信だけやめる（入力欄の文は残す）">やめる</button>
+    <button id="back" title="チャット画面に戻る">💬 戻る</button>
+  </div>
+</div>
+<div id="dot" title="MuseDisplay（マウスを乗せると広がる）">🎤</div>
+<script src="i18n.js"></script>
+<script>
+// 固定の文言を表示言語に合わせる（ラベル・本文はメイン画面が訳して送る）
+function applyLanguage() {
+  window.i18n.applyDom(document.body);
+  const text = document.getElementById('text');
+  text.dataset.empty = window.i18n.t('話しかけてね');
+}
+applyLanguage();
+if (window.museDisplay && window.museDisplay.onSettingsChanged) window.museDisplay.onSettingsChanged(applyLanguage);
+const api = window.museDisplay || {};
+const body = document.body;
+const ring = document.querySelector('#ring .fg');
+const RING_LEN = 2 * Math.PI * 10;
+ring.style.strokeDasharray = String(RING_LEN);
+const DOT_ICON = { listening: '🎤', recognizing: '💬', countdown: '⏱', sending: '📨', speaking: '🗣', approval: '🔔', off: '🔇' };
+const COLLAPSE_AFTER_MS = 20000;
+let state = null;
+let lastActivityAt = Date.now();
+let lastSig = '';
+let hovering = false;
+let collapsed = false;
+
+function setCollapsed(next) {
+  if (next === collapsed) return;
+  collapsed = next;
+  body.classList.toggle('collapsed', collapsed);
+  if (api.setBubbleCollapsed) api.setBubbleCollapsed(collapsed);
+}
+function render() {
+  if (!state) return;
+  body.dataset.mode = state.mode || 'listening';
+  document.getElementById('label').textContent = state.label || '';
+  document.getElementById('text').textContent = state.text || '';
+  const sub = document.getElementById('subtitle');
+  sub.textContent = state.subtitle || '';
+  body.classList.toggle('has-subtitle', Boolean(state.subtitle));
+  document.getElementById('dot').textContent = DOT_ICON[state.mode] || '🎤';
+  if (state.mode === 'countdown' && state.totalMs) {
+    const frac = Math.max(0, Math.min(1, state.remainMs / state.totalMs));
+    ring.style.strokeDashoffset = String(RING_LEN * (1 - frac));
+  }
+  // 「何か起きた」とき（聞き取り中・止まっている以外、文が変わった）は広げる
+  const sig = [state.mode, state.text, state.subtitle].join('|');
+  const busy = !['listening', 'off'].includes(state.mode);
+  if (sig !== lastSig || busy) {
+    lastSig = sig;
+    lastActivityAt = Date.now();
+    setCollapsed(false);
+  }
+}
+if (api.onBubbleState) api.onBubbleState((s) => { state = s; render(); });
+setInterval(() => {
+  if (!collapsed && !hovering && Date.now() - lastActivityAt > COLLAPSE_AFTER_MS) setCollapsed(true);
+}, 1000);
+
+// 普段はマウスが通り抜ける。吹き出し（または点）に乗ったときだけ押せるようにする
+function setHover(on) {
+  if (on === hovering) return;
+  hovering = on;
+  body.classList.toggle('hover', on);
+  if (api.setBubbleIgnoreMouse) api.setBubbleIgnoreMouse(!on);
+  if (on) { lastActivityAt = Date.now(); setCollapsed(false); }
+}
+for (const id of ['card', 'dot']) {
+  const el = document.getElementById(id);
+  el.addEventListener('mouseenter', () => setHover(true));
+  el.addEventListener('mouseleave', () => setHover(false));
+}
+
+document.getElementById('send').addEventListener('click', () => api.bubbleAction && api.bubbleAction('send'));
+document.getElementById('clear').addEventListener('click', () => api.bubbleAction && api.bubbleAction('clear'));
+document.getElementById('cancel').addEventListener('click', () => api.bubbleAction && api.bubbleAction('cancel'));
+document.getElementById('back').addEventListener('click', () => api.bubbleReturn && api.bubbleReturn());
+</script></body></html>

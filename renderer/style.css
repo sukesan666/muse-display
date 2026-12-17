@@ -20,11 +20,10 @@ main { position: relative; width: 100%; height: 100%; background: #fff; }
   position: absolute; inset: 0; z-index: 2;
   padding: 16px; color: #111827; font-size: 13px; background: #fff;
 }
-/* タイトルバー・タブバーは廃止。ボタン類（アイコンウィンドウ）は
-   メインウィンドウの外・右側の別ウィンドウ（renderer/icon-window.html）に
-   出す。メイン画面側のボタン列は、状態（バッジ・オン／オフ等）と
+/* タイトルバー・タブバーは廃止。ボタン列は、状態（バッジ・オン／オフ等）と
    既存のクリック処理をそのまま使うための保持用で、表示はしない。
-   外側ウィンドウのボタン操作はここへ転送され、状態は外側へ同期される。 */
+   画面には入力欄の上のボタン（.overlay-btn など）を出し、押すとここの
+   ボタンを押したのと同じ扱いになる。トレイ・ショートカットキーも同じ。 */
 #window-buttons {
   display: none !important;
   position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
@@ -40,11 +39,6 @@ main { position: relative; width: 100%; height: 100%; background: #fff; }
   border-radius: 20px;
   user-select: none;
 }
-#drag-handle {
-  -webkit-app-region: drag;
-  width: 40px; height: 56px; line-height: 56px;
-  text-align: center; color: #9ca3af; font-size: 26px; cursor: move;
-}
 #window-buttons button {
   -webkit-app-region: no-drag;
   position: relative;
@@ -53,19 +47,6 @@ main { position: relative; width: 100%; height: 100%; background: #fff; }
   padding: 0;
 }
 #window-buttons button:hover { background: rgba(255, 255, 255, 0.18); }
-/* 畳む／広げるボタン。畳んだときは細い帯になり、帯全体がこのボタン
-   （クリックで広がる）。長さ（高さ）は広げたときと同じに保つ（JSで固定）。 */
-#btn-buttons-fold { width: 56px; height: 32px; font-size: 24px; line-height: 1; color: #9ca3af; }
-#window-buttons.folded { width: 44px; overflow: hidden; }
-#window-buttons.folded > :not(#btn-buttons-fold) { display: none; }
-#window-buttons.folded #btn-buttons-fold { flex: 1; width: 100%; height: auto; font-size: 28px; }
-/* 畳んでいても承認待ち・音声入力中は帯の色で分かるようにする */
-#window-buttons.folded:has(#approval-badge:not([hidden])) #btn-buttons-fold {
-  background: rgba(245, 158, 11, 0.45); color: #fff7ed; animation: pulse 0.8s infinite;
-}
-#window-buttons.folded:has(#btn-voice-input.listening) #btn-buttons-fold {
-  background: rgba(127, 29, 29, 0.75); color: #fee2e2;
-}
 #btn-folders { background: transparent !important; width: 72px; height: 64px; font-size: 42px; line-height: 1; }
 #window-buttons button.active { border-color: #6366f1; background: #312e81; color: #e0e7ff; }
 /* 音声入力（入れっぱなし）中はマイクボタンを赤く光らせる */
@@ -98,6 +79,88 @@ main { position: relative; width: 100%; height: 100%; background: #fff; }
 }
 #voice-input-meter-bar.active { background: #34d399; }
 body.icon-mode #voice-input-interim { display: none; }
+/* 入力欄のプラスの上あたりに重ねる🎤。位置は renderer.js が入力欄の
+   位置に合わせて決める。 */
+#btn-voice-input-overlay {
+  position: absolute; z-index: 30;
+  width: 36px; height: 36px; padding: 0;
+  border-radius: 50%; border: 1px solid rgba(148, 163, 184, 0.55);
+  background: rgba(17, 24, 39, 0.92); color: #e5e7eb;
+  font-size: 18px; line-height: 1; cursor: pointer;
+}
+#btn-voice-input-overlay:hover { background: rgba(55, 65, 81, 0.95); }
+#btn-voice-input-overlay.listening {
+  border-color: #f87171; background: #7f1d1d; color: #fee2e2;
+  animation: voice-input-pulse 1.4s ease-in-out infinite;
+}
+#btn-voice-input-overlay[hidden] { display: none; }
+body.icon-mode #btn-voice-input-overlay { display: none; }
+/* 右上の稼働表示（緑の丸／⚠／⏳）。常時表示。 */
+#health-dot {
+  position: absolute; top: 10px; right: 10px; z-index: 30;
+  width: 34px; height: 34px; padding: 0;
+  border-radius: 50%; border: 1px solid rgba(148, 163, 184, 0.55);
+  background: rgba(17, 24, 39, 0.92); color: #e5e7eb;
+  font-size: 17px; line-height: 1; cursor: pointer;
+}
+#health-dot:hover { background: rgba(55, 65, 81, 0.95); }
+#health-dot.alert { border-color: #f59e0b; background: #78350f; color: #fef3c7; }
+#health-dot { display: none !important; }
+/* プラスの上、🎤の横の承認ボタン。位置は renderer.js が決める。 */
+#btn-approval-overlay {
+  position: absolute; z-index: 30;
+  width: 36px; height: 36px; padding: 0;
+  border-radius: 50%; border: 1px solid rgba(148, 163, 184, 0.55);
+  background: rgba(17, 24, 39, 0.92); color: #e5e7eb;
+  font-size: 17px; line-height: 1; cursor: pointer;
+}
+#btn-approval-overlay:hover { background: rgba(55, 65, 81, 0.95); }
+#btn-approval-overlay[hidden] { display: none; }
+#approval-overlay-badge {
+  position: absolute; top: -6px; right: -6px;
+  min-width: 18px; height: 18px; line-height: 18px;
+  border-radius: 10px; background: #f59e0b; color: #111827;
+  font-size: 12px; font-weight: 800; text-align: center;
+}
+body.icon-mode #btn-approval-overlay { display: none; }
+/* 🎤の右隣の読み上げ停止。位置は renderer.js が決める。 */
+#btn-speech-stop-overlay {
+  position: absolute; z-index: 30;
+  width: 36px; height: 36px; padding: 0;
+  border-radius: 50%; border: 1px solid rgba(148, 163, 184, 0.55);
+  background: rgba(17, 24, 39, 0.92); color: #e5e7eb;
+  font-size: 16px; line-height: 1; cursor: pointer;
+}
+#btn-speech-stop-overlay:hover { background: rgba(55, 65, 81, 0.95); }
+#btn-speech-stop-overlay[hidden] { display: none; }
+body.icon-mode #btn-speech-stop-overlay { display: none; }
+#btn-tidy-overlay { position: absolute; z-index: 30; width: 36px; height: 36px; padding: 0;
+  border-radius: 12px; border: 1px solid transparent; background: #111827; color: #d1d5db;
+  font-size: 16px; line-height: 1; cursor: pointer; }
+#btn-tidy-overlay:hover { background: #2b3648; }
+#btn-tidy-overlay[hidden] { display: none; }
+body.icon-mode #btn-tidy-overlay { display: none; }
+/* 読み上げ停止の右に並ぶボタンたち。位置は renderer.js が決める。 */
+.overlay-btn {
+  position: absolute; z-index: 30;
+  width: 36px; height: 36px; padding: 0;
+  border-radius: 50%; border: 1px solid rgba(148, 163, 184, 0.55);
+  background: rgba(17, 24, 39, 0.92); color: #e5e7eb;
+  font-size: 16px; line-height: 1; cursor: pointer;
+}
+.overlay-btn:hover { background: rgba(55, 65, 81, 0.95); }
+.overlay-btn[hidden] { display: none; }
+.overlay-btn.active { border-color: #38bdf8; background: #0c4a6e; }
+body.icon-mode .overlay-btn { display: none; }
+#icon-mode-transcript {
+  max-width: 92%; margin: 6px auto; padding: 8px 12px;
+  border-radius: 12px; background: rgba(17, 24, 39, 0.92); color: #f9fafb;
+  font-size: 20px; font-weight: 700; line-height: 1.4; text-align: center;
+  word-break: break-word;
+}
+#icon-mode-transcript:empty { display: none; }
+/* ミニ（アイコンだけ）モードでは音声レベル表示は出さない（吹き出しに出る） */
+body.icon-mode #voice-input-interim { display: none !important; }
 #approval-badge {
   position: absolute; top: -8px; right: -8px;
   min-width: 30px; height: 30px; line-height: 30px;
@@ -113,9 +176,9 @@ body.icon-mode #voice-input-interim { display: none; }
 /* 登録フォルダーのドロップダウン（ツールウィンドウ、ウィンドウなし）。
    ユーザー依頼で従来の2倍サイズ（幅・文字・余白）。画面幅を超えないよう上限付き。
    ネイティブメニューは文字サイズを変えられないため、大きい文字で
-   読めるカスタム表示にする。アイコンウィンドウの左隣、右側中央に出す。 */
+   読めるカスタム表示にする。左側中央に出す。 */
 #folder-dropdown {
-  position: absolute; top: 50%; right: 12px; transform: translateY(-50%); z-index: 20;
+  position: absolute; top: 50%; left: 12px; transform: translateY(-50%); z-index: 20;
   width: min(1120px, calc(100vw - 24px));
   max-height: calc(100vh - 12px);
   overflow-y: auto;
@@ -294,6 +357,19 @@ body.icon-mode #window-buttons, body.icon-mode #folder-dropdown { display: none;
 
 /* 見張りボタン（btn-health）：MuseLink が止まった・返信が進まないときに目立たせる */
 #window-buttons button.alert { border-color: #f59e0b; background: #78350f; color: #fef3c7; animation: voice-input-pulse 1.4s ease-in-out infinite; }
-#window-buttons.folded:has(#btn-health.alert) #btn-buttons-fold {
-  background: rgba(245, 158, 11, 0.45); color: #fff7ed;
+
+/* 入力欄の上に出すボタン類の見た目
+   （黒背景・角丸12px・枠なし・ホバーで白く透ける） */
+#health-dot, #btn-voice-input-overlay, #btn-approval-overlay,
+#btn-speech-stop-overlay, #btn-tidy-overlay, .overlay-btn {
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: #111827;
+  color: #d1d5db;
 }
+#health-dot:hover, #btn-voice-input-overlay:hover, #btn-approval-overlay:hover,
+#btn-speech-stop-overlay:hover, .overlay-btn:hover {
+  background: #2b3648;
+}
+.overlay-btn.active { border-color: #6366f1; background: #312e81; color: #e0e7ff; }
+#btn-voice-input-overlay.listening { border-color: #f87171; background: #7f1d1d; color: #fee2e2; }

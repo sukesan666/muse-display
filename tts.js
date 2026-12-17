@@ -4,6 +4,8 @@
 // 各エンジンのHTTP APIへ、クラウド系（Edge/Google/OpenAI）は各サービスへ接続する。
 // Edge TTS は AozoraVoice と同じ msedge-tts パッケージを使う。
 
+const { t } = require('./renderer/i18n');
+
 const ENGINE_DEFAULT_URLS = {
   voicevox: 'http://127.0.0.1:50021',
   'voicevox-nemo': 'http://127.0.0.1:50121',
@@ -61,6 +63,19 @@ const VOICEGER_FALLBACK_VOICES = [
   ['gpt::all_ja', '[日英混在] Voiceger (all_ja)'],
 ].map(([id, label]) => ({ id, label }));
 
+// 話者名の日本語部分（[日本語] の言語名や（標準 tts-1）など）を表示言語に合わせる
+function localizeVoices(voices) {
+  return voices.map((v) => {
+    let label = String(v.label || '');
+    label = label.replace(/^\[([^\]]+)\]/, (m, tag) => `[${t(tag)}]`);
+    label = label.replace(/Google 標準音声/, t('Google 標準音声'));
+    label = label.replace(/（(標準|高音質|ノーマル)/, (m, w) => `（${t(w)}`);
+    label = label.replace(/COEIROINK話者/, t('COEIROINK話者'));
+    if (t('（') !== '（') label = label.replace(/（/g, ' (').replace(/）/g, ')');
+    return { ...v, label };
+  });
+}
+
 function normalizeBaseUrl(engine, baseUrl) {
   const url = String(baseUrl || ENGINE_DEFAULT_URLS[engine] || '').trim();
   return url.replace(/\/+$/, '');
@@ -91,6 +106,10 @@ function parseVoicevoxSpeakers(raw) {
 }
 
 async function getVoices(engine, baseUrl) {
+  return localizeVoices(await getVoicesRaw(engine, baseUrl));
+}
+
+async function getVoicesRaw(engine, baseUrl) {
   const target = normalizeBaseUrl(engine, baseUrl);
   if (engine === 'edge-tts') {
     try {
@@ -140,12 +159,12 @@ async function getVoices(engine, baseUrl) {
   }
   if (VOICEVOX_COMPATIBLE.has(engine)) {
     const res = await fetchWithTimeout(`${target}/speakers`, {}, 6000);
-    if (!res.ok) throw new Error(`話者一覧の取得に失敗しました (HTTP ${res.status})。エンジンが起動しているか確認してください。`);
+    if (!res.ok) throw new Error(t('話者一覧の取得に失敗しました (HTTP {status})。エンジンが起動しているか確認してください。', { status: res.status }));
     return parseVoicevoxSpeakers(await res.json());
   }
   if (engine === 'coeiroink') {
     const res = await fetchWithTimeout(`${target}/v1/speakers`, {}, 6000);
-    if (!res.ok) throw new Error(`COEIROINK話者一覧の取得に失敗しました (HTTP ${res.status})`);
+    if (!res.ok) throw new Error(t('COEIROINK話者一覧の取得に失敗しました (HTTP {status})', { status: res.status }));
     const raw = await res.json();
     return (Array.isArray(raw) ? raw : []).flatMap((sp) => {
       const name = sp.speakerName ?? sp.name ?? 'COEIROINK話者';
@@ -157,7 +176,7 @@ async function getVoices(engine, baseUrl) {
   }
   if (engine === 'style-bert-vits2') {
     const res = await fetchWithTimeout(`${target}/models/info`, {}, 6000);
-    if (!res.ok) throw new Error(`Style-Bert-VITS2 モデル一覧の取得に失敗しました (HTTP ${res.status})`);
+    if (!res.ok) throw new Error(t('Style-Bert-VITS2 モデル一覧の取得に失敗しました (HTTP {status})', { status: res.status }));
     const raw = await res.json();
     const options = [];
     for (const [modelId, info] of Object.entries(raw || {})) {
@@ -178,7 +197,7 @@ async function getVoices(engine, baseUrl) {
     }
     return options;
   }
-  throw new Error(`未対応のTTSエンジンです: ${engine}`);
+  throw new Error(t('未対応のTTSエンジンです: {engine}', { engine }));
 }
 
 function splitForGoogle(text, maxLen = 180) {
@@ -202,14 +221,14 @@ function splitForGoogle(text, maxLen = 180) {
 async function synthesizeVoicevoxCompatible(target, text, speakerId) {
   const params = new URLSearchParams({ text, speaker: String(speakerId) });
   const queryRes = await fetchWithTimeout(`${target}/audio_query?${params}`, { method: 'POST' }, 25000);
-  if (!queryRes.ok) throw new Error(`audio_query 失敗 (HTTP ${queryRes.status})。エンジンが起動しているか確認してください。`);
+  if (!queryRes.ok) throw new Error(t('audio_query 失敗 (HTTP {status})。エンジンが起動しているか確認してください。', { status: queryRes.status }));
   const audioQuery = await queryRes.json();
   const synthRes = await fetchWithTimeout(
     `${target}/synthesis?speaker=${encodeURIComponent(String(speakerId))}`,
     { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'audio/wav' }, body: JSON.stringify(audioQuery) },
     60000
   );
-  if (!synthRes.ok) throw new Error(`synthesis 失敗 (HTTP ${synthRes.status})`);
+  if (!synthRes.ok) throw new Error(t('synthesis 失敗 (HTTP {status})', { status: synthRes.status }));
   return { audioBase64: Buffer.from(await synthRes.arrayBuffer()).toString('base64'), mimeType: 'audio/wav' };
 }
 
@@ -237,7 +256,7 @@ async function synthesizeEdgeOnce(text, voiceId) {
       audioStream.on('error', reject);
     });
     const buf = Buffer.concat(chunks);
-    if (!buf.length) throw new Error('Edge TTS から空の音声が返されました。');
+    if (!buf.length) throw new Error(t('Edge TTS から空の音声が返されました。'));
     return { audioBase64: buf.toString('base64'), mimeType: 'audio/mpeg' };
   } finally {
     tts.close();
@@ -253,7 +272,7 @@ async function synthesizeEdge(text, voiceId) {
         return await synthesizeEdgeOnce(text, voiceId);
       } catch (err) {
         lastError = err;
-        if (!/stream closed|turn\.end|socket|ECONNRESET|ETIMEDOUT|timed? ?out|空の音声/i.test(String(err && err.message))) break;
+        if (!/stream closed|turn\.end|socket|ECONNRESET|ETIMEDOUT|timed? ?out|空の音声|empty audio/i.test(String(err && err.message))) break;
       }
     }
     throw lastError instanceof Error ? lastError : new Error(String(lastError));
@@ -271,19 +290,19 @@ async function synthesizeGoogle(text, voiceId) {
         Referer: 'https://translate.google.com/',
       },
     }, 15000);
-    if (!res.ok) throw new Error(`Google TTS 合成エラー (HTTP ${res.status})`);
+    if (!res.ok) throw new Error(t('Google TTS 合成エラー (HTTP {status})', { status: res.status }));
     const buf = Buffer.from(await res.arrayBuffer());
-    if (!buf.length) throw new Error('Google TTS から空の音声が返されました。');
+    if (!buf.length) throw new Error(t('Google TTS から空の音声が返されました。'));
     parts.push(buf);
   }
-  if (!parts.length) throw new Error('読み上げるテキストが空です。');
+  if (!parts.length) throw new Error(t('読み上げるテキストが空です。'));
   return { audioBase64: Buffer.concat(parts).toString('base64'), mimeType: 'audio/mpeg' };
 }
 
 async function synthesizeInner({ engine, baseUrl, voiceId, text, openaiApiKey }) {
   const target = normalizeBaseUrl(engine, baseUrl);
   const cleanText = String(text || '').trim();
-  if (!cleanText) throw new Error('読み上げるテキストが空です。');
+  if (!cleanText) throw new Error(t('読み上げるテキストが空です。'));
   if (engine === 'edge-tts') return synthesizeEdge(cleanText, voiceId);
   if (engine === 'google-tts') return synthesizeGoogle(cleanText, voiceId);
   if (VOICEVOX_COMPATIBLE.has(engine)) {
@@ -299,12 +318,12 @@ async function synthesizeInner({ engine, baseUrl, voiceId, text, openaiApiKey })
       headers: { 'Content-Type': 'application/json', Accept: 'audio/wav' },
       body: JSON.stringify({ text: cleanText, text_lang: textLang, media_type: 'wav' }),
     }, 60000);
-    if (!res.ok) throw new Error(`Voiceger /tts 合成失敗 (HTTP ${res.status})`);
+    if (!res.ok) throw new Error(t('Voiceger /tts 合成失敗 (HTTP {status})', { status: res.status }));
     return { audioBase64: Buffer.from(await res.arrayBuffer()).toString('base64'), mimeType: 'audio/wav' };
   }
   if (engine === 'coeiroink') {
     const sep = String(voiceId || '').lastIndexOf('::');
-    if (sep === -1) throw new Error('COEIROINKの話者が選択されていません。話者一覧を更新してください。');
+    if (sep === -1) throw new Error(t('COEIROINKの話者が選択されていません。話者一覧を更新してください。'));
     const res = await fetchWithTimeout(`${target}/v1/synthesis`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'audio/wav' },
@@ -316,25 +335,27 @@ async function synthesizeInner({ engine, baseUrl, voiceId, text, openaiApiKey })
         prePhonemeLength: 0.1, postPhonemeLength: 0.1, outputSamplingRate: 24000, prosodyDetail: [],
       }),
     }, 60000);
-    if (!res.ok) throw new Error(`COEIROINK 合成失敗 (HTTP ${res.status})`);
+    if (!res.ok) throw new Error(t('COEIROINK 合成失敗 (HTTP {status})', { status: res.status }));
     return { audioBase64: Buffer.from(await res.arrayBuffer()).toString('base64'), mimeType: 'audio/wav' };
   }
   if (engine === 'style-bert-vits2') {
     const parts = String(voiceId || '0::0::Neutral').split('::');
-    const params = new URLSearchParams({
+    // かな・漢字を含まない英文は EN で頼む。JP-Extra など英語に対応しないモデルは
+    // エラーを返すので、そのときは今までどおり JP で読み直す
+    const english = !/[\u3040-\u30ff\u3400-\u9fff]/.test(cleanText) && /[A-Za-z]{2,}/.test(cleanText);
+    const sbv2 = (language) => fetchWithTimeout(`${target}/voice?${new URLSearchParams({
       text: cleanText,
       model_id: parts[0] || '0',
       speaker_id: parts[1] || '0',
       style: parts.slice(2).join('::') || 'Neutral',
       style_weight: '5.0',
       length: '1.0',
-      language: 'JP',
+      language,
       auto_split: 'true',
-    });
-    const res = await fetchWithTimeout(`${target}/voice?${params}`, {
-      method: 'POST', headers: { Accept: 'audio/wav' },
-    }, 60000);
-    if (!res.ok) throw new Error(`Style-Bert-VITS2 合成失敗 (HTTP ${res.status})`);
+    })}`, { method: 'POST', headers: { Accept: 'audio/wav' } }, 60000);
+    let res = english ? await sbv2('EN') : null;
+    if (!res || !res.ok) res = await sbv2('JP');
+    if (!res.ok) throw new Error(t('Style-Bert-VITS2 合成失敗 (HTTP {status})', { status: res.status }));
     return { audioBase64: Buffer.from(await res.arrayBuffer()).toString('base64'), mimeType: 'audio/wav' };
   }
   if (engine === 'kokoro') {
@@ -344,26 +365,26 @@ async function synthesizeInner({ engine, baseUrl, voiceId, text, openaiApiKey })
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: 'kokoro', input: cleanText, voice: voiceId || 'jf_alpha', response_format: 'wav' }),
     }, 60000);
-    if (!res.ok) throw new Error(`Kokoro TTS 合成失敗 (HTTP ${res.status})`);
+    if (!res.ok) throw new Error(t('Kokoro TTS 合成失敗 (HTTP {status})', { status: res.status }));
     return { audioBase64: Buffer.from(await res.arrayBuffer()).toString('base64'), mimeType: 'audio/wav' };
   }
   if (engine === 'openai-tts') {
-    if (!openaiApiKey) throw new Error('OpenAI APIキーが設定されていません。読み上げ設定で登録してください。');
+    if (!openaiApiKey) throw new Error(t('OpenAI APIキーが設定されていません。読み上げ設定で登録してください。'));
     const [model, voice] = String(voiceId || 'tts-1::nova').split('::');
     const res = await fetchWithTimeout(`${target}/audio/speech`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${openaiApiKey}` },
       body: JSON.stringify({ model: model || 'tts-1', voice: voice || 'nova', input: cleanText, response_format: 'mp3' }),
     }, 60000);
-    if (!res.ok) throw new Error(`OpenAI TTS 合成失敗 (HTTP ${res.status})`);
+    if (!res.ok) throw new Error(t('OpenAI TTS 合成失敗 (HTTP {status})', { status: res.status }));
     return { audioBase64: Buffer.from(await res.arrayBuffer()).toString('base64'), mimeType: 'audio/mpeg' };
   }
-  throw new Error(`未対応のTTSエンジンです: ${engine}`);
+  throw new Error(t('未対応のTTSエンジンです: {engine}', { engine }));
 }
 
 async function synthesize(options) {
   const result = await synthesizeInner(options);
-  if (!result || !result.audioBase64) throw new Error('音声エンジンから空の音声が返されました。');
+  if (!result || !result.audioBase64) throw new Error(t('音声エンジンから空の音声が返されました。'));
   return result;
 }
 

@@ -1,4 +1,6 @@
 'use strict';
+// 表示言語（renderer/i18n.js）。日本語の文言をそのまま渡すと、英語のときは訳を返す
+const t = (ja, vars) => window.i18n.t(ja, vars);
 // 承認ピルウィンドウ（チャット入力欄上、「メッセージ○件」と同じピル形式）。
 // ピルの中でそのまま許可／拒否のクリックとPIN入力ができる。
 // 実際の操作は承認コンソール（/approval）埋め込みのボタン／入力欄に対して
@@ -211,10 +213,10 @@ function updatePill(state) {
   const pinFilled = Boolean(state && state.pinFilled);
   const busy = pillActionRunning || Date.now() < pillBusyUntil;
   pillLabel.textContent = pinNeeded && !count
-    ? 'PIN入力'
+    ? t('PIN入力')
     : pinFilled && count
-      ? 'PIN入力済み・許可／拒否を選んでね'
-      : count > 1 ? `承認待ち ${count}件` : '承認待ち';
+      ? t('PIN入力済み・許可／拒否を選んでね')
+      : count > 1 ? t('承認待ち {n}件', { n: count }) : t('承認待ち');
   const summary = (state && state.summary) || '';
   pillSummary.textContent = summary;
   pillSummary.title = summary;
@@ -411,3 +413,10 @@ async function initApprovalFloat() {
   setInterval(detectApprovalInFloat, 1000);
 }
 initApprovalFloat();
+
+// 固定の文言（approval-float.html）を表示言語に合わせる。ピルの見出しは
+// 1秒ごとの検知（updatePill）で描き直されるので、ここでは固定部分だけ
+window.i18n.applyDom(document.body);
+if (window.museDisplay.onSettingsChanged) {
+  window.museDisplay.onSettingsChanged(() => window.i18n.applyDom(document.body));
+}

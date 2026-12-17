@@ -62,7 +62,9 @@
 | `voice-worker.js` | 音声入力の子プロセス。Silero VAD で区切り、ReazonSpeech / Whisper でローカル認識（Gemini のときは区切った音声を、muse.ai のときは話し終わりを返すだけ） |
 | `renderer/renderer.js` | メイン画面。チャット、承認検知、選択肢検知、読み上げ、📁一覧 |
 | `renderer/approval-float.js` | 承認フロート（ピル） |
+| `renderer/bubble.html` | ミニモードの吹き出し。状態はメイン画面の `pushBubbleState` が0.4秒ごとに送り、`main.js` の「ミニモードの吹き出し」が表示・位置・全画面での非表示を受け持つ |
 | `renderer/settings.js` | 設定ウィンドウ |
+| `renderer/i18n.js` | 表示言語（日本語／英語）。日本語の文言をキーにした英訳の辞書（`EN`）と `t()`、HTML の固定文言を訳す `applyDom()`。画面側は `window.i18n`、`main.js`・`tts.js`・`voice-input.js` は `require` で使う。言語は画面側の localStorage（`museDisplayLanguage`）にあり、メイン画面が IPC `app:set-language` でメインプロセスへ知らせる |
 | `scripts/check.js` | 構文チェック（`npm run check`） |
 
 ## 4. 連携先の事実（推測で書かないこと）
@@ -87,9 +89,12 @@
 ## 5. 注意が必要な場所
 
 - **同じ内容が複数か所にある**（変えるときは全部そろえる）
-  - TTSエンジンの一覧：`renderer/renderer.js`、`renderer/settings.js`、`tts.js`
+  - TTSエンジンの一覧：`renderer/renderer.js`、`renderer/settings.js`、`tts.js`（`renderer.js` と `settings.js` の一覧の5列目は「英語の文の既定の話者」。両方そろえる）
   - 承認の検知：`renderer/renderer.js` の `DETECT_SCRIPT` と `renderer/approval-float.js` の `APPROVAL_COMMON_SCRIPT` / `APPROVAL_DETECT_SCRIPT`
   - 通知音の一覧：`renderer/notification-sounds.js`（メイン画面と設定で共有）
+- **画面に出す文言を足したら**、`t('日本語')` で包み、`renderer/i18n.js` の `EN` に英訳を足す。差し込みは `t('あと{n}秒', { n })` の形にし、日本語と英語で `{…}` をそろえる。HTML の固定文言は `applyDom()` が訳すので、`EN` に足すだけでよい
+  - WebView に差し込むスクリプトの中では `t()` は使えない（WebView には無い）。`npm run check` が見つける
+  - 比べる・判定に使う文字列（検知の正規表現、状態の比較）は訳さない。承認ボタンの判定（正規表現）は英語対応でも変えない（ユーザー判断、2026-12-18）
 - **2秒ごとに繰り返す処理**（`renderer.js` の `init()` の setInterval）は、1回目だけでなく、毎回実行されたときの結果を考える
   - 例：要素を隠す処理が、隠した結果を見て次の要素を隠してしまう（実際にあったバグ）
 - **WebViewに差し込むスクリプト**は `const XXX_SCRIPT = \`...\`` か、関数の `return \`...\`` の形で書く。`npm run check` がこの形のものを構文チェックする

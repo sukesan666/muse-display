@@ -50,5 +50,5 @@
     "dist:dir": "electron-builder --win dir",
     "start": "electron ."
   },
-  "version": "0.3.80"
+  "version": "0.4.22"
 }

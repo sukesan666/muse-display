@@ -137,6 +137,11 @@ for (const file of fs.readdirSync(rendererDir).filter((f) => f.endsWith('.js')))
       const cooked = new Function('return `' + raw + '`;')();
       // eslint-disable-next-line no-new-func
       new Function(cooked);
+      // 表示言語の t()（renderer/i18n.js）は WebView の中には無い。差し込みスクリプトで
+      // 使うと実行時に ReferenceError になるので、ここで見つける
+      if (/(^|[^\w.$])t\(\s*['"\x60]/.test(cooked) || /window\.i18n/.test(cooked)) {
+        throw new Error('差し込みスクリプトの中で t() / window.i18n は使えません（WebView には無い）');
+      }
       console.log(`OK  ${label}（差し込みスクリプト）`);
     } catch (err) {
       failed += 1;

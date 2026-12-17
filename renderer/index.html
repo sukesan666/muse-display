@@ -17,8 +17,6 @@
     <p>↻で再読み込みするか、↗でブラウザで開いてください。</p>
   </div>
   <div id="window-buttons">
-    <button id="btn-buttons-fold" title="アイコンウィンドウを畳む" aria-expanded="true">›</button>
-    <div id="drag-handle" title="ドラッグで移動／ダブルクリックで最大化">⠿</div>
     <button id="btn-health" title="MuseLink の接続と Muse の返信を見張っています（クリックで詳細）">🟢</button>
     <button id="btn-approval" title="承認フロートを開く">🛡️<span id="approval-badge" hidden>!</span></button>
     <button id="btn-speech-toggle" title="Museの返信の読み上げ オン／オフ">🗣</button>
@@ -42,6 +40,32 @@
        大きい文字のドロップダウンとして出す -->
   <div id="folder-dropdown" hidden role="menu" aria-label="登録フォルダー"></div>
   <!-- 音声入力（入れっぱなし）の途中経過。確定した文はチャット入力欄へ入る -->
+  <!-- 稼働表示（緑の丸）。入力欄のプラスの上あたりに常時出す -->
+  <button id="health-dot" title="MuseLink の接続と Muse の返信を見張っています（クリックで詳細）">🟢</button>
+  <!-- チャット入力欄のプラスの上あたりに出す🎤（入れっぱなしのオン／オフ） -->
+  <button id="btn-voice-input-overlay" hidden title="音声入力を入れっぱなしにする" aria-pressed="false">🎤</button>
+  <!-- プラスの上、🎤の横に出す承認ボタン（待ちがあるときバッジ付き） -->
+  <button id="btn-approval-overlay" hidden title="承認フロートを開く">🛡️<span id="approval-overlay-badge" hidden>!</span></button>
+  <!-- 🎤の右隣に出す読み上げ停止 -->
+  <button id="btn-speech-stop-overlay" hidden title="読み上げを止める">⏹</button>
+  <button id="btn-tidy-overlay" hidden title="アイコンを整頓（順序と位置を元に戻す）">🧩</button>
+  <!-- 読み上げ停止の右に並べる、ボタン列（表示しない #window-buttons）の代わりのボタン -->
+  <button class="overlay-btn" data-target="btn-speech-toggle" hidden title="返信の読み上げオン／オフ">📢</button>
+  <button class="overlay-btn" data-target="btn-icon-mode" hidden title="アイコンだけのモードに切り替える"><img src="../assets/icon.png" alt="" style="width:24px;height:24px;border-radius:50%;vertical-align:middle"></button>
+  <button class="overlay-btn" data-target="btn-stream" hidden title="配信中モード">📡</button>
+  <button class="overlay-btn" data-target="btn-folders" hidden title="許可フォルダーのパスを入力欄に入れる">📁</button>
+  <button class="overlay-btn" data-target="btn-settings" hidden title="設定">⚙️</button>
+  <button class="overlay-btn" data-target="btn-reload" hidden title="チャットを再読み込み">⟳</button>
+  <button class="overlay-btn" data-target="btn-pin" hidden title="最前面に固定">📌</button>
+  <button class="overlay-btn" data-target="btn-speech-skip" hidden title="読み上げを次へ">⏭</button>
+  <button class="overlay-btn" data-target="btn-speech-replay" hidden title="読み上げをもう一度">🔁</button>
+  <button class="overlay-btn" data-target="btn-sound" hidden title="通知音">🔊</button>
+  <button class="overlay-btn" data-target="btn-browser" hidden title="ブラウザで開く">↗</button>
+  <button class="overlay-btn" data-target="btn-min" hidden title="最小化">−</button>
+  <button class="overlay-btn" data-target="btn-max" hidden title="最大化">□</button>
+  <button class="overlay-btn" data-target="btn-close" hidden title="閉じる">×</button>
+  <button class="overlay-btn" data-target="btn-health" hidden title="稼働表示">🟢</button>
+  <button class="overlay-btn" id="btn-clear-input" hidden title="チャット入力欄の文字を消す">🧹</button>
   <div id="voice-input-interim" hidden aria-live="polite">
     <span id="voice-input-interim-text"></span>
     <div id="voice-input-meter" hidden aria-hidden="true"><div id="voice-input-meter-bar"></div></div>
@@ -56,12 +80,14 @@
       <img id="icon-mode-image" src="../assets/icon.png" alt="ミューズ君" hidden>
       <div id="icon-mode-shadow" aria-hidden="true"></div>
     </div>
+    <div id="icon-mode-transcript"></div>
     <div id="icon-mode-state">待機中</div>
     <div id="icon-mode-message"></div>
     <button id="btn-icon-mode-exit" title="チャット表示に戻る">💬 チャットに戻る</button>
   </div>
 </main>
 <audio id="approval-sound" src="../assets/approval.wav" preload="auto"></audio>
+<script src="i18n.js"></script>
 <script src="notification-sounds.js"></script>
 <script src="renderer.js"></script>
 </body>
