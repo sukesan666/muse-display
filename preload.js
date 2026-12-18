@@ -66,6 +66,8 @@ contextBridge.exposeInMainWorld('museDisplay', {
   onTaskApprovalState: (cb) => ipcRenderer.on('task-approval:state', (_event, tasks) => cb(tasks)),
   onMuseHandoffNew: (cb) => ipcRenderer.on('muse-handoff:new', (_event, handoff) => cb(handoff)),
   onMuseHandoffState: (cb) => ipcRenderer.on('muse-handoff:state', (_event, handoffs) => cb(handoffs)),
+  onMuseResultNew: (cb) => ipcRenderer.on('muse-result:new', (_event, result) => cb(result)),
+  onMuseResultState: (cb) => ipcRenderer.on('muse-result:state', (_event, results) => cb(results)),
   openChatInBrowser: () => ipcRenderer.invoke('shell:open-chat'),
   openSettings: (tab) => ipcRenderer.invoke('settings:open', tab),
   closeSettings: () => ipcRenderer.invoke('settings:close'),

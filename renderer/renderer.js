@@ -1128,6 +1128,18 @@ function positionVoiceOverlay(rect) {
     handoffBtn.style.top = Math.round(Math.max(4, rowTop - 34 + off(handoffBtn).y)) + 'px';
     handoffBtn.hidden = count === 0;
   }
+  const resultBtn = document.getElementById('btn-muse-result-overlay');
+  if (resultBtn) {
+    // 「📣 Muse に知らせる」と同じく🧩の上。両方出ているときは、さらに1段上に出す
+    const show = Boolean(window.__museResultShown);
+    const handoffShown = Boolean(handoffBtn && !handoffBtn.hidden);
+    const rowLeft = tidyBtn && tidyBtn.style.left ? parseFloat(tidyBtn.style.left) : micLeft - 84;
+    const rowTop = tidyBtn && tidyBtn.style.top ? parseFloat(tidyBtn.style.top) : micTop;
+    const maxLeft = Math.max(4, chatWebview.clientWidth - (resultBtn.offsetWidth || 200) - 4);
+    resultBtn.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(resultBtn).x))) + 'px';
+    resultBtn.style.top = Math.round(Math.max(4, rowTop - (handoffShown ? 68 : 34) + off(resultBtn).y)) + 'px';
+    resultBtn.hidden = !show;
+  }
   const stopBtn = document.getElementById('btn-speech-stop-overlay');
   if (stopBtn) {
     stopBtn.style.left = (micLeft + 42 + off(stopBtn).x) + 'px';
@@ -2547,7 +2559,7 @@ window.__defaultOverlayLayout = () => {
 };
 (() => {
   let drag = null;
-  const selector = '#btn-voice-input-overlay, #btn-approval-overlay, #btn-speech-stop-overlay, #btn-tidy-overlay, #btn-task-approval-overlay, #btn-muse-handoff-overlay, #btn-memorize-layout-overlay, .overlay-btn';
+  const selector = '#btn-voice-input-overlay, #btn-approval-overlay, #btn-speech-stop-overlay, #btn-tidy-overlay, #btn-task-approval-overlay, #btn-muse-handoff-overlay, #btn-muse-result-overlay, #btn-memorize-layout-overlay, .overlay-btn';
   document.querySelectorAll(selector).forEach((el) => {
     const key = el.id || el.dataset.target;
     el.style.cursor = 'grab';
@@ -3793,6 +3805,7 @@ if (tidyOverlayBtn) tidyOverlayBtn.addEventListener('click', async () => {
     document.getElementById('btn-speech-stop-overlay'),
     document.getElementById('btn-task-approval-overlay'),
     document.getElementById('btn-muse-handoff-overlay'),
+    document.getElementById('btn-muse-result-overlay'),
     ...document.querySelectorAll('.overlay-btn'),
   ].filter((el) => el && !el.hidden && el.style.left && el.style.top);
   const items = els.map((el) => ({
@@ -3956,4 +3969,54 @@ if (museHandoffBtn) {
     museHandoffClickTimer = setTimeout(() => { insertNextMuseHandoff().catch(() => {}); }, 350);
   });
   museHandoffBtn.addEventListener('dblclick', () => { clearTimeout(museHandoffClickTimer); });
+}
+
+// ---- Muse から逆引き継ぎの結果が戻ったことを知らせる ----
+// MuseLink の recent_muse_results に新しく現れた結果を、音・読み上げ・ピルで1回だけ知らせる
+// （知らせたかどうかはメインプロセスが覚える）。ピルは押すか、一覧から消えたら閉じる。
+let museResultsShown = []; // まだ閉じていない結果（新しいものが後ろ）
+const museResultBtn = document.getElementById('btn-muse-result-overlay');
+function renderMuseResultBtn() {
+  if (!museResultBtn) return;
+  window.__museResultShown = museResultsShown.length > 0;
+  museResultBtn.hidden = museResultsShown.length === 0;
+  if (!museResultsShown.length) return;
+  const latest = museResultsShown[museResultsShown.length - 1];
+  const failed = latest.outcome === 'failed';
+  museResultBtn.classList.toggle('failed', failed);
+  const label = failed
+    ? t('📬 Muse が失敗を返しました：{title}', { title: latest.title })
+    : t('📬 Muse から結果：{title}', { title: latest.title });
+  museResultBtn.textContent = museResultsShown.length > 1
+    ? label + t('（ほか{n}件）', { n: museResultsShown.length - 1 }) : label;
+  museResultBtn.title = latest.summary + (latest.summary_truncated ? '…' : '') + '\n' + t('クリックで閉じる');
+}
+if (window.museDisplay.onMuseResultNew) window.museDisplay.onMuseResultNew((r) => {
+  if (!r || !r.task_id) return;
+  museResultsShown = museResultsShown.filter((x) => x.task_id !== r.task_id).concat([r]);
+  renderMuseResultBtn();
+  playApprovalSound();
+  enqueueSpeech(r.outcome === 'failed'
+    ? t('Muse が失敗を返しました：{title}', { title: r.title })
+    : t('Muse から結果が戻りました：{title}', { title: r.title }));
+});
+if (window.museDisplay.onMuseResultState) window.museDisplay.onMuseResultState((list) => {
+  // 24時間を過ぎた・アーカイブされたなどで一覧から消えた結果のピルは閉じる
+  const ids = new Set((Array.isArray(list) ? list : []).map((r) => r && r.task_id));
+  const before = museResultsShown.length;
+  museResultsShown = museResultsShown.filter((r) => ids.has(r.task_id));
+  if (museResultsShown.length !== before) renderMuseResultBtn();
+});
+// ダブルクリック（位置を元に戻す操作）では閉じないよう、少し待ってから閉じる
+let museResultClickTimer = null;
+if (museResultBtn) {
+  museResultBtn.addEventListener('click', (e) => {
+    clearTimeout(museResultClickTimer);
+    if (e.detail > 1) return;
+    museResultClickTimer = setTimeout(() => {
+      museResultsShown = [];
+      renderMuseResultBtn();
+    }, 350);
+  });
+  museResultBtn.addEventListener('dblclick', () => { clearTimeout(museResultClickTimer); });
 }

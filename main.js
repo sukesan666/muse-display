@@ -958,6 +958,78 @@ function extractAwaitingMuseHandoffs(data) {
 // task_id -> 続けて一覧に無かった回数。知らせ（音・読み上げ）は task_id ごとに1回だけ。
 // 一覧が一時的に欠けて見えても再度知らせないよう、30回（約30秒）続けて無いときだけ忘れる。
 const museHandoffSeen = new Map();
+// Muse が逆引き継ぎの結果を返したもの（MuseLink の recent_muse_results。直近24時間・
+// アーカイブ除外・返した時刻順。要約は短く切られている）。無い古い MuseLink では空。
+function extractRecentMuseResults(data) {
+  if (!data || typeof data !== 'object' || !Array.isArray(data.recent_muse_results)) return [];
+  return data.recent_muse_results.filter((item) => item && typeof item === 'object' && item.task_id)
+    .map((item) => ({
+      task_id: String(item.task_id),
+      title: String(item.title || ''),
+      outcome: item.outcome === 'failed' ? 'failed' : 'completed',
+      summary: String(item.summary || ''),
+      summary_truncated: item.summary_truncated === true,
+      submitted_at: String(item.submitted_at || ''),
+    }));
+}
+// 知らせた結果の task_id は再起動しても覚えておく（同じ結果で何度も鳴らさない）。
+// ファイルが無い初回は、その時点で一覧にある結果を知らせ済みとして扱う
+// （入れた直後に、最大24時間前の結果までまとめて鳴らさないため）。
+function museResultsSeenPath() {
+  return path.join(app.getPath('userData'), 'muse-results-notified.json');
+}
+let museResultsSeen = null; // Set<task_id>。null は未読み込み
+let museResultsSeenFresh = false; // ファイルが無かった（初回）
+function loadMuseResultsSeen() {
+  if (museResultsSeen) return;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(museResultsSeenPath(), 'utf8'));
+    museResultsSeen = new Set(Array.isArray(parsed) ? parsed.map(String) : []);
+  } catch {
+    museResultsSeen = new Set();
+    museResultsSeenFresh = true;
+  }
+}
+function saveMuseResultsSeen() {
+  try { fs.writeFileSync(museResultsSeenPath(), JSON.stringify([...museResultsSeen])); } catch { /* 次回また試す */ }
+}
+function handleRecentMuseResults(results) {
+  loadMuseResultsSeen();
+  let changed = museResultsSeenFresh; // 初回は空でも記録ファイルを作る（次の起動を初回扱いにしない）
+  for (const r of results) {
+    if (museResultsSeen.has(r.task_id)) continue;
+    museResultsSeen.add(r.task_id);
+    changed = true;
+    if (museResultsSeenFresh) continue;
+    const title = r.outcome === 'failed'
+      ? t('Muse が失敗を返しました：{title}', { title: r.title })
+      : t('Muse から結果が戻りました：{title}', { title: r.title });
+    // 作業完了の通知と同じく、メイン画面が前面に出ていないときだけトーストを出す
+    if (!isMainWindowInFront()) {
+      showNotification({
+        kind: 'done',
+        title,
+        body: r.summary,
+        fallbackBody: title,
+        dedupeSuffix: 'muse-result:' + r.task_id,
+        urgency: 'normal',
+        timeoutType: 'default',
+      });
+    }
+    if (win && !win.isDestroyed()) win.webContents.send('muse-result:new', r);
+  }
+  museResultsSeenFresh = false;
+  // 24時間の窓から外れたものは一覧に出てこないので、覚えておく必要もない。
+  // ただし一覧が一時的に空に見えたときに全部忘れると再通知になるため、空のときは消さない。
+  if (results.length) {
+    const ids = new Set(results.map((r) => r.task_id));
+    for (const id of [...museResultsSeen]) {
+      if (!ids.has(id)) { museResultsSeen.delete(id); changed = true; }
+    }
+  }
+  if (changed) saveMuseResultsSeen();
+  if (win && !win.isDestroyed()) win.webContents.send('muse-result:state', results);
+}
 let taskApprovalNotifiedIds = new Map(); // task_id -> 知らせた時刻。一時的に一覧から消えてもすぐ消さない
 let taskApprovalAbsentScans = 0;
 function showTaskApprovalNotification(task) {
@@ -1086,6 +1158,10 @@ async function pollApprovalApi() {
     }
     // 表示は今の一覧どおり（受領されて消えたら、すぐ表示も消す）
     if (win && !win.isDestroyed()) win.webContents.send('muse-handoff:state', handoffs);
+    // フィールドがある MuseLink でだけ見る（古い MuseLink や未ペアリングで知らせ済みの記録を消さない）
+    if (data && typeof data === 'object' && Array.isArray(data.recent_muse_results)) {
+      handleRecentMuseResults(extractRecentMuseResults(data));
+    }
     approvalApiPendingCount = count;
     if (count > 0) approvalApiAbsentScans = 0;
     else approvalApiAbsentScans += 1;
