@@ -4,6 +4,10 @@ MuseLink専用の Muse 表示アプリです。常駐の小さいウィンドウ
 
 承認リクエストが来ると、通知音と Windows のトースト通知で知らせ、チャットの上に出る承認フロートでその場で許可／拒否できます。Museの返信の読み上げもできます。
 
+## 対応環境
+
+Windows が主対象です。Linux にも対応しています（`npm run dist:linux` で AppImage／deb をビルド。MuseLink 本体の起動候補に Linux 版の配置場所を含み、自動起動は XDG の ~/.config/autostart で行います）。Linux 実機での動作確認はまだのため、表示や通知まわりに差異が残る可能性があります。macOS は未対応です（Electron の作法に沿った分岐のみ）。
+
 ## 機能
 
 ### 表示言語（日本語／English）

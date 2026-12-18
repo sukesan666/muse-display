@@ -64,7 +64,7 @@ const CHAT_URL = 'https://muse.ai/';
 const APP_ICON = path.join(__dirname, 'assets', 'icon.png');
 
 // Windowsのトースト通知にアプリ名・アイコンを正しく出すため
-app.setAppUserModelId('jp.yukki.muse-display');
+if (process.platform === 'win32') app.setAppUserModelId('jp.yukki.muse-display');
 
 // Muse（エージェント）が作業状態を書くファイル。MuseLinkのGitHubルート配下なので
 // エージェント側から書き込める。形式は README.md を参照。
@@ -738,6 +738,19 @@ async function openMuseLinkApp() {
     for (const dir of installDirs) {
       candidates.push(path.join(dir, 'muse-connector.exe'), path.join(dir, 'MuseLink.exe'));
     }
+  } else if (process.platform === 'linux') {
+    // MuseLink Linux版は deb（/usr/bin）か AppImage で配布される
+    const home = app.getPath('home');
+    candidates.push(
+      '/usr/bin/muse-connector',
+      '/usr/local/bin/muse-connector',
+      path.join(home, '.local', 'bin', 'muse-connector'),
+      path.join(home, 'Applications', 'MuseLink-x86_64.AppImage'),
+      path.join(home, 'Applications', 'MuseLink.AppImage'),
+      path.join(home, '.local', 'bin', 'MuseLink-x86_64.AppImage'),
+      '/opt/MuseLink/muse-connector',
+      '/opt/muse-connector'
+    );
   }
   for (const candidate of candidates) {
     try {
@@ -2352,8 +2365,39 @@ app.whenReady().then(() => {
     saveWindowState(true);
     return minimizeToTray;
   });
+  // Linuxでは Electron のログインアイテムが使えないため、XDG の
+  // 自動起動（~/.config/autostart へ .desktop を置く）で代用する
+  const xdgAutoStartPath = () => path.join(app.getPath('home'), '.config', 'autostart', 'muse-display.desktop');
+  const linuxAutoLaunchEnabled = () => {
+    try { return fs.existsSync(xdgAutoStartPath()); } catch { return false; }
+  };
+  const setLinuxAutoLaunch = (enabled) => {
+    const file = xdgAutoStartPath();
+    if (!enabled) {
+      try { fs.rmSync(file, { force: true }); } catch { /* 無くてもよい */ }
+      return false;
+    }
+    const exec = process.env.APPIMAGE || process.execPath;
+    const content = [
+      '[Desktop Entry]',
+      'Type=Application',
+      'Name=MuseDisplay',
+      'Comment=MuseLink dedicated Muse display app',
+      'Exec="' + exec + '" --chat-mode',
+      'Icon=muse-display',
+      'Terminal=false',
+      'X-GNOME-Autostart-enabled=true',
+      '',
+    ].join('\n');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+    return true;
+  };
   ipcMain.handle('window:get-auto-launch', () => {
     try {
+      if (process.platform === 'linux') {
+        return { ok: true, enabled: linuxAutoLaunchEnabled(), packaged: app.isPackaged };
+      }
       return { ok: true, enabled: Boolean(app.getLoginItemSettings().openAtLogin), packaged: app.isPackaged };
     } catch {
       return { ok: false, enabled: false, packaged: app.isPackaged };
@@ -2361,6 +2405,9 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('window:set-auto-launch', (_event, enabled) => {
     try {
+      if (process.platform === 'linux') {
+        return { ok: true, enabled: setLinuxAutoLaunch(Boolean(enabled)) };
+      }
       app.setLoginItemSettings({ openAtLogin: Boolean(enabled) });
       return { ok: true, enabled: Boolean(app.getLoginItemSettings().openAtLogin) };
     } catch (err) {

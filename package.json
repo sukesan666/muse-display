@@ -22,10 +22,21 @@
         "dir"
       ]
     },
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "Utility",
+      "target": [
+        "AppImage",
+        "deb"
+      ]
+    },
     "asarUnpack": [
       "voice-worker.js",
       "node_modules/sherpa-onnx-node/**",
-      "node_modules/sherpa-onnx-win-x64/**"
+      "node_modules/sherpa-onnx-win-x64/**",
+      "node_modules/sherpa-onnx-linux-x64/**",
+      "node_modules/sherpa-onnx-darwin-x64/**",
+      "node_modules/sherpa-onnx-darwin-arm64/**"
     ]
   },
   "dependencies": {
@@ -48,6 +59,7 @@
   "scripts": {
     "check": "node scripts/check.js",
     "dist:dir": "electron-builder --win dir",
+    "dist:linux": "electron-builder --linux AppImage deb",
     "start": "electron ."
   },
   "version": "0.4.22"
