@@ -848,6 +848,7 @@ function renderIconMode() {
   iconModeBtn.setAttribute('aria-pressed', String(iconMode));
 }
 async function setIconMode(enabled) {
+  const wasIconMode = iconMode;
   try {
     iconMode = Boolean(await window.museDisplay.setIconMode(enabled));
   } catch {
@@ -859,6 +860,10 @@ async function setIconMode(enabled) {
     // ミニモードではマイク入れっぱなしをオンにする（配信中モードの間は除く）
     const streaming = localStorage.getItem('museDisplayStreamMode') === '1';
     if (!streaming && typeof setVoiceInputOn === 'function') setVoiceInputOn(true);
+  } else if (wasIconMode && typeof setVoiceInputOn === 'function') {
+    // ミニモードから戻ったらマイク入れっぱなしを解除する（ユーザー指示 2026-12-18）。
+    // チャット画面のままで呼ばれたとき（切り替わっていない）は、手で入れたマイクを切らない
+    setVoiceInputOn(false);
   }
   if (typeof pushBubbleState === 'function') pushBubbleState(true);
 }
@@ -1129,6 +1134,18 @@ function positionVoiceOverlay(rect) {
     tidyBtn.style.left = Math.round(Math.max(4, micLeft - 84 + off(tidyBtn).x)) + 'px';
     tidyBtn.style.top = (micTop + off(tidyBtn).y) + 'px';
     tidyBtn.hidden = false;
+  }
+  const saveLayoutBtn = document.getElementById('btn-memorize-layout-overlay');
+  if (saveLayoutBtn) {
+    // 記憶ボタンは整頓ボタンの現在位置の左隣を基準にし、掴んで動かした分を足す。
+    // 基準を他のボタンと同じ固定位置にすると、整頓ボタンを動かしてあるときに
+    // 並びから離れて見失う。また表示位置と保存のずれの基準が食い違い、
+    // 初めて掴んで離したときに別の場所へ飛ぶ。
+    const tidyLeft = tidyBtn && tidyBtn.style.left ? parseFloat(tidyBtn.style.left) : micLeft - 84;
+    const tidyTop = tidyBtn && tidyBtn.style.top ? parseFloat(tidyBtn.style.top) : micTop;
+    saveLayoutBtn.style.left = Math.round(Math.max(4, tidyLeft - 42 + off(saveLayoutBtn).x)) + 'px';
+    saveLayoutBtn.style.top = Math.round(tidyTop + off(saveLayoutBtn).y) + 'px';
+    saveLayoutBtn.hidden = false;
   }
   const stopBtn = document.getElementById('btn-speech-stop-overlay');
   if (stopBtn) {
@@ -2539,9 +2556,23 @@ try {
   if (saved && typeof saved === 'object') window.__overlayOffsets = saved;
 } catch { /* 続行 */ }
 if (!window.__overlayOffsets) window.__overlayOffsets = {};
+// 初期状態：今の並びを初期状態として保存しておき、🧩整頓ボタンで
+// この状態に戻す（ユーザー指示 2026-12-18）。未保存のときだけ今の並びを取り込む。
+try {
+  if (!localStorage.getItem('museDisplayDefaultLayout')) {
+    localStorage.setItem('museDisplayDefaultLayout', JSON.stringify(window.__overlayOffsets || {}));
+  }
+} catch { /* 続行 */ }
+window.__defaultOverlayLayout = () => {
+  try {
+    const saved = JSON.parse(localStorage.getItem('museDisplayDefaultLayout') || 'null');
+    if (saved && typeof saved === 'object') return saved;
+  } catch { /* 続行 */ }
+  return {};
+};
 (() => {
   let drag = null;
-  const selector = '#btn-voice-input-overlay, #btn-approval-overlay, #btn-speech-stop-overlay, #btn-tidy-overlay, .overlay-btn';
+  const selector = '#btn-voice-input-overlay, #btn-approval-overlay, #btn-speech-stop-overlay, #btn-tidy-overlay, #btn-task-approval-overlay, #btn-memorize-layout-overlay, .overlay-btn';
   document.querySelectorAll(selector).forEach((el) => {
     const key = el.id || el.dataset.target;
     el.style.cursor = 'grab';
@@ -3768,9 +3799,23 @@ if (clearInputBtn) clearInputBtn.addEventListener('click', async () => {
 
 const tidyOverlayBtn = document.getElementById('btn-tidy-overlay');
 if (tidyOverlayBtn) tidyOverlayBtn.addEventListener('click', () => {
-  window.__overlayOffsets = {};
-  try { localStorage.setItem('overlayOffsets', '{}'); } catch { /* 続行 */ }
+  window.__overlayOffsets = JSON.parse(JSON.stringify(window.__defaultOverlayLayout()));
+  try { localStorage.setItem('overlayOffsets', JSON.stringify(window.__overlayOffsets)); } catch { /* 続行 */ }
   if (typeof reportChatInputLayout === 'function') reportChatInputLayout().catch(() => {});
+});
+
+// ---- 位置を記憶するボタン（💾）：今の並びを初期状態として記憶する ----
+const saveLayoutOverlayBtn = document.getElementById('btn-memorize-layout-overlay');
+let saveLayoutDoneTimer = null;
+if (saveLayoutOverlayBtn) saveLayoutOverlayBtn.addEventListener('click', () => {
+  try {
+    localStorage.setItem('museDisplayDefaultLayout', JSON.stringify(window.__overlayOffsets || {}));
+  } catch { /* 続行 */ }
+  // 戻す絵は固定にする（今の表示を覚えて戻すと、✅ の間にもう一度押したとき
+  // ✅ のまま戻らなくなる）
+  saveLayoutOverlayBtn.textContent = '✅';
+  clearTimeout(saveLayoutDoneTimer);
+  saveLayoutDoneTimer = setTimeout(() => { saveLayoutOverlayBtn.textContent = '💾'; }, 1200);
 });
 
 // ---- 連携タスクの確認待ち（作業B） ----

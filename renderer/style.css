@@ -139,6 +139,17 @@ body.icon-mode #btn-speech-stop-overlay { display: none; }
   font-size: 16px; line-height: 1; cursor: pointer; }
 #btn-tidy-overlay:hover { background: #2b3648; }
 #btn-tidy-overlay[hidden] { display: none; }
+
+#btn-memorize-layout-overlay { position: absolute; z-index: 30; width: 36px; height: 36px; padding: 0;
+  border-radius: 12px; border: 1px solid transparent; background: #111827; color: #d1d5db;
+  font-size: 16px; line-height: 1; cursor: pointer; }
+
+#btn-memorize-layout-overlay:hover { background: #2b3648; }
+
+#btn-memorize-layout-overlay[hidden] { display: none; }
+
+body.icon-mode #btn-memorize-layout-overlay { display: none; }
+
 body.icon-mode #btn-tidy-overlay { display: none; }
 /* 読み上げ停止の右に並ぶボタンたち。位置は renderer.js が決める。 */
 .overlay-btn {
@@ -271,6 +282,7 @@ body.icon-mode #voice-input-interim { display: none !important; }
 /* アイコンだけのモード。ミューズ君の絵と状況説明だけを出す。
    背景はアイコン画像の紺色に合わせる。ドラッグで移動できる。 */
 #btn-icon-mode img { width: 42px; height: 42px; border-radius: 10px; display: block; margin: auto; }
+#btn-icon-mode img, .overlay-btn[data-target="btn-icon-mode"] img { -webkit-user-drag: none; }
 #icon-mode {
   -webkit-app-region: drag;
   position: absolute; inset: 0; z-index: 30;
@@ -366,7 +378,7 @@ body.icon-mode #window-buttons, body.icon-mode #folder-dropdown { display: none;
 /* 入力欄の上に出すボタン類の見た目
    （黒背景・角丸12px・枠なし・ホバーで白く透ける） */
 #health-dot, #btn-voice-input-overlay, #btn-approval-overlay,
-#btn-speech-stop-overlay, #btn-tidy-overlay, .overlay-btn {
+#btn-speech-stop-overlay, #btn-tidy-overlay, #btn-memorize-layout-overlay, .overlay-btn {
   border: 1px solid transparent;
   border-radius: 12px;
   background: #111827;

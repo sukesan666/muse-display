@@ -27,7 +27,7 @@
     <button id="btn-voice-input" title="音声入力を入れっぱなしにする" aria-pressed="false">🎤</button>
     <button id="btn-stream" title="配信中モード：🎤と読み上げをまとめて止める（Ctrl+Alt+B）" aria-pressed="false">📡</button>
     <button id="btn-folders" title="登録フォルダー（クリックで一覧、項目クリックでパスをチャットへ）">📁</button>
-    <button id="btn-icon-mode" title="アイコンだけのモード（ミューズ君の絵＋状況説明）"><img src="../assets/icon.png" alt=""></button>
+    <button id="btn-icon-mode" title="アイコンだけのモード（ミューズ君の絵＋状況説明）"><img draggable="false" src="../assets/icon.png" alt=""></button>
     <button id="btn-settings" title="設定">⚙</button>
     <button id="btn-sound" title="通知音のオン／オフ">🔊</button>
     <button id="btn-pin" title="常に最前面">📌</button>
@@ -50,10 +50,11 @@
   <!-- 🎤の右隣に出す読み上げ停止 -->
   <button id="btn-speech-stop-overlay" hidden title="読み上げを止める">⏹</button>
   <button id="btn-tidy-overlay" hidden title="アイコンを整頓（順序と位置を元に戻す）">🧩</button>
+  <button id="btn-memorize-layout-overlay" hidden title="今の位置を記憶する">💾</button>
   <button id="btn-task-approval-overlay" hidden title="連携タスクの確認待ち（クリックで承認コンソールを開く）">🤝 連携タスク確認待ち 0件</button>
   <!-- 読み上げ停止の右に並べる、ボタン列（表示しない #window-buttons）の代わりのボタン -->
   <button class="overlay-btn" data-target="btn-speech-toggle" hidden title="返信の読み上げオン／オフ">📢</button>
-  <button class="overlay-btn" data-target="btn-icon-mode" hidden title="アイコンだけのモードに切り替える"><img src="../assets/icon.png" alt="" style="width:24px;height:24px;border-radius:50%;vertical-align:middle"></button>
+  <button class="overlay-btn" data-target="btn-icon-mode" hidden title="アイコンだけのモードに切り替える"><img draggable="false" src="../assets/icon.png" alt="" style="width:24px;height:24px;border-radius:50%;vertical-align:middle"></button>
   <button class="overlay-btn" data-target="btn-stream" hidden title="配信中モード">📡</button>
   <button class="overlay-btn" data-target="btn-folders" hidden title="許可フォルダーのパスを入力欄に入れる">📁</button>
   <button class="overlay-btn" data-target="btn-settings" hidden title="設定">⚙️</button>

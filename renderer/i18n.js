@@ -258,6 +258,7 @@
     '閉じる': 'Close',
     '登録フォルダー': 'Registered folders',
     'アイコンを整頓（順序と位置を元に戻す）': 'Tidy icons (reset order and position)',
+    '今の位置を記憶する': 'Remember the current positions',
     '返信の読み上げオン／オフ': 'Read replies aloud on/off',
     'アイコンだけのモードに切り替える': 'Switch to icon-only mode',
     '許可フォルダーのパスを入力欄に入れる': 'Put an allowed folder path in the input',
