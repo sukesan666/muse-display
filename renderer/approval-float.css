@@ -39,6 +39,8 @@ body:not(.collapsed) #pill-bar { background: rgba(255,255,255,0.07); padding: 10
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 #pill-bar button, #pill-bar input { -webkit-app-region: no-drag; }
+#pill-remaining { font-weight: 700; font-size: 19px; color: #fde68a; white-space: nowrap; }
+#pill-remaining.warn { color: #f87171; }
 #pill-pin {
   width: auto; height: 58px; flex: 1 1 120px; min-width: 80px; max-width: 170px;
   background: rgba(2,6,23,0.6); color: #f8fafc;

@@ -955,6 +955,19 @@ function renderPhrases() {
     phraseListEl.appendChild(row);
   });
 }
+// 作業D：MuseLink 連携タスク用の定型文をワンクリックで追加する。
+// 同じ文が既にあれば追加しない（2回押しても重複しない）。
+$('btn-add-muselink-phrase').addEventListener('click', () => {
+  const text = t('MuseLink の連携タスク機能（コマンド実行ではなく POST /agent-tasks）で、ローカルの Agent にタスクを投入して。必須項目は title（1行）、goal、root（許可フォルダの root）、acceptance_criteria（文字列の配列）、out_of_scope（文字列の配列）、idempotency_key（毎回新しい一意の文字列）。内容：\n');
+  const phrases = loadPhrases();
+  if (phrases.some((p) => p.text === text)) return;
+  // 右クリックメニューは先頭50件までしか出ないため、満杯のときは
+  // 先頭に入れて確実にメニューへ出るようにする
+  if (phrases.length >= 50) phrases.unshift({ text, autoSend: false, group: 'MuseLink' });
+  else phrases.push({ text, autoSend: false, group: 'MuseLink' });
+  savePhrases(phrases);
+  renderPhrases();
+});
 $('btn-add-phrase').addEventListener('click', () => {
   const phrases = loadPhrases();
   phrases.push({ text: '', autoSend: false, group: '' });

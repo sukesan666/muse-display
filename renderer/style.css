@@ -161,6 +161,11 @@ body.icon-mode .overlay-btn { display: none; }
 #icon-mode-transcript:empty { display: none; }
 /* ミニ（アイコンだけ）モードでは音声レベル表示は出さない（吹き出しに出る） */
 body.icon-mode #voice-input-interim { display: none !important; }
+#btn-task-approval-overlay { position: absolute; z-index: 60; background: #7c2d12; color: #ffedd5;
+  border: 1px solid #f97316; border-radius: 999px; padding: 4px 10px; font-size: 12px;
+  font-weight: 700; cursor: pointer; white-space: nowrap; }
+#btn-task-approval { background: #7c2d12; color: #ffedd5; border: 1px solid #f97316;
+  border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
 #approval-badge {
   position: absolute; top: -8px; right: -8px;
   min-width: 30px; height: 30px; line-height: 30px;

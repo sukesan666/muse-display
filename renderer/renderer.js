@@ -950,13 +950,14 @@ const DETECT_SCRIPT = `(() => {
   // approval-float.js の APPROVAL_COMMON_SCRIPT と同じ範囲にそろえる。
   const pendingList = document.querySelector('#pending-list');
   const root = pendingList || document;
-  const btns = [...root.querySelectorAll('button')].filter(shown);
+  const inTaskArea = (el) => Boolean(el.closest && el.closest('#task-pending-list, #task-pending-section'));
+  const btns = [...root.querySelectorAll('button')].filter((b) => shown(b) && !inTaskArea(b));
   const allowBtns = btns.filter((b) => /(許可|承認|allow|approve)/i.test(b.textContent || '') &&
     !/(しない|拒否|deny|reject)/i.test(b.textContent || ''));
   const denyBtns = btns.filter((b) => /(拒否|許可しない|承認しない|deny|reject)/i.test(b.textContent || ''));
   const allow = allowBtns[0];
   const pin = [...root.querySelectorAll('input')].find(
-    (i) => shown(i) &&
+    (i) => shown(i) && !inTaskArea(i) &&
       (i.type === 'password' || i.autocomplete === 'one-time-code' ||
        i.inputMode === 'numeric' || /pin|passcode|パスコード/i.test(
          (i.name || '') + ' ' + (i.id || '') + ' ' + (i.placeholder || '') +
@@ -974,7 +975,8 @@ const DETECT_SCRIPT = `(() => {
         if (!text) return false;
         if (/(承認待ち|リクエスト|pending|request)[^。]*?(ありません|なし|none|no )|no (pending|requests)/i.test(text) &&
             !el.querySelector('button, [role="button"], input')) return false;
-        return Boolean(el.querySelector('button, [role="button"], input'));
+        if (inTaskArea(el) || el.id === 'task-pending-section') return false;
+        return [...el.querySelectorAll('button, [role="button"], input')].some((x) => !inTaskArea(x));
       })
     : [];
   const diag = {
@@ -1113,6 +1115,13 @@ function positionVoiceOverlay(rect) {
     approvalBtn.hidden = false;
     const badge = document.getElementById('approval-overlay-badge');
     if (badge) badge.hidden = approvalBadge.hidden;
+  }
+  const taskBtn = document.getElementById('btn-task-approval-overlay');
+  if (taskBtn) {
+    const count = window.__taskApprovalCount || 0;
+    taskBtn.style.left = Math.round(Math.max(4, micLeft - 126 - 196 + off(taskBtn).x)) + 'px';
+    taskBtn.style.top = (micTop + off(taskBtn).y) + 'px';
+    taskBtn.hidden = count === 0;
   }
   const tidyBtn = document.getElementById('btn-tidy-overlay');
   if (tidyBtn) {
@@ -3762,4 +3771,36 @@ if (tidyOverlayBtn) tidyOverlayBtn.addEventListener('click', () => {
   window.__overlayOffsets = {};
   try { localStorage.setItem('overlayOffsets', '{}'); } catch { /* 続行 */ }
   if (typeof reportChatInputLayout === 'function') reportChatInputLayout().catch(() => {});
+});
+
+// ---- 連携タスクの確認待ち（作業B） ----
+const taskApprovalBtn = document.getElementById('btn-task-approval');
+if (taskApprovalBtn) taskApprovalBtn.addEventListener('click', () => {
+  if (window.museDisplay.openApprovalInBrowser) window.museDisplay.openApprovalInBrowser().catch(() => {});
+});
+if (window.museDisplay.onTaskApprovalState) window.museDisplay.onTaskApprovalState((tasks) => {
+  const list = Array.isArray(tasks) ? tasks : [];
+  window.__taskApprovalCount = list.length;
+  const label = t('🤝 連携タスク確認待ち {n}件', { n: list.length });
+  if (taskApprovalBtn) {
+    taskApprovalBtn.hidden = list.length === 0;
+    if (list.length > 0) taskApprovalBtn.textContent = label;
+  }
+  const overlayBtn = document.getElementById('btn-task-approval-overlay');
+  if (overlayBtn) {
+    overlayBtn.hidden = list.length === 0;
+    if (list.length > 0) overlayBtn.textContent = label;
+  }
+});
+const taskApprovalOverlayBtn = document.getElementById('btn-task-approval-overlay');
+if (taskApprovalOverlayBtn) taskApprovalOverlayBtn.addEventListener('click', () => {
+  if (window.museDisplay.openApprovalInBrowser) window.museDisplay.openApprovalInBrowser().catch(() => {});
+});
+if (window.museDisplay.onTaskApprovalNew) window.museDisplay.onTaskApprovalNew((task) => {
+  playApprovalSound();
+  const title = task && task.title ? String(task.title) : '';
+  const text = task && task.direction === 'agent_to_muse'
+    ? t('逆引き継ぎの確認待ち：{title}', { title })
+    : t('連携タスクの確認待ち：{title}', { title });
+  enqueueSpeech(text);
 });

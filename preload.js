@@ -60,6 +60,8 @@ contextBridge.exposeInMainWorld('museDisplay', {
   getAutoLaunch: () => ipcRenderer.invoke('window:get-auto-launch'),
   setAutoLaunch: (enabled) => ipcRenderer.invoke('window:set-auto-launch', enabled),
   openApprovalInBrowser: () => ipcRenderer.invoke('shell:open-approval'),
+  onTaskApprovalNew: (cb) => ipcRenderer.on('task-approval:new', (_event, task) => cb(task)),
+  onTaskApprovalState: (cb) => ipcRenderer.on('task-approval:state', (_event, tasks) => cb(tasks)),
   openChatInBrowser: () => ipcRenderer.invoke('shell:open-chat'),
   openSettings: (tab) => ipcRenderer.invoke('settings:open', tab),
   closeSettings: () => ipcRenderer.invoke('settings:close'),

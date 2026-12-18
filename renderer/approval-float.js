@@ -18,6 +18,7 @@ const pillSummary = document.getElementById('pill-summary');
 const pillPin = document.getElementById('pill-pin');
 const pillPinSubmit = document.getElementById('pill-pin-submit');
 const pillAllow = document.getElementById('pill-allow');
+const pillRemaining = document.getElementById('pill-remaining');
 const pillDeny = document.getElementById('pill-deny');
 
 // collapsed = ピル表示（既定）。詳細表示との切替はメインプロセス側の
@@ -76,14 +77,15 @@ const APPROVAL_COMMON_SCRIPT = `
   // 「許可を取り消す」もあり、画面全体を探すとそれらを押してしまう。
   // #pending-list が無い画面（MuseLink以外）だけ画面全体を探す。
   const __root = () => document.querySelector('#pending-list') || document;
-  const __buttons = () => [...__root().querySelectorAll('button')].filter(__visible);
+  const __inTaskArea = (el) => Boolean(el.closest && el.closest('#task-pending-list, #task-pending-section'));
+  const __buttons = () => [...__root().querySelectorAll('button')].filter((b) => __visible(b) && !__inTaskArea(b));
   const __allowBtns = () => __buttons().filter(
     (b) => /(許可|承認|allow|approve)/i.test(b.textContent || '') &&
       !/(しない|拒否|deny|reject)/i.test(b.textContent || ''));
   const __denyBtns = () => __buttons().filter(
     (b) => /(拒否|許可しない|承認しない|deny|reject)/i.test(b.textContent || ''));
   const __pinInput = () => [...__root().querySelectorAll('input')].find(
-    (i) => __visible(i) &&
+    (i) => __visible(i) && !__inTaskArea(i) &&
       (i.type === 'password' || i.autocomplete === 'one-time-code' ||
        i.inputMode === 'numeric' || /pin|passcode|パスコード/i.test(
          (i.name || '') + ' ' + (i.id || '') + ' ' + (i.placeholder || '') +
@@ -136,11 +138,59 @@ const APPROVAL_DETECT_SCRIPT = `(() => {
         if (!text) return false;
         if (/(承認待ち|リクエスト|pending|request)[^。]*?(ありません|なし|none|no )|no (pending|requests)/i.test(text) &&
             !el.querySelector('button, [role="button"], input')) return false;
-        return Boolean(el.querySelector('button, [role="button"], input'));
+        if (__inTaskArea(el) || el.id === 'task-pending-section') return false;
+        return [...el.querySelectorAll('button, [role="button"], input')].some((x) => !__inTaskArea(x));
       })
     : [];
+  const taskList = document.querySelector('#task-pending-list');
+  const taskBtns = taskList ? [...taskList.querySelectorAll('button')].filter(__shown) : [];
+  const taskAcceptBtns = taskBtns.filter((b) => /(受け入れる|送信を承認|accept)/i.test(b.textContent || ''));
+  const taskDenyBtns = taskBtns.filter((b) => /(拒否|deny|reject)/i.test(b.textContent || ''));
+  const taskPin = taskList ? [...taskList.querySelectorAll('input')].find((i) => __shown(i) && i.type === 'password') : null;
+  const taskPending = Boolean(taskAcceptBtns.length && taskDenyBtns.length);
+  let taskSummary = '';
+  if (taskPending && taskList) {
+    taskSummary = (taskList.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 120);
+  }
+  // 先頭カードの残り時間（承認コンソールが毎秒更新する .countdown-chip の
+  // 文から数字だけ読む。ホスト時刻とは比べない。作業C）
+  let remainingSec = null;
+  let remainingText = '';
+  let chipText = '';
+  {
+    const scope = document.querySelector('#pending-list') || document;
+    const chip = scope.querySelector('.countdown-chip, [data-expires-at]');
+    chipText = chip ? (chip.textContent || '').trim() : '';
+    if (!chipText && pendingCards.length) {
+      // カード全体の文には別の時刻（実行時刻など）も混ざるため、
+      // 「残り」を含むときだけ予備として使う
+      const cardText = (pendingCards[0].innerText || '').replace(/\\s+/g, ' ').trim();
+      if (cardText.includes('残り')) chipText = cardText;
+    }
+    // コンソールの文は全角コロン（：）や全角数字のことがあるので寄せる
+    const normText = chipText.replace(/：/g, ':').replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
+    const mmss = normText.match(/(\\d+)\\s*:\\s*(\\d{2})/);
+    if (mmss) remainingSec = Number(mmss[1]) * 60 + Number(mmss[2]);
+    else {
+      const secOnly = normText.match(/(\\d+)\\s*(?:秒|sec)/i);
+      if (secOnly) remainingSec = Number(secOnly[1]);
+    }
+    if (remainingSec != null) {
+      remainingText = Math.floor(remainingSec / 60) + ':' + String(remainingSec % 60).padStart(2, '0');
+    }
+  }
   return {
-    pending: Boolean((allowBtns.length && denyBtns.length) || pin || pendingCards.length),
+    remainingSec,
+    remainingText,
+    chipText: chipText.slice(0, 80),
+    cardCount: pendingCards.length,
+    taskPending,
+    taskAcceptCount: taskAcceptBtns.length,
+    taskDenyCount: taskDenyBtns.length,
+    taskPinNeeded: Boolean(taskPin && !taskPin.value),
+    taskPinFilled: Boolean(taskPin && taskPin.value),
+    taskSummary,
+    pending: Boolean((allowBtns.length && denyBtns.length) || pin || pendingCards.length) || taskPending,
     cards: pendingCards.length,
     // 許可ボタンは1件につき複数（4時間許可／今回のみ許可）あるため、
     // 件数はカード数を使う。カードが取れないときだけボタン数で代用する。
@@ -208,6 +258,43 @@ function approvalPinScript(pin) {
   })()`;
 }
 
+// 連携タスク用（ユーザー指示 2026-12-18：ピルでタスクも受け入れ／拒否する。
+// パスワード欄付きのいつものピルで出す）。操作はコンソールのタスクカードの
+// ボタン／パスワード欄に対して行う。
+function taskActionScript(action) {
+  return `(() => {
+    ${APPROVAL_COMMON_SCRIPT}
+    const list = document.querySelector('#task-pending-list');
+    if (!list) return false;
+    const btns = [...list.querySelectorAll('button')].filter((b) => __shown(b));
+    const btn = ${action === 'allow'
+      ? "btns.find((b) => /(受け入れる|送信を承認|accept)/i.test(b.textContent || ''))"
+      : "btns.find((b) => /(拒否|deny|reject)/i.test(b.textContent || ''))"};
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`;
+}
+function taskPinScript(pin) {
+  return `(() => {
+    ${APPROVAL_COMMON_SCRIPT}
+    const list = document.querySelector('#task-pending-list');
+    if (!list) return false;
+    const input = [...list.querySelectorAll('input')].find((i) => __shown(i) && i.type === 'password');
+    if (!input) return false;
+    input.focus();
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value');
+    if (setter && setter.set) setter.set.call(input, ${JSON.stringify(pin)});
+    else input.value = ${JSON.stringify(pin)};
+    input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    const btns = [...list.querySelectorAll('button')].filter((b) => __shown(b));
+    const accept = btns.find((b) => /(受け入れる|送信を承認|accept)/i.test(b.textContent || ''));
+    if (accept) { accept.click(); return true; }
+    return true;
+  })()`;
+}
+let pillMode = 'command'; // 'command' | 'task'
 let approvalSeenPending = false; // このピルで承認待ちを見たか
 let approvalPendingNow = false;
 let approvalClickedAt = 0;
@@ -215,18 +302,49 @@ let approvalCloseTimer = null;
 let pillBusyUntil = 0; // 連打防止（操作直後は少し無効化）
 let pillActionRunning = false; // 操作の二重実行防止
 let pinWasNeeded = false;
+// コンソールの再描画の合間にPIN欄やタスクカードが一瞬DOMから消えると、
+// ピルの形（パス付き／普通、コマンド／タスク）が行き来してしまう。
+// 同じ承認待ち（要約が同じ）の間は一度見えた形を保持する。
+let pillShapeLatch = { key: '', pin: false, task: false };
+function latchedShape(state, taskModeRaw, pinNeededRaw) {
+  const key = String((state && state.count) || 0) + '|' +
+    String((state && (state.summary || state.taskSummary)) || '');
+  if (pillShapeLatch.key !== key) pillShapeLatch = { key, pin: false, task: false };
+  if (pinNeededRaw) pillShapeLatch.pin = true;
+  if (taskModeRaw) pillShapeLatch.task = true;
+  return {
+    taskMode: taskModeRaw || pillShapeLatch.task,
+    pinNeeded: pinNeededRaw || pillShapeLatch.pin,
+  };
+}
 
 function updatePill(state) {
   const count = Number(state && state.count) || 0;
-  const pinNeeded = Boolean(state && state.pinNeeded);
-  const pinFilled = Boolean(state && state.pinFilled);
+  const shape = latchedShape(state,
+    !count && Boolean(state && state.taskPending),
+    Boolean(state && (state.taskPending ? state.taskPinNeeded : state.pinNeeded)));
+  const taskMode = shape.taskMode && !count;
+  pillMode = taskMode ? 'task' : 'command';
+  const pinNeeded = shape.pinNeeded;
+  const pinFilled = taskMode ? Boolean(state.taskPinFilled) : Boolean(state && state.pinFilled);
+  pillAllow.textContent = taskMode ? t('受け入れる') : t('許可');
+  pillDeny.textContent = t('拒否');
   const busy = pillActionRunning || Date.now() < pillBusyUntil;
-  pillLabel.textContent = pinNeeded && !count
-    ? t('PIN入力')
-    : pinFilled && count
-      ? t('PIN入力済み・許可／拒否を選んでね')
-      : count > 1 ? t('承認待ち {n}件', { n: count }) : t('承認待ち');
-  const summary = (state && state.summary) || '';
+  pillLabel.textContent = taskMode
+    ? t('連携タスク確認待ち')
+    : pinNeeded && !count
+      ? t('PIN入力')
+      : pinFilled && count
+        ? t('PIN入力済み・許可／拒否を選んでね')
+        : count > 1 ? t('承認待ち {n}件', { n: count }) : t('承認待ち');
+  const summary = taskMode ? ((state && state.taskSummary) || '') : ((state && state.summary) || '');
+  // 残り時間（作業C）：コマンド承認のときだけ。30秒未満は警告色、音は鳴らさない（ユーザー決定 2026-12-18）
+  if (pillRemaining) {
+    const rSec = !taskMode && state && state.remainingSec != null ? Number(state.remainingSec) : null;
+    pillRemaining.hidden = rSec == null;
+    pillRemaining.textContent = rSec == null ? '' : t('残り {time}', { time: state.remainingText || '' });
+    pillRemaining.classList.toggle('warn', rSec != null && rSec < 30);
+  }
   pillSummary.textContent = summary;
   pillSummary.title = summary;
   // PIN欄は必要なときだけピルの中に出す
@@ -240,8 +358,8 @@ function updatePill(state) {
   }
   pinWasNeeded = pinNeeded;
   // 許可／拒否は対応ボタンがあるときだけ有効（件数表示とは分ける）
-  pillAllow.disabled = busy || !(state && state.allowCount);
-  pillDeny.disabled = busy || !(state && state.denyCount);
+  pillAllow.disabled = busy || (taskMode ? !(state && state.taskAcceptCount) : !(state && state.allowCount));
+  pillDeny.disabled = busy || (taskMode ? !(state && state.taskDenyCount) : !(state && state.denyCount));
 }
 
 async function runPillAction(script) {
@@ -268,13 +386,13 @@ async function runPillAction(script) {
   setTimeout(detectApprovalInFloat, 1600);
   return ok;
 }
-pillAllow.addEventListener('click', () => runPillAction(approvalActionScript('allow')));
-pillDeny.addEventListener('click', () => runPillAction(approvalActionScript('deny')));
+pillAllow.addEventListener('click', () => runPillAction(pillMode === 'task' ? taskActionScript('allow') : approvalActionScript('allow')));
+pillDeny.addEventListener('click', () => runPillAction(pillMode === 'task' ? taskActionScript('deny') : approvalActionScript('deny')));
 async function submitPillPin() {
   const pin = pillPin.value.trim();
   if (!pin) { pillPin.focus(); return; }
   // 失敗したら入力を消さず、そのまま再試行できるようにする
-  const ok = await runPillAction(approvalPinScript(pin));
+  const ok = await runPillAction(pillMode === 'task' ? taskPinScript(pin) : approvalPinScript(pin));
   if (ok) pillPin.value = '';
   else pillPin.focus();
 }
@@ -312,6 +430,16 @@ async function detectApprovalInFloatInner() {
   }
   if (!result) return;
   updatePill(result);
+  // 残り時間が取れないときの切り分け（チップの文だけを記録する）
+  if (result.pending && !result.taskPending && result.remainingSec == null) {
+    const chipKey = String(result.chipText || '') + '|' + String(result.cardCount || 0);
+    if (chipKey !== window.__lastChipDiagKey) {
+      window.__lastChipDiagKey = chipKey;
+      if (window.museDisplay.approvalDiag) {
+        window.museDisplay.approvalDiag('float-chip', { chip: String(result.chipText || ''), cards: Number(result.cardCount) || 0 }).catch(() => {});
+      }
+    }
+  }
   const pending = Boolean(result.pending);
   const wasPending = approvalPendingNow;
   approvalPendingNow = pending;

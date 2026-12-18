@@ -924,6 +924,32 @@ function extractPendingFromState(data) {
   visit(data, 0);
   return best || { count: 0, signature: '' };
 }
+function extractTaskPendingFromState(data) {
+  if (!data || typeof data !== 'object' || !Array.isArray(data.pending_task_approvals)) return [];
+  return data.pending_task_approvals.filter((item) => item && typeof item === 'object' && item.task_id)
+    .map((item) => ({
+      task_id: String(item.task_id),
+      title: String(item.title || item.goal || ''),
+      direction: item.direction === 'agent_to_muse' ? 'agent_to_muse' : 'muse_to_agent',
+    }));
+}
+let taskApprovalNotifiedIds = new Map(); // task_id -> 知らせた時刻。一時的に一覧から消えてもすぐ消さない
+let taskApprovalAbsentScans = 0;
+function showTaskApprovalNotification(task) {
+  const title = task.direction === 'agent_to_muse'
+    ? t('逆引き継ぎの確認待ち：{title}', { title: task.title })
+    : t('連携タスクの確認待ち：{title}', { title: task.title });
+  return showNotification({
+    kind: 'approval',
+    title,
+    body: '',
+    fallbackBody: title,
+    dedupeSuffix: 'task:' + task.task_id,
+    urgency: 'critical',
+    timeoutType: 'never',
+    onClick: () => { shell.openExternal(APPROVAL_URL); },
+  });
+}
 function noteApprovalApiFailure() {
   approvalApiAuthenticated = false;
   approvalApiFailures += 1;
@@ -996,6 +1022,30 @@ async function pollApprovalApi() {
       showApprovalFloat({ auto: false });
       setApprovalFloatCollapsed(false);
     }
+    const taskList = extractTaskPendingFromState(data);
+    const taskIds = new Set(taskList.map((task) => task.task_id));
+    if (taskList.length > 0) taskApprovalAbsentScans = 0;
+    else taskApprovalAbsentScans += 1;
+    for (const task of taskList) {
+      if (!taskApprovalNotifiedIds.has(task.task_id)) {
+        taskApprovalNotifiedIds.set(task.task_id, Date.now());
+        showTaskApprovalNotification(task);
+        showApprovalFloat({ auto: true });
+        if (win && !win.isDestroyed()) win.webContents.send('task-approval:new', task);
+      }
+    }
+    // 一覧が一時的に空／欠けて見えることがあるため、30回連続で不在のときだけ忘れる。
+    // 併せて20分以上前の記録は掃除する（タスクの承認期限は10分）。
+    if (taskApprovalAbsentScans >= 30) {
+      for (const id of [...taskApprovalNotifiedIds.keys()]) {
+        if (!taskIds.has(id)) taskApprovalNotifiedIds.delete(id);
+      }
+    }
+    for (const [id, at] of [...taskApprovalNotifiedIds]) {
+      // まだ承認待ちの一覧に居るタスクは消さない（消すと20分ごとに再通知される）
+      if (!taskIds.has(id) && Date.now() - at > 20 * 60 * 1000) taskApprovalNotifiedIds.delete(id);
+    }
+    if (win && !win.isDestroyed()) win.webContents.send('task-approval:state', taskList);
     approvalApiPendingCount = count;
     if (count > 0) approvalApiAbsentScans = 0;
     else approvalApiAbsentScans += 1;
@@ -1667,6 +1717,11 @@ function setupGuestContents(contents) {
   // 非表示の承認検知WebViewは、ページ側の更新が止まると
   // 承認待ちがDOMに出てこず検知できない。
   try { contents.setBackgroundThrottling(false); } catch { /* 古い環境では無視 */ }
+  // 承認コンソールのページ自身が鳴らす通知音（ピッ）は止める。検知は
+  // DOM/APIで行い、通知音は MuseDisplay 側の音だけにする。
+  try {
+    if (contents.session === session.fromPartition('persist:approval')) contents.setAudioMuted(true);
+  } catch { /* 判定できない環境では無視 */ }
   // チャットWebViewにフォーカスがあるときも Ctrl+＋/−/0 で文字サイズを変えられるよう、
   // ゲスト側のキー入力を拾ってレンダラーへ伝える（承認フロート側には効かせない）。
   let isChatGuest = false;
@@ -2050,7 +2105,10 @@ function setupMediaPermissions() {
   const allowed = (permission, url) => permission === 'media'
     && (String(url || '').startsWith('https://muse.ai/')
       || String(url || '').startsWith('file://'));
-  for (const ses of [session.defaultSession, session.fromPartition('persist:chat')]) {
+  // persist:approval（承認コンソール）にも同じ制限を掛ける。ハンドラが無い
+  // セッションでは Web 通知などが既定で許可され、承認コンソール自身が出す
+  // 通知が MuseDisplay の通知として繰り返し表示されてしまうため。
+  for (const ses of [session.defaultSession, session.fromPartition('persist:chat'), session.fromPartition('persist:approval')]) {
     ses.setPermissionRequestHandler((_contents, permission, callback, details) => {
       callback(allowed(permission, details && details.requestingUrl));
     });

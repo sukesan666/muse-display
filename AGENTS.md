@@ -94,6 +94,10 @@
 - **同じ内容が複数か所にある**（変えるときは全部そろえる）
   - TTSエンジンの一覧：`renderer/renderer.js`、`renderer/settings.js`、`tts.js`（`renderer.js` と `settings.js` の一覧の5列目は「英語の文の既定の話者」。両方そろえる）
   - 承認の検知：`renderer/renderer.js` の `DETECT_SCRIPT` と `renderer/approval-float.js` の `APPROVAL_COMMON_SCRIPT` / `APPROVAL_DETECT_SCRIPT`（探す範囲＝`#pending-list` もそろえる）
+  - 連携タスクまわり：API 監視は `main.js` の `extractPendingFromState`（コマンド）と `extractTaskPendingFromState`（タスク）で別々に数える。ピル側のタスク検知・操作は `approval-float.js` の `APPROVAL_DETECT_SCRIPT`（`taskPending` 等を返す）と `taskActionScript` / `taskPinScript`、`updatePill()` の `pillMode` 切替。メイン画面の `DETECT_SCRIPT` はタスク領域（`#task-pending-list` / `#task-pending-section`）を除外したままにする
+  - 差し込みスクリプト内の正規表現は、テンプレートリテラルの中で二重バックスラッシュ（`\\d` の形）で書く。単一バックスラッシュだと評価時に消えて一致しなくなる（作業Cで実際に踏んだ）
+  - 承認コンソールのカウントダウン文（`.countdown-chip`）は全角コロン・全角数字のことがある。数字を読む前に半角へ寄せる
+  - 承認セッション（`persist:approval`）にも権限ハンドラと消音が要る（`main.js` の `setupMediaPermissions` / `setupGuestContents`）。コンソール自身の Web 通知と通知音が、MuseDisplay の通知・音として出てしまうため
   - 通知音の一覧：`renderer/notification-sounds.js`（メイン画面と設定で共有）
 - **画面に出す文言を足したら**、`t('日本語')` で包み、`renderer/i18n.js` の `EN` に英訳を足す。差し込みは `t('あと{n}秒', { n })` の形にし、日本語と英語で `{…}` をそろえる。HTML の固定文言は `applyDom()` が訳すので、`EN` に足すだけでよい
   - WebView に差し込むスクリプトの中では `t()` は使えない（WebView には無い）。`npm run check` が見つける
