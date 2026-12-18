@@ -1096,14 +1096,6 @@ function positionVoiceOverlay(rect) {
     taskBtn.style.top = (micTop + off(taskBtn).y) + 'px';
     taskBtn.hidden = count === 0;
   }
-  const handoffBtn = document.getElementById('btn-muse-handoff-overlay');
-  if (handoffBtn) {
-    // 連携タスクのピルと同じ左端で、ボタン列の1段上に出す（横に並べると画面外へはみ出す）
-    const count = window.__museHandoffCount || 0;
-    handoffBtn.style.left = Math.round(Math.max(4, micLeft - 126 - 196 + off(handoffBtn).x)) + 'px';
-    handoffBtn.style.top = Math.round(Math.max(4, micTop - 34 + off(handoffBtn).y)) + 'px';
-    handoffBtn.hidden = count === 0;
-  }
   const tidyBtn = document.getElementById('btn-tidy-overlay');
   if (tidyBtn) {
     // 整頓ボタンは承認ボタンの左隣
@@ -1122,6 +1114,19 @@ function positionVoiceOverlay(rect) {
     saveLayoutBtn.style.left = Math.round(Math.max(4, tidyLeft - 42 + off(saveLayoutBtn).x)) + 'px';
     saveLayoutBtn.style.top = Math.round(tidyTop + off(saveLayoutBtn).y) + 'px';
     saveLayoutBtn.hidden = false;
+  }
+  const handoffBtn = document.getElementById('btn-muse-handoff-overlay');
+  if (handoffBtn) {
+    // 🧩（ボタン列の左端）の今の位置を基準に、その1段上へ左端をそろえて出し、
+    // 掴んで動かした分を足す（💾 と同じ決め方。固定位置を基準にすると、
+    // 窓が狭いとき画面の左端に寄り、ボタン列から離れてしまう）
+    const count = window.__museHandoffCount || 0;
+    const rowLeft = tidyBtn && tidyBtn.style.left ? parseFloat(tidyBtn.style.left) : micLeft - 84;
+    const rowTop = tidyBtn && tidyBtn.style.top ? parseFloat(tidyBtn.style.top) : micTop;
+    const maxLeft = Math.max(4, chatWebview.clientWidth - (handoffBtn.offsetWidth || 200) - 4);
+    handoffBtn.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(handoffBtn).x))) + 'px';
+    handoffBtn.style.top = Math.round(Math.max(4, rowTop - 34 + off(handoffBtn).y)) + 'px';
+    handoffBtn.hidden = count === 0;
   }
   const stopBtn = document.getElementById('btn-speech-stop-overlay');
   if (stopBtn) {
@@ -3926,10 +3931,29 @@ if (window.museDisplay.onMuseHandoffNew) window.museDisplay.onMuseHandoffNew((h)
   playApprovalSound();
   enqueueSpeech(t('Muse に知らせる逆引き継ぎがあります：{title}', { title: h && h.title ? String(h.title) : '' }));
 });
-if (museHandoffBtn) museHandoffBtn.addEventListener('click', async () => {
+// ダブルクリック（位置を元に戻す操作）や、入れている最中の連打では入れない。
+// 入れると、同じ一言が入力欄に何度も重なって入る（実機で確認、2026-12-18）。
+// そのため押してから少し待ち、ダブルクリックだったら取りやめる。
+let museHandoffInserting = false;
+let museHandoffClickTimer = null;
+async function insertNextMuseHandoff() {
+  if (museHandoffInserting) return;
   const h = nextMuseHandoff();
   if (!h) return;
-  museHandoffInserted.add(h.task_id);
-  renderMuseHandoffBtn();
-  await insertTextToChat({ text: museHandoffMessage(h), quote: false, spacing: false, autoSend: museHandoffAutoSend() });
-});
+  museHandoffInserting = true;
+  try {
+    museHandoffInserted.add(h.task_id);
+    renderMuseHandoffBtn();
+    await insertTextToChat({ text: museHandoffMessage(h), quote: false, spacing: false, autoSend: museHandoffAutoSend() });
+  } finally {
+    museHandoffInserting = false;
+  }
+}
+if (museHandoffBtn) {
+  museHandoffBtn.addEventListener('click', (e) => {
+    clearTimeout(museHandoffClickTimer);
+    if (e.detail > 1) return;
+    museHandoffClickTimer = setTimeout(() => { insertNextMuseHandoff().catch(() => {}); }, 350);
+  });
+  museHandoffBtn.addEventListener('dblclick', () => { clearTimeout(museHandoffClickTimer); });
+}
