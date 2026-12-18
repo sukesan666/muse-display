@@ -21,10 +21,10 @@ body[data-mode="off"] { --c: #6b7280; }
   padding: 10px 12px 10px; border-radius: 16px; background: rgba(17, 24, 39, .97); color: #f9fafb;
   border: 2px solid var(--c); box-shadow: 0 6px 20px rgba(0,0,0,.35);
   opacity: .9; transition: opacity .15s, border-color .2s;
-  -webkit-app-region: drag; cursor: move; }
+  cursor: move; }
 body.hover #card, body[data-mode="approval"] #card, body[data-mode="countdown"] #card { opacity: 1; }
 
-#head { display: flex; align-items: center; gap: 8px; -webkit-app-region: drag; cursor: move; min-height: 26px; }
+#head { display: flex; align-items: center; gap: 8px; cursor: move; min-height: 26px; }
 #label { flex: 1; font-size: 14px; font-weight: 700; color: var(--c); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #ring { width: 26px; height: 26px; flex: none; display: none; }
 body[data-mode="countdown"] #ring { display: block; }
@@ -52,7 +52,7 @@ body[data-mode="countdown"] #cancel { display: block; background: #b45309; }
 /* 小さな点 */
 #dot { display: none; position: absolute; inset: 8px; border-radius: 50%; background: rgba(17,24,39,.85);
   border: 3px solid var(--c); align-items: center; justify-content: center; font-size: 20px;
-  -webkit-app-region: drag; cursor: move; opacity: .7; }
+  cursor: move; opacity: .7; }
 body.collapsed #card { display: none; }
 body.collapsed #dot { display: flex; }
 body.collapsed.hover #dot { opacity: 1; }
@@ -144,6 +144,30 @@ for (const id of ['card', 'dot']) {
   el.addEventListener('mouseenter', () => setHover(true));
   el.addEventListener('mouseleave', () => setHover(false));
 }
+
+// 掴んで移動：カード／点のどこを掴んでも、ポインタの動きに合わせて窓を動かす
+let bubbleDrag = null;
+for (const el of [document.getElementById('card'), document.getElementById('dot')]) {
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    if (e.target.closest('#buttons')) return;
+    bubbleDrag = { lx: e.screenX, ly: e.screenY };
+    setHover(true);
+  });
+}
+window.addEventListener('pointermove', (e) => {
+  if (!bubbleDrag) return;
+  const dx = e.screenX - bubbleDrag.lx;
+  const dy = e.screenY - bubbleDrag.ly;
+  bubbleDrag.lx = e.screenX;
+  bubbleDrag.ly = e.screenY;
+  if (api.bubbleMoveBy) api.bubbleMoveBy(dx, dy);
+});
+window.addEventListener('pointerup', () => {
+  if (!bubbleDrag) return;
+  bubbleDrag = null;
+  if (api.bubbleDragEnd) api.bubbleDragEnd();
+});
 
 document.getElementById('send').addEventListener('click', () => api.bubbleAction && api.bubbleAction('send'));
 document.getElementById('clear').addEventListener('click', () => api.bubbleAction && api.bubbleAction('clear'));

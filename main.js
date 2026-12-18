@@ -2411,6 +2411,19 @@ app.whenReady().then(() => {
     }
     return true;
   });
+  ipcMain.handle('bubble:move-by', (_event, dx, dy) => {
+    if (!bubbleWindow || bubbleWindow.isDestroyed()) return false;
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return false;
+    const b = bubbleWindow.getBounds();
+    bubbleSuppressMove = true;
+    bubbleWindow.setPosition(b.x + Math.round(dx), b.y + Math.round(dy));
+    setTimeout(() => { bubbleSuppressMove = false; }, 100);
+    return true;
+  });
+  ipcMain.handle('bubble:drag-end', () => {
+    onBubbleMoved();
+    return true;
+  });
   ipcMain.handle('bubble:action', (_event, name) => {
     if (!['send', 'clear', 'cancel'].includes(name)) return false;
     if (win && !win.isDestroyed()) win.webContents.send('bubble:action', name);

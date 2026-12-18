@@ -42,6 +42,8 @@ contextBridge.exposeInMainWorld('museDisplay', {
   setBubbleCollapsed: (collapsed) => ipcRenderer.invoke('bubble:set-collapsed', collapsed),
   setBubbleIgnoreMouse: (ignore) => ipcRenderer.invoke('bubble:set-ignore-mouse', ignore),
   bubbleAction: (name) => ipcRenderer.invoke('bubble:action', name),
+  bubbleMoveBy: (dx, dy) => ipcRenderer.invoke('bubble:move-by', dx, dy),
+  bubbleDragEnd: () => ipcRenderer.invoke('bubble:drag-end'),
   onBubbleAction: (cb) => ipcRenderer.on('bubble:action', (_event, name) => cb(name)),
   bubbleReturn: () => ipcRenderer.invoke('bubble:return'),
   onBubbleReturn: (cb) => ipcRenderer.on('bubble:return', () => cb()),
