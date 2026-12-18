@@ -763,7 +763,14 @@ async function openMuseLinkApp() {
 }
 
 function focusWindow() {
-  if (!win || win.isDestroyed()) return;
+  // メインウィンドウが閉じられていても、承認フロートなど他のウィンドウが残って
+  // いるとアプリは終わらない。その状態でトレイ・二重起動・通知から呼ばれたら
+  // メインウィンドウを作り直す（何もしないと二度と出せなくなる）
+  if (!win || win.isDestroyed()) {
+    if (!app.isReady() || isQuitting) return;
+    createWindow();
+    return;
+  }
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
@@ -1675,6 +1682,9 @@ function createWindow() {
     win = null;
     if (settingsWin && !settingsWin.isDestroyed()) settingsWin.close();
     if (approvalFloatWin && !approvalFloatWin.isDestroyed()) approvalFloatWin.close();
+    // 吹き出しはメイン画面の状態を映すだけなので一緒に閉じる。隠れた吹き出しが
+    // 残ると、全ウィンドウが閉じたことにならずアプリが終わらない
+    if (bubbleWindow && !bubbleWindow.isDestroyed()) bubbleWindow.close();
   });
 }
 
