@@ -1504,9 +1504,13 @@ function setIconMode(enabled) {
   if (win.isMinimized()) win.restore();
   if (next) {
     chatMaximized = win.isMaximized();
-    if (chatMaximized) win.unmaximize();
     chatBounds = win.getNormalBounds();
     iconMode = true;
+    // 先に隠してから最大化解除と縮小をする。見えたまま大きさを変えると、
+    // 最大化解除の瞬間に標準のタイトルバーが名残のように出ることがある
+    // （ユーザー指摘 2026-12-18）
+    win.hide();
+    if (chatMaximized) win.unmaximize();
     const target = { ...(iconBounds || { x: chatBounds.x, y: chatBounds.y, width: 340, height: 460 }) };
     try {
       const area = screen.getDisplayMatching(chatBounds).workArea;
@@ -1517,19 +1521,19 @@ function setIconMode(enabled) {
     } catch { /* 画面情報が取れなければそのまま使う */ }
     win.setMinimumSize(ICON_MIN_WIDTH, ICON_MIN_HEIGHT);
     win.setBounds(target);
-    // ミニモードではメインウィンドウ自体を隠し、吹き出しだけ残す
-    setTimeout(() => { if (win && !win.isDestroyed() && iconMode) win.hide(); }, 400);
+    // メインウィンドウは上で隠し済み。ミニモードでは吹き出しだけ残す
     updateBubbleVisibility();
   } else {
     iconBounds = win.getNormalBounds();
     iconMode = false;
     updateBubbleVisibility();
-    win.show();
     win.setMinimumSize(CHAT_MIN_WIDTH, CHAT_MIN_HEIGHT);
     const restore = { ...(chatBounds || {}) };
     if (!restore.width || restore.width < CHAT_MIN_WIDTH) restore.width = 760;
     if (!restore.height || restore.height < CHAT_MIN_HEIGHT) restore.height = 860;
+    // 大きさを戻してから見せる（ミニサイズのまま一瞬見せない）
     win.setBounds(restore);
+    win.show();
     chatBounds = restore;
     // setBounds直後はgetNormalBoundsが旧サイズを返すことがあり、保存で
     // chatBoundsが小さいサイズに上書きされる。少し待ってもう一度当てる。
