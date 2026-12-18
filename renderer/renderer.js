@@ -3760,9 +3760,76 @@ if (clearInputBtn) clearInputBtn.addEventListener('click', async () => {
 });
 
 const tidyOverlayBtn = document.getElementById('btn-tidy-overlay');
-if (tidyOverlayBtn) tidyOverlayBtn.addEventListener('click', () => {
+if (tidyOverlayBtn) tidyOverlayBtn.addEventListener('click', async () => {
+  // まず💾で記憶した並びに戻す
   window.__overlayOffsets = JSON.parse(JSON.stringify(window.__defaultOverlayLayout()));
   try { localStorage.setItem('overlayOffsets', JSON.stringify(window.__overlayOffsets)); } catch { /* 続行 */ }
+  if (typeof reportChatInputLayout === 'function') {
+    try { await reportChatInputLayout(); } catch { /* 続行 */ }
+  }
+  // 記憶した場所を元に、見た目をそろえる（連携タスク tsk_cmJ2rO8xRjD7）：
+  // ・縦の位置がほぼ同じ（12px以内）ボタンは、同じ高さにそろえる
+  // ・横に並んだボタンは、前のボタンの幅＋6pxで等間隔に並べ直す
+  // ・重なっているボタンは、その等間隔化で重ならないようにずれる
+  const keyOf = (el) => el.id || el.dataset.target;
+  const els = [
+    document.getElementById('btn-approval-overlay'),
+    document.getElementById('btn-tidy-overlay'),
+    document.getElementById('btn-memorize-layout-overlay'),
+    document.getElementById('btn-voice-input-overlay'),
+    document.getElementById('btn-speech-stop-overlay'),
+    document.getElementById('btn-task-approval-overlay'),
+    ...document.querySelectorAll('.overlay-btn'),
+  ].filter((el) => el && !el.hidden && el.style.left && el.style.top);
+  const items = els.map((el) => ({
+    el,
+    key: keyOf(el),
+    left: parseFloat(el.style.left),
+    top: parseFloat(el.style.top),
+    width: el.offsetWidth || 36,
+  })).filter((it) => it.key && Number.isFinite(it.left) && Number.isFinite(it.top));
+  items.sort((a, b) => a.top - b.top || a.left - b.left);
+  const rows = [];
+  for (const it of items) {
+    const row = rows.find((r) => Math.abs(r.top - it.top) <= 12);
+    if (row) {
+      row.items.push(it);
+      row.top = row.items.reduce((s, x) => s + x.top, 0) / row.items.length;
+    } else {
+      rows.push({ top: it.top, items: [it] });
+    }
+  }
+  const target = new Map();
+  for (const row of rows) {
+    row.items.sort((a, b) => a.left - b.left);
+    let nextLeft = row.items[0].left;
+    for (const it of row.items) {
+      target.set(it.key, { left: Math.round(nextLeft), top: Math.round(row.top) });
+      nextLeft += it.width + 6;
+    }
+  }
+  // 目標の絶対位置を、ずらし量（基準＋ずらし量＝絶対位置）に直して保存する
+  const offsets = window.__overlayOffsets || {};
+  const tidyTarget = target.get('btn-tidy-overlay');
+  for (const it of items) {
+    const t = target.get(it.key);
+    if (!t) continue;
+    if (it.key === 'btn-memorize-layout-overlay' && tidyTarget) {
+      // 💾の基準は「🧩の新しい位置の左隣」。基準ごと動くので、目標の絶対位置から引き直す
+      offsets[it.key] = {
+        x: Math.round(t.left - (tidyTarget.left - 42)),
+        y: Math.round(t.top - tidyTarget.top),
+      };
+    } else {
+      const cur = offsets[it.key] || { x: 0, y: 0 };
+      offsets[it.key] = {
+        x: Math.round(cur.x + (t.left - it.left)),
+        y: Math.round(cur.y + (t.top - it.top)),
+      };
+    }
+  }
+  window.__overlayOffsets = offsets;
+  try { localStorage.setItem('overlayOffsets', JSON.stringify(offsets)); } catch { /* 続行 */ }
   if (typeof reportChatInputLayout === 'function') reportChatInputLayout().catch(() => {});
 });
 
