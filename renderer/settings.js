@@ -183,6 +183,18 @@ fontCustomInput.addEventListener('input', () => {
   notifyChanged();
 });
 
+// ---- 入力文タブ：「Muse に知らせる」でそのまま送信する ----
+const museHandoffAutoSendInput = $('muse-handoff-auto-send');
+function renderMuseHandoffAutoSend() {
+  // 既定はオフ（入力欄に入れるだけ）。オンのときだけ '1' を保存する
+  museHandoffAutoSendInput.checked = localStorage.getItem('museDisplayMuseHandoffAutoSend') === '1';
+}
+museHandoffAutoSendInput.addEventListener('change', () => {
+  localStorage.setItem('museDisplayMuseHandoffAutoSend', museHandoffAutoSendInput.checked ? '1' : '0');
+  notifyChanged();
+});
+renderMuseHandoffAutoSend();
+
 // ---- 表示タブ：右上の「招待」を消す ----
 const hideChatInviteInput = $('hide-chat-invite');
 function renderHideChatInvite() {

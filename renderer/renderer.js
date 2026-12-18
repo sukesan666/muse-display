@@ -1096,6 +1096,14 @@ function positionVoiceOverlay(rect) {
     taskBtn.style.top = (micTop + off(taskBtn).y) + 'px';
     taskBtn.hidden = count === 0;
   }
+  const handoffBtn = document.getElementById('btn-muse-handoff-overlay');
+  if (handoffBtn) {
+    // 連携タスクのピルと同じ左端で、ボタン列の1段上に出す（横に並べると画面外へはみ出す）
+    const count = window.__museHandoffCount || 0;
+    handoffBtn.style.left = Math.round(Math.max(4, micLeft - 126 - 196 + off(handoffBtn).x)) + 'px';
+    handoffBtn.style.top = Math.round(Math.max(4, micTop - 34 + off(handoffBtn).y)) + 'px';
+    handoffBtn.hidden = count === 0;
+  }
   const tidyBtn = document.getElementById('btn-tidy-overlay');
   if (tidyBtn) {
     // 整頓ボタンは承認ボタンの左隣
@@ -2534,7 +2542,7 @@ window.__defaultOverlayLayout = () => {
 };
 (() => {
   let drag = null;
-  const selector = '#btn-voice-input-overlay, #btn-approval-overlay, #btn-speech-stop-overlay, #btn-tidy-overlay, #btn-task-approval-overlay, #btn-memorize-layout-overlay, .overlay-btn';
+  const selector = '#btn-voice-input-overlay, #btn-approval-overlay, #btn-speech-stop-overlay, #btn-tidy-overlay, #btn-task-approval-overlay, #btn-muse-handoff-overlay, #btn-memorize-layout-overlay, .overlay-btn';
   document.querySelectorAll(selector).forEach((el) => {
     const key = el.id || el.dataset.target;
     el.style.cursor = 'grab';
@@ -3779,6 +3787,7 @@ if (tidyOverlayBtn) tidyOverlayBtn.addEventListener('click', async () => {
     document.getElementById('btn-voice-input-overlay'),
     document.getElementById('btn-speech-stop-overlay'),
     document.getElementById('btn-task-approval-overlay'),
+    document.getElementById('btn-muse-handoff-overlay'),
     ...document.querySelectorAll('.overlay-btn'),
   ].filter((el) => el && !el.hidden && el.style.left && el.style.top);
   const items = els.map((el) => ({
@@ -3877,4 +3886,50 @@ if (window.museDisplay.onTaskApprovalNew) window.museDisplay.onTaskApprovalNew((
     ? t('逆引き継ぎの確認待ち：{title}', { title })
     : t('連携タスクの確認待ち：{title}', { title });
   enqueueSpeech(text);
+});
+
+// ---- 逆引き継ぎを Muse に知らせる ----
+// MuseLink の承認コンソールで送信を承認した逆引き継ぎは、Muse が受け取るまで
+// awaiting_muse_handoffs に残る。Muse は話しかけられないと動けないため、
+// 押すと一言をチャット入力欄に入れるピルを出す。受領されて一覧から消えたら消す。
+let museHandoffs = [];
+const museHandoffInserted = new Set(); // このピルで一度入れた task_id（複数あるとき次のものを入れる）
+const museHandoffBtn = document.getElementById('btn-muse-handoff-overlay');
+function museHandoffMessage(h) {
+  return t('MuseLink に逆引き継ぎ「{title}」（task_id: {task_id}）が届いています。GET /agent/v1/agent-tasks/{task_id} で本文を読んで対応し、終わったら POST /agent/v1/agent-tasks/{task_id}/muse-result で結果を返してください。',
+    { title: h.title, task_id: h.task_id });
+}
+function museHandoffAutoSend() {
+  return localStorage.getItem('museDisplayMuseHandoffAutoSend') === '1';
+}
+function nextMuseHandoff() {
+  return museHandoffs.find((h) => !museHandoffInserted.has(h.task_id)) || museHandoffs[0] || null;
+}
+function renderMuseHandoffBtn() {
+  if (!museHandoffBtn) return;
+  window.__museHandoffCount = museHandoffs.length;
+  museHandoffBtn.hidden = museHandoffs.length === 0;
+  if (!museHandoffs.length) return;
+  const next = nextMuseHandoff();
+  museHandoffBtn.textContent = museHandoffs.length === 1
+    ? t('📣 Muse に知らせる：{title}', { title: next.title })
+    : t('📣 Muse に知らせる {n}件', { n: museHandoffs.length });
+  museHandoffBtn.title = t('Muse に送る一言をチャット入力欄に入れる') + '\n' + next.title;
+}
+if (window.museDisplay.onMuseHandoffState) window.museDisplay.onMuseHandoffState((list) => {
+  museHandoffs = Array.isArray(list) ? list.filter((h) => h && h.task_id) : [];
+  const ids = new Set(museHandoffs.map((h) => h.task_id));
+  for (const id of [...museHandoffInserted]) if (!ids.has(id)) museHandoffInserted.delete(id);
+  renderMuseHandoffBtn();
+});
+if (window.museDisplay.onMuseHandoffNew) window.museDisplay.onMuseHandoffNew((h) => {
+  playApprovalSound();
+  enqueueSpeech(t('Muse に知らせる逆引き継ぎがあります：{title}', { title: h && h.title ? String(h.title) : '' }));
+});
+if (museHandoffBtn) museHandoffBtn.addEventListener('click', async () => {
+  const h = nextMuseHandoff();
+  if (!h) return;
+  museHandoffInserted.add(h.task_id);
+  renderMuseHandoffBtn();
+  await insertTextToChat({ text: museHandoffMessage(h), quote: false, spacing: false, autoSend: museHandoffAutoSend() });
 });

@@ -940,6 +940,24 @@ function extractTaskPendingFromState(data) {
       direction: item.direction === 'agent_to_muse' ? 'agent_to_muse' : 'muse_to_agent',
     }));
 }
+// 逆引き継ぎで「送信承認済み・Muse の受領待ち」のタスク（MuseLink の
+// awaiting_muse_handoffs。approved かつ awaiting_muse_ack の agent_to_muse、
+// archived は除外、created_at 順）。Muse は話しかけられないと動けないため、
+// 画面に「Muse に知らせる」を出して一言を入力欄へ入れられるようにする。
+// このフィールドが無い古い MuseLink では空として扱い、何も出さない。
+function extractAwaitingMuseHandoffs(data) {
+  if (!data || typeof data !== 'object' || !Array.isArray(data.awaiting_muse_handoffs)) return [];
+  return data.awaiting_muse_handoffs.filter((item) => item && typeof item === 'object' && item.task_id)
+    .map((item) => ({
+      task_id: String(item.task_id),
+      title: String(item.title || ''),
+      token_label: String(item.token_label || ''),
+      created_at: String(item.created_at || ''),
+    }));
+}
+// task_id -> 続けて一覧に無かった回数。知らせ（音・読み上げ）は task_id ごとに1回だけ。
+// 一覧が一時的に欠けて見えても再度知らせないよう、30回（約30秒）続けて無いときだけ忘れる。
+const museHandoffSeen = new Map();
 let taskApprovalNotifiedIds = new Map(); // task_id -> 知らせた時刻。一時的に一覧から消えてもすぐ消さない
 let taskApprovalAbsentScans = 0;
 function showTaskApprovalNotification(task) {
@@ -1053,6 +1071,21 @@ async function pollApprovalApi() {
       if (!taskIds.has(id) && Date.now() - at > 20 * 60 * 1000) taskApprovalNotifiedIds.delete(id);
     }
     if (win && !win.isDestroyed()) win.webContents.send('task-approval:state', taskList);
+    const handoffs = extractAwaitingMuseHandoffs(data);
+    const handoffIds = new Set(handoffs.map((h) => h.task_id));
+    for (const h of handoffs) {
+      if (!museHandoffSeen.has(h.task_id) && win && !win.isDestroyed()) {
+        win.webContents.send('muse-handoff:new', h);
+      }
+      museHandoffSeen.set(h.task_id, 0);
+    }
+    for (const [id, absent] of [...museHandoffSeen]) {
+      if (handoffIds.has(id)) continue;
+      if (absent + 1 >= 30) museHandoffSeen.delete(id);
+      else museHandoffSeen.set(id, absent + 1);
+    }
+    // 表示は今の一覧どおり（受領されて消えたら、すぐ表示も消す）
+    if (win && !win.isDestroyed()) win.webContents.send('muse-handoff:state', handoffs);
     approvalApiPendingCount = count;
     if (count > 0) approvalApiAbsentScans = 0;
     else approvalApiAbsentScans += 1;
