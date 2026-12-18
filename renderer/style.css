@@ -163,13 +163,6 @@ body.icon-mode #btn-tidy-overlay { display: none; }
 .overlay-btn[hidden] { display: none; }
 .overlay-btn.active { border-color: #38bdf8; background: #0c4a6e; }
 body.icon-mode .overlay-btn { display: none; }
-#icon-mode-transcript {
-  max-width: 92%; margin: 6px auto; padding: 8px 12px;
-  border-radius: 12px; background: rgba(17, 24, 39, 0.92); color: #f9fafb;
-  font-size: 20px; font-weight: 700; line-height: 1.4; text-align: center;
-  word-break: break-word;
-}
-#icon-mode-transcript:empty { display: none; }
 /* ミニ（アイコンだけ）モードでは音声レベル表示は出さない（吹き出しに出る） */
 body.icon-mode #voice-input-interim { display: none !important; }
 #btn-task-approval-overlay { position: absolute; z-index: 60; background: #7c2d12; color: #ffedd5;
@@ -283,86 +276,8 @@ body.icon-mode #voice-input-interim { display: none !important; }
    背景はアイコン画像の紺色に合わせる。ドラッグで移動できる。 */
 #btn-icon-mode img { width: 42px; height: 42px; border-radius: 10px; display: block; margin: auto; }
 #btn-icon-mode img, .overlay-btn[data-target="btn-icon-mode"] img { -webkit-user-drag: none; }
-#icon-mode {
-  -webkit-app-region: drag;
-  position: absolute; inset: 0; z-index: 30;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: clamp(4px, 2.5vh, 10px); padding: clamp(8px, 4vh, 18px) clamp(8px, 5vw, 16px);
-  background: #0a2a5e; color: #e5e7eb;
-  user-select: none; text-align: center;
-}
-#icon-mode[hidden] { display: none; }
 body.icon-mode #window-buttons, body.icon-mode #folder-dropdown { display: none; }
-/* ミューズ君の動き。絵は一切変えず、後付けのキーボードや手も重ねない。
-   アイコン画像そのものが、パソコンをカタカタ打っているように小刻みに
-   上下・左右へ揺れる。外側（figure）はゆっくり浮遊し、足元の影は
-   浮き具合に合わせて伸縮する。 */
-#icon-mode-figure {
-  position: relative;
-  display: flex; flex-direction: column; align-items: center;
-  width: min(78vw, 320px);
-  animation: muse-float 3.4s ease-in-out infinite;
-  will-change: transform;
-}
-#icon-mode-image, #icon-mode-video {
-  width: 100%; height: auto; max-height: 46vh;
-  object-fit: contain; border-radius: 28px;
-  pointer-events: none;
-}
-#icon-mode-video { background: #fff; }
-#icon-mode-video[hidden], #icon-mode-image[hidden] { display: none; }
-#icon-mode-image {
-  transform-origin: 50% 85%;
-  animation: muse-icon-type 0.84s ease-in-out infinite;
-}
 
-#icon-mode-shadow {
-  width: 46%; height: 14px; margin-top: 10px;
-  border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(2, 6, 23, 0.55), rgba(2, 6, 23, 0) 70%);
-  animation: muse-shadow 3.4s ease-in-out infinite;
-  will-change: transform, opacity;
-}
-@keyframes muse-float {
-  0%, 100% { transform: translateY(0) rotate(-1.1deg); }
-  50% { transform: translateY(-11px) rotate(1.1deg); }
-}
-@keyframes muse-shadow {
-  0%, 100% { transform: scaleX(1); opacity: 0.9; }
-  50% { transform: scaleX(0.78); opacity: 0.55; }
-}
-/* 絵そのものの打鍵っぽい動き。左右交互に小さく傾きながら上下し、
-   ときどき縦に少し潰れる。絵の内容は変えない。 */
-@keyframes muse-icon-type {
-  0%, 100% { transform: translate(0, 0) rotate(-1.4deg) scale(1, 1); }
-  18% { transform: translate(-2px, 3px) rotate(0.6deg) scale(1.008, 0.988); }
-  36% { transform: translate(1px, -3px) rotate(1.4deg) scale(1, 1.004); }
-  54% { transform: translate(2px, 3px) rotate(-0.6deg) scale(1.008, 0.988); }
-  72% { transform: translate(-1px, -2px) rotate(-1.2deg) scale(1, 1.003); }
-  88% { transform: translate(0, 1px) rotate(0.8deg) scale(1.004, 0.994); }
-}
-/* 状態で動きの速さを変える。作業中は少し速く、承認待ちは呼びかけるように
-   揺れを大きく、エラー時は止める */
-#icon-mode[data-state="working"] #icon-mode-figure,
-#icon-mode[data-state="working"] #icon-mode-shadow { animation-duration: 2.1s; }
-#icon-mode[data-state="working"] #icon-mode-image { animation-duration: 0.48s; }
-#icon-mode[data-state="waiting_approval"] #icon-mode-figure { animation: muse-float-call 1.7s ease-in-out infinite; }
-#icon-mode[data-state="waiting_approval"] #icon-mode-shadow { animation-duration: 1.7s; }
-@keyframes muse-float-call {
-  0%, 100% { transform: translateY(0) rotate(-2.4deg); }
-  50% { transform: translateY(-8px) rotate(2.4deg); }
-}
-#icon-mode[data-state="error"] #icon-mode-figure,
-#icon-mode[data-state="error"] #icon-mode-image,
-#icon-mode[data-state="error"] #icon-mode-shadow { animation: none; }
-@media (prefers-reduced-motion: reduce) {
-  #icon-mode-figure, #icon-mode-image, #icon-mode-shadow { animation: none; }
-}
-#icon-mode-state { font-size: clamp(15px, 8vw, 28px); font-weight: 800; line-height: 1.2; }
-#icon-mode-message {
-  font-size: clamp(11px, 5vw, 19px); line-height: 1.45; color: #dbeafe;
-  overflow-wrap: anywhere; white-space: pre-wrap;
-}
 #btn-icon-mode-exit {
   -webkit-app-region: no-drag;
   margin-top: 4px; padding: clamp(4px, 2vh, 8px) clamp(10px, 5vw, 16px);

@@ -73,21 +73,6 @@
     <span id="voice-input-interim-text"></span>
     <div id="voice-input-meter" hidden aria-hidden="true"><div id="voice-input-meter-bar"></div></div>
   </div>
-  <!-- アイコンだけのモード。手元用の打鍵動画（assets/icon-typing.mp4、
-       公開リポジトリには含めない）をループ再生し、無ければアイコン画像を出す。
-       status.json の状況説明を一緒に出す。チャットWebViewは裏で生かしたまま
-       なので、承認検知・読み上げ・通知はそのまま動く。 -->
-  <div id="icon-mode" hidden>
-    <div id="icon-mode-figure">
-      <video id="icon-mode-video" src="../assets/icon-typing.mp4" poster="../assets/icon.png" muted loop playsinline preload="auto" aria-label="パソコンを打つミューズ君"></video>
-      <img id="icon-mode-image" src="../assets/icon.png" alt="ミューズ君" hidden>
-      <div id="icon-mode-shadow" aria-hidden="true"></div>
-    </div>
-    <div id="icon-mode-transcript"></div>
-    <div id="icon-mode-state">待機中</div>
-    <div id="icon-mode-message"></div>
-    <button id="btn-icon-mode-exit" title="チャット表示に戻る">💬 チャットに戻る</button>
-  </div>
 </main>
 <audio id="approval-sound" src="../assets/approval.wav" preload="auto"></audio>
 <script src="i18n.js"></script>

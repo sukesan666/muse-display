@@ -25,14 +25,8 @@ const approvalSound = document.getElementById('approval-sound');
 const settingsBtn = document.getElementById('btn-settings');
 const foldersBtn = document.getElementById('btn-folders');
 const folderDropdown = document.getElementById('folder-dropdown');
-const iconModeEl = document.getElementById('icon-mode');
-const iconModeStateEl = document.getElementById('icon-mode-state');
-const iconModeMessageEl = document.getElementById('icon-mode-message');
 const iconModeBtn = document.getElementById('btn-icon-mode');
-const iconModeExitBtn = document.getElementById('btn-icon-mode-exit');
-const iconModeVideoEl = document.getElementById('icon-mode-video');
 const windowButtonsEl = document.getElementById('window-buttons');
-const iconModeImageEl = document.getElementById('icon-mode-image');
 
 // ---- 承認音（同梱の音声ファイル） ----
 let soundMuted = localStorage.getItem('museDisplaySoundMuted') === '1';
@@ -824,20 +818,7 @@ let fileStatus = null; // status.json の内容
 // アイコンだけのモード（ミューズ君の絵＋状況説明）。モードの保存と
 // ウィンドウの縮小・復元はメインプロセス側。ここでは表示だけ切り替える。
 let iconMode = false;
-// 打鍵動画は手元用ファイル（公開版には無い）。読めなければアイコン画像に戻す
-let iconModeVideoOk = true;
-function showIconModeFallback() {
-  iconModeVideoOk = false;
-  iconModeVideoEl.hidden = true;
-  iconModeImageEl.hidden = false;
-}
-iconModeVideoEl.addEventListener('error', showIconModeFallback, true);
 function renderIconMode() {
-  iconModeEl.hidden = !iconMode;
-  if (iconModeVideoOk) {
-    if (iconMode) iconModeVideoEl.play().catch(() => {});
-    else iconModeVideoEl.pause();
-  }
   document.body.classList.toggle('icon-mode', iconMode);
   // ミニモードでは裏のチャットを縮小表示にして、入力欄が画面内に収まるようにする
   // （収まらないと音声入力の文字を入れられない）
@@ -868,18 +849,7 @@ async function setIconMode(enabled) {
   if (typeof pushBubbleState === 'function') pushBubbleState(true);
 }
 iconModeBtn.addEventListener('click', () => setIconMode(true));
-iconModeExitBtn.addEventListener('click', () => setIconMode(false));
 if (window.museDisplay.onBubbleReturn) window.museDisplay.onBubbleReturn(() => setIconMode(false));
-iconModeEl.addEventListener('dblclick', (event) => {
-  if (event.target !== iconModeExitBtn) setIconMode(false);
-});
-function renderIconModeStatus(state, message) {
-  // 承認待ちを検知している間は、status.json よりそちらを優先して出す
-  const shownState = approvalPending ? 'waiting_approval' : state;
-  iconModeEl.dataset.state = shownState; // 動きの速さ・揺れをCSS側で切り替える
-  iconModeStateEl.textContent = t(LABELS[shownState] || LABELS.idle);
-  iconModeMessageEl.textContent = message || '';
-}
 let approvalPending = false; // 承認コンソール側で検知した承認待ち
 let statusBaselineDone = false;
 let lastStatusSignature = '';
@@ -891,12 +861,10 @@ async function refreshStatus() {
     return; // 状態取得失敗で壊さない
   }
   if (!fileStatus) {
-    renderIconModeStatus('idle', '');
     return;
   }
   const state = LABELS[fileStatus.state] ? fileStatus.state : 'idle';
   const message = fileStatus.message || '';
-  renderIconModeStatus(state, message);
   const signature = state + '|' + message;
   if (!statusBaselineDone) {
     statusBaselineDone = true;
@@ -1254,10 +1222,6 @@ async function detectApprovalInner() {
   }
   approvalPending = pending;
   approvalBadge.hidden = !pending;
-  renderIconModeStatus(
-    fileStatus && LABELS[fileStatus.state] ? fileStatus.state : 'idle',
-    (fileStatus && fileStatus.message) || ''
-  );
   if (!pending) {
     // 遷移時だけでなく毎回知らせる。メインプロセス側の抑止や
     // 定期出し直しが、見逃した遷移で残ったままにならないようにする。
@@ -2026,8 +1990,6 @@ function showVoiceInputInterim(text, stickyMs = 0, isTranscript = false) {
   voiceInputInterimEl.hidden = false;
   if (voiceInputInterimTextEl) voiceInputInterimTextEl.textContent = text;
   else voiceInputInterimEl.textContent = text;
-  const transcriptEl = document.getElementById('icon-mode-transcript');
-  if (transcriptEl) transcriptEl.textContent = text;
   // 吹き出しには、聞き取った文だけを出す（状態の文言は吹き出しの見出しが出す）
   if (isTranscript) {
     bubbleTranscript = text.replace(/^🎤 /, '');
