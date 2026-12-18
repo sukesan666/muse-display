@@ -20,7 +20,8 @@ body[data-mode="off"] { --c: #6b7280; }
 #card { position: absolute; inset: 6px; display: flex; flex-direction: column; gap: 8px;
   padding: 10px 12px 10px; border-radius: 16px; background: rgba(17, 24, 39, .97); color: #f9fafb;
   border: 2px solid var(--c); box-shadow: 0 6px 20px rgba(0,0,0,.35);
-  opacity: .9; transition: opacity .15s, border-color .2s; }
+  opacity: .9; transition: opacity .15s, border-color .2s;
+  -webkit-app-region: drag; cursor: move; }
 body.hover #card, body[data-mode="approval"] #card, body[data-mode="countdown"] #card { opacity: 1; }
 
 #head { display: flex; align-items: center; gap: 8px; -webkit-app-region: drag; cursor: move; min-height: 26px; }
