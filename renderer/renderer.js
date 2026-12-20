@@ -846,6 +846,7 @@ const CHAT_WINDOW_DRAG_SCRIPT = `(() => {
   }, true);
   document.addEventListener('pointermove', (e) => {
     if (!drag) return;
+    if (e.buttons === 0) { drag = null; return; }
     const dx = e.screenX - drag.lx;
     const dy = e.screenY - drag.ly;
     drag.lx = e.screenX;
@@ -911,7 +912,9 @@ const workingIndicatorEl = document.getElementById('working-indicator');
 const workingIndicatorTextEl = document.getElementById('working-indicator-text');
 function formatWorkingElapsed(ms) {
   const sec = Math.max(0, Math.floor(ms / 1000));
-  return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+  const min = Math.floor(sec / 60);
+  if (min < 60) return min + ':' + String(sec % 60).padStart(2, '0');
+  return Math.floor(min / 60) + ':' + String(min % 60).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
 }
 function renderWorkingIndicator() {
   if (!workingIndicatorEl) return;
@@ -945,6 +948,7 @@ async function refreshStatus() {
     return; // 状態取得失敗で壊さない
   }
   if (!fileStatus) {
+    setWorkingIndicator(false);
     return;
   }
   const state = LABELS[fileStatus.state] ? fileStatus.state : 'idle';
