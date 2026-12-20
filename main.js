@@ -2536,6 +2536,14 @@ app.whenReady().then(() => {
     setTimeout(() => { bubbleSuppressMove = false; }, 100);
     return true;
   });
+  ipcMain.handle('window:move-by', (event, dx, dy) => {
+    const target = BrowserWindow.fromWebContents(event.sender);
+    if (!target || target.isDestroyed()) return false;
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return false;
+    const b = target.getBounds();
+    target.setPosition(b.x + Math.round(dx), b.y + Math.round(dy));
+    return true;
+  });
   ipcMain.handle('bubble:drag-end', () => {
     onBubbleMoved();
     return true;

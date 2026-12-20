@@ -811,6 +811,60 @@ async function applyHideChatInvite() {
   }
 }
 
+// ---- チャット画面の空白を掴んでウィンドウを動かす ----
+// メインウィンドウは枠なしで全面がチャットWebViewのため、掴む場所が無い。
+// WebView内の -webkit-app-region: drag はホストのウィンドウ移動に効かない
+// （2026-12-21 実験で確認）ため、吹き出しと同じ手動ドラッグにする：
+// チャット画面の「空白」（文字=直接のテキストを持たず、ボタンやリンクや
+// 入力欄でもない要素）を押したら、ポインタの移動量を console.log の
+// 合図（__muse_display_drag__）でホストへ送り、ホストが window:move-by で
+// ウィンドウを動かす。文字の上では文字選択、操作要素の上では
+// クリック、スクロールバーの上ではスクロールが今まで通り効く。
+const CHAT_WINDOW_DRAG_SCRIPT = `(() => {
+  if (window.__museDisplayWindowDrag) return true;
+  window.__museDisplayWindowDrag = true;
+  const interactiveSelector = 'button, a, input, textarea, select, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [contenteditable="true"], [contenteditable=""]';
+  const hasDirectText = (el) => {
+    for (const node of el.childNodes) {
+      if (node.nodeType === 3 && node.textContent.trim()) return true;
+    }
+    return false;
+  };
+  const onScrollbar = (el, e) => {
+    const r = el.getBoundingClientRect();
+    if (el.scrollHeight > el.clientHeight && e.clientX > r.right - 18) return true;
+    if (el.scrollWidth > el.clientWidth && e.clientY > r.bottom - 18) return true;
+    return false;
+  };
+  let drag = null;
+  document.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const el = e.target;
+    if (!(el instanceof Element)) return;
+    if (el.closest(interactiveSelector) || hasDirectText(el) || onScrollbar(el, e)) return;
+    drag = { lx: e.screenX, ly: e.screenY };
+  }, true);
+  document.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = e.screenX - drag.lx;
+    const dy = e.screenY - drag.ly;
+    drag.lx = e.screenX;
+    drag.ly = e.screenY;
+    if (dx || dy) console.log('__muse_display_drag__:' + dx + ',' + dy);
+  }, true);
+  const end = () => { drag = null; };
+  document.addEventListener('pointerup', end, true);
+  document.addEventListener('pointercancel', end, true);
+  return true;
+})()`;
+async function applyChatWindowDrag() {
+  try {
+    await withDetectTimeout(chatWebview.executeJavaScript(CHAT_WINDOW_DRAG_SCRIPT, true), 3000);
+  } catch {
+    // WebView準備前などは dom-ready / did-finish-load で再適用する
+  }
+}
+
 // ---- 作業状態の状況通知（status.json → Windows通知） ----
 // 左上の状況表示は廃止。状態やメッセージが変わったら、顔アイコン付きの
 // Windows通知（トースト）で知らせる。起動直後の既存状態では鳴らさない。
@@ -3646,6 +3700,10 @@ async function init() {
   chatWebview.src = isRestorableChatUrl(lastChatUrl)
     ? lastChatUrl
     : await window.museDisplay.chatUrl();
+  chatWebview.addEventListener('console-message', (e) => {
+    const m = /^__muse_display_drag__:(-?\d+),(-?\d+)$/.exec(e.message || '');
+    if (m) window.museDisplay.windowMoveBy(Number(m[1]), Number(m[2]));
+  });
   chatWebview.addEventListener('did-fail-load', (e) => {
     if (e.errorCode !== -3 && e.isMainFrame) chatFallback.hidden = false;
   });
@@ -3654,11 +3712,13 @@ async function init() {
     applyChatZoom();
     applyFont();
     applyHideChatInvite();
+    applyChatWindowDrag();
   });
   chatWebview.addEventListener('dom-ready', () => {
     applyChatZoom();
     applyFont();
     applyHideChatInvite();
+    applyChatWindowDrag();
   });
   // 承認検知用WebViewの読み込み失敗は、次回の監視で自然に回復するのを待つ
 
