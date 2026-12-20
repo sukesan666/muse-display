@@ -106,6 +106,18 @@ body.icon-mode #btn-voice-input-overlay { display: none; }
 #health-dot:hover { background: rgba(55, 65, 81, 0.95); }
 #health-dot.alert { border-color: #f59e0b; background: #78350f; color: #fef3c7; }
 #health-dot { display: none !important; }
+/* 作業中表示（画面上部中央に常駐。ゆっくり点滅して演算中と分かるように） */
+#working-indicator {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 30;
+  padding: 6px 14px; border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.55);
+  background: rgba(17, 24, 39, 0.92); color: #e5e7eb;
+  font-size: 15px; line-height: 1.2; user-select: none;
+  animation: working-pulse 1.6s ease-in-out infinite;
+}
+#working-indicator[hidden] { display: none; }
+@keyframes working-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+body.icon-mode #working-indicator { display: none; }
 /* プラスの上、🎤の横の承認ボタン。位置は renderer.js が決める。 */
 #btn-approval-overlay {
   position: absolute; z-index: 30;

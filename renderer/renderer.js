@@ -904,6 +904,36 @@ async function setIconMode(enabled) {
 }
 iconModeBtn.addEventListener('click', () => setIconMode(true));
 if (window.museDisplay.onBubbleReturn) window.museDisplay.onBubbleReturn(() => setIconMode(false));
+// ---- 作業中表示（経過時間つき、作業中の間だけ出し続ける） ----
+let workingSince = 0;
+let workingTimer = null;
+const workingIndicatorEl = document.getElementById('working-indicator');
+const workingIndicatorTextEl = document.getElementById('working-indicator-text');
+function formatWorkingElapsed(ms) {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+}
+function renderWorkingIndicator() {
+  if (!workingIndicatorEl) return;
+  workingIndicatorEl.hidden = !workingSince;
+  if (workingSince && workingIndicatorTextEl) {
+    workingIndicatorTextEl.textContent = t('作業中') + ' ' + formatWorkingElapsed(Date.now() - workingSince);
+  }
+}
+function setWorkingIndicator(active, updatedAt) {
+  if (active) {
+    if (!workingSince) {
+      const parsed = updatedAt ? Date.parse(updatedAt) : NaN;
+      workingSince = Number.isFinite(parsed) && parsed <= Date.now() ? parsed : Date.now();
+      if (!workingTimer) workingTimer = setInterval(renderWorkingIndicator, 1000);
+    }
+  } else {
+    workingSince = 0;
+    if (workingTimer) { clearInterval(workingTimer); workingTimer = null; }
+  }
+  renderWorkingIndicator();
+}
+
 let approvalPending = false; // 承認コンソール側で検知した承認待ち
 let statusBaselineDone = false;
 let lastStatusSignature = '';
@@ -920,6 +950,11 @@ async function refreshStatus() {
   const state = LABELS[fileStatus.state] ? fileStatus.state : 'idle';
   const message = fileStatus.message || '';
   const signature = state + '|' + message;
+  const wasWorking = workingSince > 0;
+  setWorkingIndicator(state === 'working', fileStatus.updatedAt);
+  if (statusBaselineDone && wasWorking && state === 'done') {
+    playApprovalSound().catch(() => {});
+  }
   if (!statusBaselineDone) {
     statusBaselineDone = true;
     lastStatusSignature = signature;
