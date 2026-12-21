@@ -1297,7 +1297,7 @@ function buildIconPicker() {
 }
 function openIconPicker(index) {
   iconPickerTarget = index;
-  if (!iconPickerGridEl.childElementCount) buildIconPicker();
+  buildIconPicker();
   iconPickerEl.hidden = false;
 }
 function closeIconPicker() {

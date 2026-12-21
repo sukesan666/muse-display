@@ -2817,6 +2817,7 @@ function buildCustomButtons() {
       im.src = '../assets/icons/' + entry.icon + '.png';
       im.alt = '';
       im.className = 'custom-btn-icon';
+      im.draggable = false;
       btn.appendChild(im);
       if (showText) btn.appendChild(document.createTextNode(labelText));
     } else {
