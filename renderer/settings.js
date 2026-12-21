@@ -1110,12 +1110,13 @@ renderButtonVisibilityList();
 // ---- 入力文タブ：自作の送信ボタン ----
 const customButtonListEl = $('custom-button-list');
 function loadCustomButtonsSettings() {
+  if (typeof window.seedDefaultCustomButtons === 'function') window.seedDefaultCustomButtons();
   try {
     const parsed = JSON.parse(localStorage.getItem('museDisplayCustomButtons') || '[]');
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((b) => b && typeof b === 'object')
-      .map((b) => ({ label: typeof b.label === 'string' ? b.label : '', text: typeof b.text === 'string' ? b.text : '', hidden: b.hidden === true, icon: typeof b.icon === 'string' ? b.icon : '', color: typeof b.color === 'string' ? b.color : '', locked: b.locked === true, display: ['both', 'icon', 'text'].includes(b.display) ? b.display : 'both', action: ['send', 'insert', 'resume', 'enter', 'clear', 'datetime', 'paste', 'speechToggle', 'speechStop', 'speechSkip', 'speechReplay', 'voiceToggle', 'soundToggle', 'settings', 'iconMode', 'pin', 'minimize', 'maximize', 'reload', 'browser', 'relaunch', 'openUrl', 'openPath'].includes(b.action) ? b.action : 'send' }));
+      .map((b) => ({ label: typeof b.label === 'string' ? b.label : '', text: typeof b.text === 'string' ? b.text : '', hidden: b.hidden === true, icon: typeof b.icon === 'string' ? b.icon : '', color: typeof b.color === 'string' ? b.color : '', locked: b.locked === true, display: ['both', 'icon', 'text'].includes(b.display) ? b.display : 'both', action: ['send', 'insert', 'resume', 'enter', 'clear', 'datetime', 'paste', 'speechToggle', 'speechStop', 'speechSkip', 'speechReplay', 'voiceToggle', 'soundToggle', 'settings', 'iconMode', 'pin', 'minimize', 'maximize', 'reload', 'browser', 'relaunch', 'openUrl', 'openPath', 'approval', 'stream', 'folders', 'closeApp', 'memorize', 'tidy', 'restoreLayout'].includes(b.action) ? b.action : 'send' }));
   } catch {
     return [];
   }
@@ -1258,7 +1259,14 @@ function renderCustomButtons() {
   'browser': 'チャットをブラウザで開く',
   'relaunch': 'アプリを再起動',
   'openUrl': 'URLを開く',
-  'openPath': 'ファイル・アプリを開く'
+  'openPath': 'ファイル・アプリを開く',
+  'approval': '承認を表示',
+  'stream': '配信中モードON/OFF',
+  'folders': '許可フォルダーを開く',
+  'closeApp': 'アプリを閉じる',
+  'memorize': 'アイコンの今の位置を記憶する',
+  'restoreLayout': 'アイコン整列順序と位置を戻す',
+  'tidy': 'ボタンを整頓'
     };
     for (const [value, label] of Object.entries(ACTION_LABELS)) {
       const opt = document.createElement('option');

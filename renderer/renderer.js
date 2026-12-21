@@ -2796,6 +2796,7 @@ window.__defaultOverlayLayout = () => {
 })();
 // ---- ユーザーが自作する送信ボタン（設定の入力文タブで編集） ----
 function loadCustomButtons() {
+  if (typeof window.seedDefaultCustomButtons === 'function') window.seedDefaultCustomButtons();
   try {
     const parsed = JSON.parse(localStorage.getItem('museDisplayCustomButtons') || '[]');
     if (!Array.isArray(parsed)) return [];
@@ -2832,6 +2833,13 @@ const CUSTOM_ACTION_LABELS = {
   'relaunch': 'アプリを再起動',
   'openUrl': 'URLを開く',
   'openPath': 'ファイル・アプリを開く',
+  'approval': '承認を表示',
+  'stream': '配信中モードON/OFF',
+  'folders': '許可フォルダーを開く',
+  'closeApp': 'アプリを閉じる',
+  'memorize': 'アイコンの今の位置を記憶する',
+  'restoreLayout': 'アイコン整列順序と位置を戻す',
+  'tidy': 'ボタンを整頓',
 };
 async function runCustomButtonAction(entry) {
   const action = typeof entry.action === 'string' ? entry.action : 'send';
@@ -2879,6 +2887,18 @@ async function runCustomButtonAction(entry) {
       case 'relaunch': window.museDisplay.relaunchApp(); break;
       case 'openUrl': if (window.museDisplay.openExternalUrl) await window.museDisplay.openExternalUrl(text); break;
       case 'openPath': if (window.museDisplay.openPath) await window.museDisplay.openPath(text); break;
+      case 'approval': clickById('btn-approval-overlay'); break;
+      case 'stream': clickById('btn-stream'); break;
+      case 'folders': clickById('btn-folders-overlay'); break;
+      case 'closeApp': window.museDisplay.close(); break;
+      case 'memorize': clickById('btn-memorize-layout-overlay'); break;
+      case 'tidy': clickById('btn-tidy-overlay'); break;
+      case 'restoreLayout': {
+        window.__overlayOffsets = JSON.parse(JSON.stringify(window.__defaultOverlayLayout()));
+        try { localStorage.setItem('overlayOffsets', JSON.stringify(window.__overlayOffsets)); } catch { /* 続行 */ }
+        if (typeof reportChatInputLayout === 'function') { try { await reportChatInputLayout(); } catch { /* 続行 */ } }
+        break;
+      }
       default: await insertTextToChat({ text, quote: false, spacing: false, autoSend: true }); break;
     }
   } catch { /* 失敗しても落とさない */ }
@@ -2910,6 +2930,7 @@ function buildCustomButtons() {
       if (showText) parts.push(labelText);
       btn.textContent = parts.join(' ');
     }
+    if (mode === 'icon' && showIcon && !showText) btn.classList.add('custom-btn-iconstyle');
     if (entry.color) btn.style.background = entry.color;
     btn.title = entry.text || labelText;
     btn.hidden = true;
