@@ -36,8 +36,16 @@
       "node_modules/sherpa-onnx-win-x64/**",
       "node_modules/sherpa-onnx-linux-x64/**",
       "node_modules/sherpa-onnx-darwin-x64/**",
-      "node_modules/sherpa-onnx-darwin-arm64/**"
-    ]
+      "node_modules/sherpa-onnx-darwin-arm64/**",
+      "node_modules/sherpa-onnx-*/**"
+    ],
+    "mac": {
+      "icon": "build/icon.png",
+      "category": "public.app-category.utilities",
+      "target": [
+        "zip"
+      ]
+    }
   },
   "dependencies": {
     "msedge-tts": "^2.1.1",
@@ -60,7 +68,8 @@
     "check": "node scripts/check.js",
     "dist:dir": "electron-builder --win dir",
     "dist:linux": "electron-builder --linux AppImage deb",
-    "start": "electron ."
+    "start": "electron .",
+    "dist:mac": "electron-builder --mac zip"
   },
   "version": "0.4.22"
 }
