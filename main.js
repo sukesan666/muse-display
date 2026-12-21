@@ -1428,6 +1428,7 @@ function createSecretKey(field) {
 }
 const openaiApiKey = createSecretKey('openaiKeyEnc');
 const geminiApiKey = createSecretKey('geminiKeyEnc');
+const approvalPinKey = createSecretKey('approvalPinEnc');
 
 // OSにインストールされているフォント全部（ファミリー名）を取得する。
 // Windowsでは System.Drawing の InstalledFontCollection を使う。結果はキャッシュする。
@@ -2393,6 +2394,9 @@ app.whenReady().then(() => {
   ipcMain.handle('tts:set-openai-key', (_event, key) => openaiApiKey.set(key));
   ipcMain.handle('voice-input:has-gemini-key', () => Boolean(geminiApiKey.get()));
   ipcMain.handle('voice-input:set-gemini-key', (_event, key) => geminiApiKey.set(key));
+  ipcMain.handle('approval-pin:has', () => Boolean(approvalPinKey.get()));
+  ipcMain.handle('approval-pin:set', (_event, pin) => approvalPinKey.set(pin));
+  ipcMain.handle('approval-pin:get', () => approvalPinKey.get());
   ipcMain.handle('voice-input:correct-text', async (_event, payload) => {
     const text = payload && typeof payload.text === 'string' ? payload.text : '';
     const model = payload && typeof payload.model === 'string' ? payload.model : '';

@@ -318,6 +318,15 @@ function latchedShape(state, taskModeRaw, pinNeededRaw) {
   };
 }
 
+// 設定に保存した承認PINがあれば、PIN欄へ自動で入れておく（OKを押すだけで済む）
+async function prefillSavedApprovalPin() {
+  if (!window.museDisplay.approvalPinGet) return;
+  try {
+    const pin = await window.museDisplay.approvalPinGet();
+    if (pin && !pillPin.value) pillPin.value = pin;
+  } catch { /* 無視 */ }
+}
+
 function updatePill(state) {
   const count = Number(state && state.count) || 0;
   const shape = latchedShape(state,
@@ -353,6 +362,7 @@ function updatePill(state) {
   pillPinSubmit.hidden = !pinNeeded;
   pillPinSubmit.disabled = busy;
   if (pinNeeded && !pinWasNeeded) {
+    prefillSavedApprovalPin();
     // PIN待ちになったらすぐ打てるようフォーカスする
     setTimeout(() => { try { pillPin.focus(); } catch { /* 無視 */ } }, 50);
   }

@@ -87,6 +87,20 @@ if (uiLanguageSel) {
   });
 }
 
+// ---- 表示タブ：承認PIN（ピルへの自動入力） ----
+const approvalPinInput = $('approval-pin');
+if (approvalPinInput && window.museDisplay.approvalPinSet) {
+  const renderApprovalPinState = (has) => {
+    approvalPinInput.placeholder = has ? t('承認PIN（設定済み）') : t('承認PIN（未設定）');
+  };
+  window.museDisplay.approvalPinHas().then(renderApprovalPinState).catch(() => {});
+  $('btn-save-approval-pin').addEventListener('click', async () => {
+    await window.museDisplay.approvalPinSet(approvalPinInput.value.trim()).catch(() => false);
+    approvalPinInput.value = '';
+    window.museDisplay.approvalPinHas().then(renderApprovalPinState).catch(() => {});
+  });
+}
+
 // ---- 表示タブ：フォント倍率（チャットズーム） ----
 const SCALE_MIN = 50;
 const SCALE_MAX = 200;
