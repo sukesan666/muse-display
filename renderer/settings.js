@@ -1362,10 +1362,8 @@ function closeIconPicker() {
   iconPickerTarget = -1;
 }
 $('icon-picker-close').addEventListener('click', closeIconPicker);
-document.addEventListener('pointerdown', (e) => {
-  if (iconPickerEl.hidden) return;
-  if (!iconPickerEl.contains(e.target) && !e.target.closest('.cb-icon-btn')) closeIconPicker();
-});
+// アイコン選択パネルは、✕ボタンかアイコンを選んだときだけ閉じる。
+// 設定画面の他の場所を触っても自動では閉じない（2026-12-22 ユーザー指示）。
 
 // ---- 状態・診断タブ：接続状態の確認と診断ログコピー ----
 const diagStatusListEl = $('diag-status-list');
