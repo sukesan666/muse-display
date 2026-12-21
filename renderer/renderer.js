@@ -4309,7 +4309,14 @@ async function tidyOverlayLayout() {
     if (cItems.length > 0) {
       const hasFrame = frameLeft !== null && frameWidth !== null;
       const availLeft = hasFrame ? frameLeft : Math.min(...cItems.map((it) => it.left));
-      const availWidth = hasFrame ? frameWidth : Math.max(document.documentElement.clientWidth - availLeft - 4, 60);
+      // 配置側には画面右端で止める制限があるので、使える幅は入力枠と
+      // 画面右端の小さい方にする。これを超える位置を付けると、右端で
+      // 止められたボタン同士が重なってしまう（中央揃えで発生）。
+      const webviewRight = (typeof chatWebview !== 'undefined' && chatWebview && chatWebview.clientWidth > 0)
+        ? chatWebview.clientWidth - 4 : null;
+      const availWidth = hasFrame
+        ? (webviewRight !== null ? Math.min(frameWidth, Math.max(webviewRight - frameLeft, 60)) : frameWidth)
+        : Math.max(document.documentElement.clientWidth - availLeft - 4, 60);
       // 収まる分だけ1段に入れ、はみ出す分は下の段へ
       const rows = [];
       let rowItems = [];
@@ -4327,6 +4334,8 @@ async function tidyOverlayLayout() {
       if (rowItems.length > 0) rows.push(rowItems);
       const tops = cItems.map((it) => it.top).sort((a, b) => a - b);
       let rowTop = Math.round(tops[Math.floor(tops.length / 2)]);
+      // 折り返した段は上の方へ積む。下には文字入りのボタンが置かれて
+      // いることが多く、下へ積むと重なってしまうため。
       for (const items of rows) {
         const totalWidth = items.reduce((sum, it) => sum + it.width, 0) + 6 * (items.length - 1);
         let nextLeft = availLeft;
@@ -4345,7 +4354,7 @@ async function tidyOverlayLayout() {
           nextLeft += it.width + 6;
           rowHeight = Math.max(rowHeight, it.height);
         }
-        rowTop += rowHeight + 6;
+        rowTop = Math.max(4, rowTop - rowHeight - 6);
       }
       window.__overlayOffsets = offsets;
       try { localStorage.setItem('overlayOffsets', JSON.stringify(offsets)); } catch { /* 続行 */ }
