@@ -4196,10 +4196,35 @@ if (tidyOverlayBtn) tidyOverlayBtn.addEventListener('click', async () => {
       rows.push({ top: it.top, items: [it] });
     }
   }
+  // 揃えはクリックのたびに 中央→左→右→中央… と切り替える（ユーザー指示 2026-12-22）。
+  // 基準はチャット入力欄の枠。枠が取れなければ今の左端のままにする。
+  const ALIGN_CYCLE = ['center', 'left', 'right'];
+  let alignMode = 'center';
+  try {
+    const prev = localStorage.getItem('museDisplayTidyAlign');
+    alignMode = ALIGN_CYCLE[(ALIGN_CYCLE.indexOf(prev) + 1) % ALIGN_CYCLE.length];
+    localStorage.setItem('museDisplayTidyAlign', alignMode);
+  } catch { /* 続行 */ }
+  let frameLeft = null;
+  let frameWidth = null;
+  try {
+    const r = await withDetectTimeout(chatWebview.executeJavaScript(CHAT_INPUT_RECT_SCRIPT, true), 3000);
+    if (r && r.innerWidth > 0) {
+      const zx = chatWebview.clientWidth / r.innerWidth;
+      if (Number.isFinite(zx) && zx > 0) { frameLeft = r.left * zx; frameWidth = r.width * zx; }
+    }
+  } catch { /* 続行 */ }
   const target = new Map();
   for (const row of rows) {
     row.items.sort((a, b) => a.left - b.left);
     let nextLeft = row.items[0].left;
+    if (frameLeft !== null && frameWidth !== null) {
+      const totalWidth = row.items.reduce((s, it) => s + it.width, 0) + 6 * (row.items.length - 1);
+      if (alignMode === 'left') nextLeft = frameLeft;
+      else if (alignMode === 'right') nextLeft = frameLeft + frameWidth - totalWidth;
+      else nextLeft = frameLeft + (frameWidth - totalWidth) / 2;
+      nextLeft = Math.max(4, Math.round(nextLeft));
+    }
     for (const it of row.items) {
       target.set(it.key, { left: Math.round(nextLeft), top: Math.round(row.top) });
       nextLeft += it.width + 6;
@@ -4221,7 +4246,12 @@ if (tidyOverlayBtn) tidyOverlayBtn.addEventListener('click', async () => {
   window.__overlayOffsets = offsets;
   try { localStorage.setItem('overlayOffsets', JSON.stringify(offsets)); } catch { /* 続行 */ }
   if (typeof reportChatInputLayout === 'function') reportChatInputLayout().catch(() => {});
+  // どの揃えになったか一瞬だけ表示する（💾の✅表示と同じやり方）
+  tidyOverlayBtn.textContent = alignMode === 'left' ? '左' : alignMode === 'right' ? '右' : '中央';
+  clearTimeout(tidyAlignFlashTimer);
+  tidyAlignFlashTimer = setTimeout(() => { tidyOverlayBtn.textContent = '🧩'; }, 1200);
 });
+let tidyAlignFlashTimer = null;
 
 // ---- 位置を記憶するボタン（💾）：今の並びを初期状態として記憶する ----
 const saveLayoutOverlayBtn = document.getElementById('btn-memorize-layout-overlay');
