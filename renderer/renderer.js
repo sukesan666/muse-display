@@ -2892,7 +2892,7 @@ async function runCustomButtonAction(entry) {
       case 'folders': clickById('btn-folders'); break;
       case 'closeApp': window.museDisplay.close(); break;
       case 'memorize': memorizeOverlayLayout(); break;
-      case 'tidy': clickById('btn-tidy-overlay'); break;
+      case 'tidy': tidyOverlayLayout(); break;
       case 'restoreLayout': {
         window.__overlayOffsets = JSON.parse(JSON.stringify(window.__defaultOverlayLayout()));
         try { localStorage.setItem('overlayOffsets', JSON.stringify(window.__overlayOffsets)); } catch { /* 続行 */ }
@@ -4153,7 +4153,8 @@ if (clearInputBtn) clearInputBtn.addEventListener('click', async () => {
 });
 
 const tidyOverlayBtn = document.getElementById('btn-tidy-overlay');
-if (tidyOverlayBtn) tidyOverlayBtn.addEventListener('click', async () => {
+// 整頓処理（🧩）。元のボタンは削除したので、カスタムボタンの動作から直接呼ぶ。
+async function tidyOverlayLayout() {
   // まず💾で記憶した並びに戻す
   window.__overlayOffsets = JSON.parse(JSON.stringify(window.__defaultOverlayLayout()));
   try { localStorage.setItem('overlayOffsets', JSON.stringify(window.__overlayOffsets)); } catch { /* 続行 */ }
@@ -4247,10 +4248,13 @@ if (tidyOverlayBtn) tidyOverlayBtn.addEventListener('click', async () => {
   try { localStorage.setItem('overlayOffsets', JSON.stringify(offsets)); } catch { /* 続行 */ }
   if (typeof reportChatInputLayout === 'function') reportChatInputLayout().catch(() => {});
   // どの揃えになったか一瞬だけ表示する（💾の✅表示と同じやり方）
-  tidyOverlayBtn.textContent = alignMode === 'left' ? '左' : alignMode === 'right' ? '右' : '中央';
-  clearTimeout(tidyAlignFlashTimer);
-  tidyAlignFlashTimer = setTimeout(() => { tidyOverlayBtn.textContent = '🧩'; }, 1200);
-});
+  if (tidyOverlayBtn) {
+    tidyOverlayBtn.textContent = alignMode === 'left' ? '左' : alignMode === 'right' ? '右' : '中央';
+    clearTimeout(tidyAlignFlashTimer);
+    tidyAlignFlashTimer = setTimeout(() => { tidyOverlayBtn.textContent = '🧩'; }, 1200);
+  }
+}
+if (tidyOverlayBtn) tidyOverlayBtn.addEventListener('click', tidyOverlayLayout);
 let tidyAlignFlashTimer = null;
 
 // ---- 位置を記憶する（💾）：今の並びを初期状態として記憶する ----
