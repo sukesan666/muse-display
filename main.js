@@ -2419,11 +2419,11 @@ app.whenReady().then(() => {
       return true;
     }
     approvalPendingState = Boolean(pending);
-    // 承認待ちの間は1秒ごとに届くので、毎回点滅させ直さない。
-    // 新しく待ちになった／別の承認に変わったときだけ点滅させる。
+    // タスクバーは一切点滅させない（ユーザー指示 2026-12-21）。
+    // 状態が変わったタイミングで、点滅していたら止めるだけにする。
     if (win && !win.isDestroyed() &&
         (!pending || !wasPending || previousSignature !== (typeof signature === 'string' ? signature : ''))) {
-      win.flashFrame(Boolean(pending) && !win.isFocused());
+      win.flashFrame(false);
     }
     if (!pending) {
       if (wasPending) approvalDiag('pending-off', {});
