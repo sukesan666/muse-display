@@ -2891,7 +2891,7 @@ async function runCustomButtonAction(entry) {
       case 'stream': clickById('btn-stream'); break;
       case 'folders': clickById('btn-folders'); break;
       case 'closeApp': window.museDisplay.close(); break;
-      case 'memorize': clickById('btn-memorize-layout-overlay'); break;
+      case 'memorize': memorizeOverlayLayout(); break;
       case 'tidy': clickById('btn-tidy-overlay'); break;
       case 'restoreLayout': {
         window.__overlayOffsets = JSON.parse(JSON.stringify(window.__defaultOverlayLayout()));
@@ -4253,19 +4253,23 @@ if (tidyOverlayBtn) tidyOverlayBtn.addEventListener('click', async () => {
 });
 let tidyAlignFlashTimer = null;
 
-// ---- 位置を記憶するボタン（💾）：今の並びを初期状態として記憶する ----
+// ---- 位置を記憶する（💾）：今の並びを初期状態として記憶する ----
+// 元のボタンは削除したので、カスタムボタンの動作から直接呼ぶ。
 const saveLayoutOverlayBtn = document.getElementById('btn-memorize-layout-overlay');
 let saveLayoutDoneTimer = null;
-if (saveLayoutOverlayBtn) saveLayoutOverlayBtn.addEventListener('click', () => {
+function memorizeOverlayLayout() {
   try {
     localStorage.setItem('museDisplayDefaultLayout', JSON.stringify(window.__overlayOffsets || {}));
   } catch { /* 続行 */ }
-  // 戻す絵は固定にする（今の表示を覚えて戻すと、✅ の間にもう一度押したとき
-  // ✅ のまま戻らなくなる）
-  saveLayoutOverlayBtn.textContent = '✅';
-  clearTimeout(saveLayoutDoneTimer);
-  saveLayoutDoneTimer = setTimeout(() => { saveLayoutOverlayBtn.textContent = '💾'; }, 1200);
-});
+  if (saveLayoutOverlayBtn) {
+    // 戻す絵は固定にする（今の表示を覚えて戻すと、✅ の間にもう一度押したとき
+    // ✅ のまま戻らなくなる）
+    saveLayoutOverlayBtn.textContent = '✅';
+    clearTimeout(saveLayoutDoneTimer);
+    saveLayoutDoneTimer = setTimeout(() => { saveLayoutOverlayBtn.textContent = '💾'; }, 1200);
+  }
+}
+if (saveLayoutOverlayBtn) saveLayoutOverlayBtn.addEventListener('click', memorizeOverlayLayout);
 
 // ---- 連携タスクの確認待ち（作業B） ----
 const taskApprovalBtn = document.getElementById('btn-task-approval');
