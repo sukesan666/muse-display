@@ -1280,6 +1280,18 @@ function positionVoiceOverlay(rect) {
     appRestartLastBtnPos.style.top = Math.round(Math.max(4, rowTop - 2 * rowStep - (handoffShownNow ? rowStep : 0) - (resultShownNow ? rowStep : 0) + off(appRestartLastBtnPos).y)) + 'px';
     appRestartLastBtnPos.hidden = false;
   }
+  const bugfixBtnPos = document.getElementById('btn-bugfix-overlay');
+  if (bugfixBtnPos) {
+    // 「🐛 バグ探してバグ直して」は「🔁 アプリ再起動」のさらに上の段に置く
+    const handoffShownNow = Boolean(handoffBtn && !handoffBtn.hidden);
+    const resultShownNow = Boolean(resultBtn && !resultBtn.hidden);
+    const rowLeft = micLeft - 2 * step;
+    const rowTop = micTop;
+    const maxLeft = Math.max(4, chatWebview.clientWidth - (bugfixBtnPos.offsetWidth || 120) - 4);
+    bugfixBtnPos.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(bugfixBtnPos).x))) + 'px';
+    bugfixBtnPos.style.top = Math.round(Math.max(4, rowTop - 3 * rowStep - (handoffShownNow ? rowStep : 0) - (resultShownNow ? rowStep : 0) + off(bugfixBtnPos).y)) + 'px';
+    bugfixBtnPos.hidden = false;
+  }
   const stopBtn = document.getElementById('btn-speech-stop-overlay');
   if (stopBtn) {
     stopBtn.style.left = (micLeft + step + off(stopBtn).x) + 'px';
@@ -2701,7 +2713,7 @@ window.__defaultOverlayLayout = () => {
 };
 (() => {
   let drag = null;
-  const selector = '#btn-voice-input-overlay, #btn-approval-overlay, #btn-speech-stop-overlay, #btn-tidy-overlay, #btn-task-approval-overlay, #btn-muse-handoff-overlay, #btn-muse-result-overlay, #btn-resume-overlay, #btn-app-restart-last-overlay, #btn-memorize-layout-overlay, .overlay-btn';
+  const selector = '#btn-voice-input-overlay, #btn-approval-overlay, #btn-speech-stop-overlay, #btn-tidy-overlay, #btn-task-approval-overlay, #btn-muse-handoff-overlay, #btn-muse-result-overlay, #btn-resume-overlay, #btn-app-restart-last-overlay, #btn-bugfix-overlay, #btn-memorize-layout-overlay, .overlay-btn';
   document.querySelectorAll(selector).forEach((el) => {
     const key = el.id || el.dataset.target;
     el.style.cursor = 'grab';
@@ -3960,6 +3972,7 @@ if (tidyOverlayBtn) tidyOverlayBtn.addEventListener('click', async () => {
     document.getElementById('btn-muse-result-overlay'),
     document.getElementById('btn-resume-overlay'),
     document.getElementById('btn-app-restart-last-overlay'),
+    document.getElementById('btn-bugfix-overlay'),
     ...document.querySelectorAll('.overlay-btn'),
   ].filter((el) => el && !el.hidden && el.style.left && el.style.top);
   const items = els.map((el) => ({
@@ -4228,4 +4241,26 @@ if (appRestartLastBtn) {
     appRestartLastClickTimer = setTimeout(() => { sendAppRestartLastMessage().catch(() => {}); }, 350);
   });
   appRestartLastBtn.addEventListener('dblclick', () => { clearTimeout(appRestartLastClickTimer); });
+}
+
+// ---- 「バグ探してバグ直して」ボタン：探して直す指示をチャットに送る ----
+const bugfixBtn = document.getElementById('btn-bugfix-overlay');
+let bugfixInserting = false;
+let bugfixClickTimer = null;
+async function sendBugfixMessage() {
+  if (bugfixInserting) return;
+  bugfixInserting = true;
+  try {
+    await insertTextToChat({ text: t('バグ探してバグ直して'), quote: false, spacing: false, autoSend: true });
+  } finally {
+    bugfixInserting = false;
+  }
+}
+if (bugfixBtn) {
+  bugfixBtn.addEventListener('click', (e) => {
+    clearTimeout(bugfixClickTimer);
+    if (e.detail > 1) return;
+    bugfixClickTimer = setTimeout(() => { sendBugfixMessage().catch(() => {}); }, 350);
+  });
+  bugfixBtn.addEventListener('dblclick', () => { clearTimeout(bugfixClickTimer); });
 }

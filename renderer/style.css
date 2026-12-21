@@ -203,6 +203,11 @@ body.icon-mode #btn-resume-overlay { display: none; }
   font-weight: 700; cursor: pointer; white-space: nowrap; }
 #btn-app-restart-last-overlay[hidden] { display: none; }
 body.icon-mode #btn-app-restart-last-overlay { display: none; }
+#btn-bugfix-overlay { position: absolute; z-index: 60; background: #4c1d95; color: #ede9fe;
+  border: 1px solid #a78bfa; border-radius: 999px; padding: calc(4px * var(--icon-scale, 1)) calc(10px * var(--icon-scale, 1)); font-size: calc(12px * var(--icon-scale, 1));
+  font-weight: 700; cursor: pointer; white-space: nowrap; }
+#btn-bugfix-overlay[hidden] { display: none; }
+body.icon-mode #btn-bugfix-overlay { display: none; }
 #btn-task-approval { background: #7c2d12; color: #ffedd5; border: 1px solid #f97316;
   border-radius: 999px; padding: calc(4px * var(--icon-scale, 1)) calc(10px * var(--icon-scale, 1)); font-size: calc(12px * var(--icon-scale, 1)); font-weight: 700; cursor: pointer; }
 #approval-badge {
