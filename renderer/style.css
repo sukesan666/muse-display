@@ -212,6 +212,11 @@ body.icon-mode #btn-bugfix-overlay { display: none; }
   border: 1px solid #9ca3af; border-radius: 999px; padding: calc(4px * var(--icon-scale, 1)) calc(10px * var(--icon-scale, 1)); font-size: calc(12px * var(--icon-scale, 1));
   font-weight: 700; cursor: pointer; white-space: nowrap; }
 .custom-overlay-btn[hidden] { display: none; }
+/* アイコンのみ表示のカスタムボタンは、元からあるアイコンボタン（.overlay-btn）と同じ見た目にする */
+.custom-overlay-btn.custom-btn-iconstyle { width: calc(36px * var(--icon-scale, 1)); height: calc(36px * var(--icon-scale, 1)); padding: 0; border: 1px solid transparent; border-radius: 12px; background: #111827; color: #d1d5db; font-weight: 400; font-size: calc(16px * var(--icon-scale, 1)); line-height: 1; display: flex; align-items: center; justify-content: center; }
+.custom-overlay-btn.custom-btn-iconstyle:hover { background: #2b3648; }
+.custom-overlay-btn.custom-btn-iconstyle[hidden] { display: none; }
+.custom-overlay-btn.custom-btn-iconstyle .custom-btn-icon { height: calc(20px * var(--icon-scale, 1)); margin-right: 0; vertical-align: middle; }
 .custom-overlay-btn .custom-btn-icon { height: calc(15px * var(--icon-scale, 1)); width: auto; vertical-align: -2px; margin-right: 4px; -webkit-user-drag: none; user-select: none; }
 body.icon-mode .custom-overlay-btn { display: none; }
 .custom-button-row { display: flex; gap: 6px; margin-bottom: 6px; }
