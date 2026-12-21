@@ -1332,7 +1332,7 @@ function positionVoiceOverlay(rect) {
     const row = Math.floor(pos / perRow);
     overlayBtn.style.left = (micLeft - step + col * step + off(overlayBtn).x) + 'px';
     overlayBtn.style.top = (micTop + row * step + off(overlayBtn).y) + 'px';
-    overlayBtn.hidden = overlayBtn.dataset.target === 'btn-clear-input' ? !buttonVisible('clear') : false;
+    overlayBtn.hidden = (overlayBtn.id || overlayBtn.dataset.target) === 'btn-clear-input' ? !buttonVisible('clear') : false;
     const target = document.getElementById(overlayBtn.dataset.target);
     if (target) {
       overlayBtn.classList.toggle('active', target.classList.contains('active'));
