@@ -2744,21 +2744,27 @@ window.__defaultOverlayLayout = () => {
     drag.el.style.left = (drag.startLeft + dx) + 'px';
     drag.el.style.top = (drag.startTop + dy) + 'px';
   });
-  window.addEventListener('pointerup', () => {
+  const finishOverlayDrag = (completed) => {
     if (!drag) return;
     drag.el.style.cursor = 'grab';
     drag.el.style.zIndex = '';
     drag.el.style.transform = '';
-    if (drag.moved) {
+    if (completed && drag.moved) {
       try { localStorage.setItem('overlayOffsets', JSON.stringify(window.__overlayOffsets)); } catch { /* 続行 */ }
       const block = (e) => { e.stopPropagation(); e.preventDefault(); window.removeEventListener('click', block, true); };
       window.addEventListener('click', block, true);
       setTimeout(() => window.removeEventListener('click', block, true), 300);
     }
+    // pointerup が来ないまま終わる経路（pointercancel・ウィンドウの
+    // フォーカス喪失）でも必ずドラッグ中フラグを下ろす。下ろし忘れると
+    // positionVoiceOverlay が二度と動かず、アイコンが固まったままになる
     window.__overlayDragging = false;
     drag = null;
     reportChatInputLayout().catch(() => {});
-  });
+  };
+  window.addEventListener('pointerup', () => finishOverlayDrag(true));
+  window.addEventListener('pointercancel', () => finishOverlayDrag(false));
+  window.addEventListener('blur', () => finishOverlayDrag(false));
 })();
 // 設定（音声タブ）でエンジンか認識言語が変わったら即時反映する。オンの最中なら
 // 新しいエンジンで起動し直す（初回はモデルのダウンロード進捗が出る）。
