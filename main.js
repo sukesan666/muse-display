@@ -843,10 +843,10 @@ function showNotification({ title, body, fallbackBody, urgency, timeoutType, onC
     if (onClick) onClick();
   });
   notification.show();
-  // タスクバーの点滅は承認待ち（コマンド・連携タスク）だけ。作業完了・見張り・
-  // Muse からの結果では点滅させない（前面に出すまで点滅し続けて邪魔になるため。
-  // ユーザー指示 2026-12-19）
-  if (kind === 'approval' && win && !win.isDestroyed() && !win.isFocused()) win.flashFrame(true);
+  // タスクバーの点滅は承認ピルが出ているときだけ。点滅の制御は
+  // approval:pending 側（ピルの表示状態）に一本化し、通知では一切
+  // 点滅させない（承認・連携タスク・完了・異常のすべて。ユーザー指示
+  // 2026-12-21、2026-12-19 の「承認待ち通知でも点滅」を置き換え）
   return true;
 }
 
