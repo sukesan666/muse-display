@@ -1,306 +1,307 @@
 # MuseDisplay
 
-MuseLink専用の Muse 表示アプリです。常駐の小さいウィンドウに muse.ai のチャットを表示し、裏で MuseLink の承認コンソール（Remote Approval Console）を監視します。
+A Muse display app built exclusively for MuseLink. It shows the muse.ai chat in a small always-resident window and watches the MuseLink approval console (Remote Approval Console) in the background.
 
-承認リクエストが来ると、通知音と Windows のトースト通知で知らせ、チャットの上に出る承認フロートでその場で許可／拒否できます。Museの返信の読み上げもできます。
+When an approval request arrives, it notifies you with a sound and a Windows toast notification, and you can allow or deny it right there from the approval float that appears above the chat. It can also read Muse's replies aloud.
 
-## 対応環境
+## Supported platforms
 
-Windows が主対象です。Linux にも対応しています（`npm run dist:linux` で AppImage／deb をビルド。MuseLink 本体の起動候補に Linux 版の配置場所を含み、自動起動は XDG の ~/.config/autostart で行います）。Linux 実機での動作確認はまだのため、表示や通知まわりに差異が残る可能性があります。macOS は未対応です（Electron の作法に沿った分岐のみ）。
+Windows is the primary target. Linux is also supported (`npm run dist:linux` builds AppImage / deb packages; the MuseLink launcher candidates include the Linux install locations, and auto-start uses an XDG `~/.config/autostart` entry). It has not yet been verified on real Linux hardware, so there may be differences in display or notification behavior. A macOS build (unsigned zip) is also produced, but it has not been verified on real hardware either.
 
-## 機能
+## Features
 
-### 表示言語（日本語／English）
+### Display language (Japanese / English)
 
-- 画面の文言（メイン画面のボタン・途中経過の表示、設定、承認ピル、ミニモードの吹き出し）と、トレイメニュー・右クリックメニュー・Windows 通知・ダイアログを、日本語と英語で切り替えられます
-- 設定の表示タブの「表示言語 / Language」で選びます。既定の「自動」は OS の言語に合わせます（日本語以外なら英語）。変更はすぐ全ウィンドウに反映されます
-- muse.ai や MuseLink の承認画面が英語表示でも、承認ボタン（Allow / Approve / Deny / Reject）やチャットの確認ボタン（Yes / No / Cancel / Run など）を検知します。承認ボタンの判定（正規表現）は以前から英語を含んでおり、変えていません
-- muse.ai のマイクを使う音声入力は、英語表示のときのボタン名を確かめられていないため、ありそうな英語の名前（"Stop recording" など）も受け付けるようにしてあります（推測）。動かないときは muse.ai を日本語表示で使ってください
+- All UI text — the main window's buttons and interim status displays, Settings, the approval pill, the mini-mode bubble — plus the tray menu, right-click menu, Windows notifications, and dialogs can be switched between Japanese and English
+- Choose it in the "Display language / Language" setting on the Display tab of Settings. The default, "Auto", follows the OS language (English unless the OS is Japanese). Changes apply to all windows immediately
+- Even when muse.ai or the MuseLink approval screens are displayed in English, approval buttons (Allow / Approve / Deny / Reject) and chat confirmation buttons (Yes / No / Cancel / Run, etc.) are detected. The approval-button matching (regular expressions) has included English from the start and has not been changed
+- For the voice input that uses muse.ai's own microphone, the button names in the English UI could not be verified, so likely English names (such as "Stop recording") are also accepted (best guess). If it does not work, please use muse.ai in Japanese
 
-### チャット
+### Chat
 
-- muse.ai を WebView で表示します。ログインセッションは保存され、最後に開いていたチャットのURLを次回起動時に復元します
-- 文字サイズを50〜200%（10%刻み）で変更できます。`Ctrl` + `+` / `-` / `0` でも変更でき、設定は保存されます
-- フォントを、OSにインストール済みのフォントから選ぶか、フォント名を直接入力して変更できます
-- 右上の「招待」ボタンと上部の「チャット」を隠せます（既定：隠す）。左サイドパネルの「チャット」アイコンと、右サイドパネルの閉じるボタンは表示します
+- Shows muse.ai in a WebView. The login session is preserved, and the URL of the chat you had open last is restored on the next launch
+- Text size can be changed from 50% to 200% (in 10% steps). `Ctrl` + `+` / `-` / `0` also work, and the setting is saved
+- The font can be chosen from the fonts installed on the OS, or entered directly by name
+- The "Invite" button at the top right and the "Chat" item at the top can be hidden (default: hidden). The "Chat" icon in the left sidebar and the close button of the right sidebar stay visible
 
-### 承認の監視と承認フロート
+### Approval monitoring and the approval float
 
-- 非表示の承認コンソールを1秒ごとに監視し、「許可／承認」と「拒否」のボタンが同時に表示されたら承認待ちと判定します。承認PINの入力欄が出た場合も承認待ちとして扱います
-- 承認待ちを検知すると、通知音・Windowsトースト通知・タスクバーの点滅で知らせ、承認フロートを最前面に開きます。MuseLink本体が後から最前面に出ても、承認待ちの間は1秒ごとにピルを前に出し直します（手動で閉じた同じ承認は出し直しません）。トーストは一番短い「コマンド承認が必要です」だけを1件出し、要約付きの別通知は出しません（トースト通知は、承認・作業完了・見張りの⚠⏳だけです。タスクバーの点滅は承認待ちのときだけで、作業完了などの通知では点滅しません）。同じ承認が残っていれば1分ごとに再通知します（承認の有効期限は3分）。検知の揺れで通知が連続しないよう、短時間の再通知は抑えますが、別の承認が続けて来た場合は抑止明けに通知します。背面・非表示でも検知が止まらないようタイマーの間引きを無効化し、承認待ちカード（`#pending-list`）自体も検知に使います。切り分け用の診断ログを `approval-diag.log`（ユーザーデータ内）に残します
-- **承認フロート**は、チャット入力欄のすぐ上に出る大きめの2段ピル型ウィンドウ（高さ140、幅は入力欄に合わせて最大980）です
-  - ピルのままで、承認内容の確認、許可／拒否、PINの入力ができます
-  - ⤢ で承認コンソール全体を表示するサイズに広げられます（ピル／通常／拡大）
-  - ドラッグで移動した位置は、メインウィンドウからのずれとして記憶します
-  - 許可／拒否して承認待ちがなくなると、自動で閉じてチャットに戻ります
-- 🛡️ボタンで承認フロートを手動で開けます。承認待ちのときはボタンにバッジが付きます
-- ピルには先頭の承認の**残り時間**（例：「残り 2:25」）が出ます。30秒を切ると警告色になります（音は鳴らしません）
-- **連携タスクの確認待ち**（MuseLink v0.7.0〜）：新しい連携タスクが来ると、承認音・Windowsトースト通知・読み上げで1回だけ知らせます。チャット入力欄の上に「🤝 連携タスク確認待ち ○件」が出続け、クリックで承認コンソールをブラウザで開きます。承認フロート（ピル）でもタスクを処理できて、パスワード欄にPINを入れて「受け入れる／拒否」ができます
-- **逆引き継ぎを Muse に知らせる**（承認コンソールの状態に `awaiting_muse_handoffs` を返す MuseLink）：ローカルの Agent から Muse への逆引き継ぎを送信承認すると、Muse が受け取るまでの間、チャット入力欄の上に「📣 Muse に知らせる」が出ます（新しいものごとに承認音と読み上げで1回だけ知らせます）。押すと、本文の読み方と結果の返し方を書いた一言がチャット入力欄に入ります（既定は入れるだけ。設定の「入力文」タブでそのまま送信にもできます）。複数あるときは押すたびに次のものが入り、Muse が受け取ると表示は消えます。このフィールドが無い古い MuseLink では出ません
-- **Muse から結果が戻ったら知らせる**（承認コンソールの状態に `recent_muse_results` を返す MuseLink）：逆引き継ぎに Muse が結果を返すと、承認音と読み上げで1回だけ知らせ、入力欄の上に「📬 Muse から結果：（題名）」を出します（失敗を返したときは赤）。ピルにマウスを載せると結果の要約が見え、押すと閉じます。メイン画面が前面に出ていないときは Windows のトースト通知も出します。知らせた結果は再起動しても覚えていて、同じ結果で何度も鳴らしません（初めて使うときに既にある結果は知らせません）
-- **「再開」ボタン**：チャット入力欄の上に「▶ 再開」が常時出ます。押すと「再開」がチャットに入ってそのまま送信されます
-- **アプリ再起動ボタン**（🔄）：押すと MuseDisplay そのものが起動し直します（チャットの再読み込み ⟳ とは別）
-- **許可のあと自動で再開**：承認ピルで「許可」できると（PINのOKも含む）、「再開」がチャットに自動で送信されます。連続許可では1通だけ、チャット入力欄に書きかけの文があるときは送りません。連携タスクの「受け入れる」では送りません
-- **「アプリ再起動」ボタン**：チャット入力欄の上に「🔁 アプリ再起動」が常時出ます。押すと「最後に作業したアプリを閉じてソースから起動して」がチャットに入ってそのまま送信されます
+- Watches the hidden approval console every second, and treats it as a pending approval when the "Allow / Approve" and "Deny" buttons are shown at the same time. A PIN entry field for an approval is also treated as a pending approval
+- When a pending approval is detected, it notifies you with a sound and a Windows toast notification, and opens the approval float in front. Even if the MuseLink window comes to the front afterwards, the pill is brought back to the front every second while an approval is pending (the same approval is not re-shown if you closed it manually). Only one toast is shown, with the shortest text, "A command needs your approval"; no additional summary notifications are sent (toasts are limited to approvals, work completion, and the 🟢/⚠/⏳ watcher). If the same approval remains, it re-notifies every minute (an approval expires after 3 minutes). Re-notifications in quick succession are suppressed so detection jitter does not spam you, but when a different approval follows, it is notified once the suppression lifts. Timer throttling is disabled so detection keeps running in the background or while hidden, and the pending-approval cards (`#pending-list`) themselves are also used for detection. A diagnostic log for troubleshooting is kept in `approval-diag.log` (in the user data folder)
+- The **approval float** is a large two-row pill-shaped window (140 px tall, width follows the chat input box, up to 980 px) that appears just above the chat input box
+  - Right from the pill, you can review the approval details, allow / deny, and enter the PIN
+  - The ⤢ button expands it to show the whole approval console (pill / normal / expanded)
+  - A position you drag it to is remembered as an offset from the main window
+  - When you allow or deny and no approval remains, it closes automatically and returns you to the chat
+- The 🛡️ button opens the approval float manually. It shows a badge while an approval is pending
+- The pill shows the **time remaining** for the first approval (e.g. "2:25 left"). Under 30 seconds it turns a warning color (no sound)
+- **Saved PIN auto-fill and auto-OK**: if you save the approval PIN in Settings, it is filled into the pill's PIN field automatically (and re-filled whenever the field is empty). Once the PIN has been auto-filled, the OK button is pressed automatically after the number of seconds set in "Seconds before PIN auto-OK" on the Display tab of Settings (default: 5 seconds; 0 disables auto-OK). If you type the PIN yourself, it is not pressed automatically
+- **Linked-task review requests** (MuseLink v0.7.0 and later): when a new linked task arrives, it notifies you once with the approval sound, a Windows toast, and read-aloud. "🤝 N linked task(s) awaiting review" stays above the chat input box, and clicking it opens the approval console in your browser. Tasks can also be handled in the approval float (pill): enter the PIN in the password field and choose "Accept / Reject"
+- **Telling Muse about a reverse handoff** (with a MuseLink whose approval-console state returns `awaiting_muse_handoffs`): when you approve sending a reverse handoff from the local Agent to Muse, "📣 Tell Muse" appears above the chat input box until Muse picks it up (each new one is announced once with the approval sound and read-aloud). Clicking it puts a short message — explaining how to read the body and how to return the result — into the chat input box (by default it is only inserted; the Phrases tab of Settings can make it send immediately). With several handoffs, each click inserts the next one, and the indicator disappears once Muse picks them up. It does not appear with older MuseLink versions that lack this field
+- **Notification when Muse returns a result** (with a MuseLink whose approval-console state returns `recent_muse_results`): when Muse returns the result of a reverse handoff, it notifies you once with the approval sound and read-aloud, and shows "📬 Result from Muse: (title)" above the input box (in red when Muse reported a failure). Hovering over the pill shows a summary of the result, and clicking closes it. When the main window is not in front, a Windows toast is shown too. Results that have been announced are remembered across restarts, so the same result never notifies twice (results that already exist on first use are not announced)
+- **"Resume" button**: "▶ Resume" is always shown above the chat input box. Clicking it puts "再開" (Resume) into the chat and sends it right away
+- **App restart button** (🔄): restarts MuseDisplay itself (separate from the chat reload ⟳)
+- **Auto-resume after allowing**: when you allow from the approval pill (including via the PIN's OK), "再開" (Resume) is sent to the chat automatically. Only one message is sent for consecutive approvals, and if you have a draft in the chat input box, the draft is set aside, only "Resume" is sent, and the draft is then restored. It is not sent for a linked task's "Accept"
+- **"Restart app" button**: "🔁 Restart app" is always shown above the chat input box. Clicking it puts "最後に作業したアプリを閉じてソースから起動して" (Close the app I last worked on and launch it from source) into the chat and sends it right away
 
-### チャットの選択肢・確認の検知
+### Detection of chat choices and confirmations
 
-- muse.ai の画面の選択肢ボタン（点線枠や縦並びのボタン群）や確認ボタン（許可／拒否、はい／いいえ等）を検知しますが、通知は「コマンド承認が必要です」だけに絞るため、選択肢・確認では通知音もトーストも出しません
+- Choice buttons (dotted-outline or vertically stacked button groups) and confirmation buttons (Allow / Deny, Yes / No, etc.) on the muse.ai screen are detected, but to keep notifications limited to "A command needs your approval" only, choices and confirmations produce neither a sound nor a toast
 
-### Museの返信の読み上げ
+### Reading Muse's replies aloud
 
-- Museの返信は、生成中でも文末まで届いた分から順に読み始めます（既定：オン）。次の文は再生中に先行して合成するので、文の合間で待たされません。起動直後の履歴は読み上げません
-- 起動時は、読み上げ設定がオンの場合だけ一度止め、履歴の基準化が終わってからオンへ戻します（上限20秒）。オフで保存している場合はオンにしません。再起動直後に前回の返信を読み直さないよう、生成中表示だけでは新しい返信とみなさず、送信の観測か複数回の本文成長で確定します
-- 対応エンジン（AozoraVoiceと同じ11種）：VOICEVOX、VOICEVOX Nemo、AivisSpeech、SHAREVOX、COEIROINK、Style-Bert-VITS2、Voiceger、Kokoro TTS、Edge TTS（既定）、Google TTS、OpenAI TTS（有料）
-- ローカルエンジンは各エンジンのHTTP APIへ接続します。接続先URLは設定で変更できます
-- OpenAI APIキーは `safeStorage` で暗号化して保存します。暗号化が使えない環境ではファイルに保存せず、起動中だけ保持します
-- 🗣で読み上げのオン／オフ、⏹で読み上げ中の音声を止められます。⏭で再生中の文をスキップして次の文へ進み、🔁で直前の返信をもう一回読み上げられます
-- 設定（音声タブ）の「単語読み替え辞書」に置換ルール（例：`MuseLink` → `ミューズリンク`）を登録すると、読み上げ前に適用されます
-- 英語の返信：かな・漢字を含まない英語の文は、設定の「英語の文の話者」で読みます（既定：Edge TTS は Ava Multilingual、Google TTS は en-US、Voiceger は gpt::en、Kokoro は af_heart。VOICEVOX など日本語専用のエンジンは同じ話者のまま）。Style-Bert-VITS2 は英語で頼み、モデルが対応していなければ日本語で読み直します。URL・パス・コードを省略したときの言葉も英語になります。長い返信は文末 → 読点 → 空白の順で区切るので、英語でも文の途中で切れにくくなっています
+- Muse's replies start being read aloud sentence by sentence as they arrive, even while still being generated (default: on). The next sentence is synthesized ahead of time during playback, so you do not wait between sentences. The history shown right after launch is not read aloud
+- At startup, if the read-aloud setting is on, it is turned off once and turned back on only after the history baseline is established (up to 20 seconds). If it is saved as off, it is not turned on. To avoid re-reading the previous reply right after a restart, a "generating" indicator alone does not count as a new reply; a reply is confirmed by observing a send, or by the body growing several times
+- Supported engines (the same 11 as AozoraVoice): VOICEVOX, VOICEVOX Nemo, AivisSpeech, SHAREVOX, COEIROINK, Style-Bert-VITS2, Voiceger, Kokoro TTS, Edge TTS (default), Google TTS, OpenAI TTS (paid)
+- Local engines are reached through each engine's HTTP API. The base URL can be changed in Settings
+- The OpenAI API key is stored encrypted with `safeStorage`. In environments where encryption is unavailable, it is not written to a file and is kept only for the current session
+- 🗣 toggles read-aloud on/off, and ⏹ stops the speech currently playing. ⏭ skips the sentence being read and moves to the next one, and 🔁 reads the previous reply once more
+- Register replacement rules (e.g. `MuseLink` → `ミューズリンク`) in the "Speech dictionary" on the Audio tab of Settings, and they are applied before reading
+- English replies: sentences in English that contain no kana or kanji are read with the "Voice for English sentences" set in Settings (defaults: Ava Multilingual for Edge TTS, en-US for Google TTS, gpt::en for Voiceger, af_heart for Kokoro. Japanese-only engines such as VOICEVOX keep the same voice). Style-Bert-VITS2 is asked in English, and if the model does not support it, the sentence is read again in Japanese. The wording used when URLs, paths, and code are omitted is also in English. Long replies are split at sentence ends, then commas, then spaces, in that order, so English sentences are less likely to be cut in the middle
 
-### 音声入力（入れっぱなし）
+### Voice input (always-on)
 
-- 🎤ボタンで開始すると、マイクが入りっぱなしになります。喋り終わっても止まらず、無音・エラーで認識が終了しても自動で入れ直します。止まるのは🎤をもう一度押したときと、マイク許可が無いときだけです
-- 確定した文はチャットの入力欄に入り、喋り終わって5秒無音が続くとEnterで送信されます（設定の音声タブでオフにできます）。途中で喋ると数え直し、入力欄を手で直した場合は自動送信しません。途中経過は入力欄の上の中央に表示され（録音中はマイク入力レベルメーターも表示）、ドラッグで移動できます（位置は保存され、ダブルクリックで元の位置に戻ります）
-- オン／オフは保存され、オンのまま終了した場合は次回起動時も自動で再開します
-- 返信の読み上げ・通知音の再生中は、自分の声を拾わないよう再生前に一時停止し、終わって3秒待ってから自動で再開します。再開直後に届いた確定文や、音量の小さい区間から生成された返事っぽい定型文は、残響・幻聴として入力欄へ入れません。アイコンモード中も裏で動きます
-- 認識はローカル（sherpa-onnx + Silero VAD、無料・オフライン）で行い、音声はPCの外へ出ません。文の切れ目（少しの無音）で確定して入力欄に入ります
-- エンジンは設定（音声タブ）で選択式です。既定は ReazonSpeech k2 v2（日本語専用、軽くて速い。句読点は付かず、数字は漢数字になることがあります）。高精度は Whisper large-v3-turbo（句読点あり、文ごとに数秒かかることがあります）。音声入力中の切り替えも即時反映されます
-- 4つ目の「muse.ai のマイク」は、チャット画面のマイクボタン（「メッセージを音声入力」）を自動で操作します（無料）。音声は muse.ai 経由で Meta の音声認識へ送られます。話し終わり（少しの無音）をローカルで検知して「録音を停止」を押し、認識した文が入力欄に入ったらすぐ録音を始め直します。録音中はチャットの入力欄が隠れ、自動送信は録音中の「送信」ボタンで行います。muse.ai の画面が変わると動かなくなることがあります
-- 3つ目の Gemini Transcribe 1 はクラウド認識です（最高精度・有料：1時間あたり約0.19ドル、無料枠あり）。話した区間の音声だけを Google の Gemini API へ送ります。設定の音声タブで Gemini APIキー（Google AI Studio で発行）を登録してください。キーは暗号化して保存します
-- 設定の音声タブで「Gemini で文字起こしを補正する」をオンにすると、ReazonSpeech などの確定文を入力欄へ入れる前に Gemini（既定：`gemini-2.5-flash-lite`／高精度：`gemini-2.5-flash`）で誤変換修正・句読点付与・フィラー除去を行います。よく使う固有名詞・技術用語を「単語ヒント」として渡せます（失敗時は原文のまま入力します）
-- 話す言語は設定の音声タブの「🎤 音声入力で話す言語」で選べます（既定：表示言語に合わせる）。英語は Whisper と Gemini で認識できます（Gemini の補正も英語用の指示で行います）。ReazonSpeech は日本語専用なので、英語を選んでいるとその旨を表示します。muse.ai のマイクは muse.ai 側の設定に従います
-- 初回だけ認識モデル（ReazonSpeech 約160MB／Whisper large-v3-turbo 約1GB）をダウンロードしてユーザーデータフォルダーに保存します（進捗が画面に出ます）。2回目以降はネット接続不要です。マイクが開けないときは理由が画面に出ます
+- Clicking the 🎤 button turns the microphone on and keeps it on. It does not stop when you finish speaking, and even if recognition ends due to silence or an error, it restarts automatically. It stops only when you click 🎤 again, or when microphone permission is missing
+- Each finalized sentence goes into the chat input box, and after 5 seconds of silence it is sent with Enter (this can be turned off on the Audio tab of Settings). Speaking again restarts the countdown, and if you edit the input box by hand, it is not auto-sent. The interim transcript is shown at the top center of the input box (with a microphone level meter while recording), and it can be dragged to move it (the position is saved, and a double-click returns it to the original position)
+- The on/off state is saved; if it was on when the app closed, it resumes automatically on the next launch
+- While a reply is being read aloud or a notification sound is playing, input is paused before playback so the app does not pick up its own voice, and it resumes automatically 3 seconds after playback ends. Sentences finalized right after resuming, and reply-like stock phrases generated from quiet segments, are treated as echo or hallucination and are not put into the input box. It also keeps working behind icon mode
+- Recognition is local (sherpa-onnx + Silero VAD, free and offline), and your voice never leaves the PC. Speech is finalized at sentence breaks (a short silence) and put into the input box
+- The engine is selectable on the Audio tab of Settings. The default is ReazonSpeech k2 v2 (Japanese only, light and fast; no punctuation, and numbers may come out as kanji numerals). For higher accuracy, Whisper large-v3-turbo (with punctuation; may take a few seconds per sentence). Switching takes effect immediately, even during voice input
+- The fourth engine, "muse.ai microphone", automatically operates the chat screen's microphone button ("Voice input for message") (free). Your voice is sent through muse.ai to Meta's speech recognition. The end of speech (a short silence) is detected locally, "Stop recording" is pressed, and as soon as the recognized sentence lands in the input box, recording starts again. While recording, the chat input box is hidden, and auto-send uses the "Send" button shown during recording. It may stop working if the muse.ai screen changes
+- The third engine, Gemini Transcribe 1, is cloud recognition (highest accuracy, paid: about $0.19 per hour, with a free tier). Only the audio of the segments you spoke is sent to Google's Gemini API. Register a Gemini API key (issued in Google AI Studio) on the Audio tab of Settings. The key is stored encrypted
+- Turning on "Correct transcripts with Gemini" on the Audio tab of Settings makes Gemini (default: `gemini-2.5-flash-lite`; higher accuracy: `gemini-2.5-flash`) fix mis-conversions, add punctuation, and remove fillers from finalized sentences from ReazonSpeech and others before they go into the input box. Frequently used proper nouns and technical terms can be passed as "word hints" (on failure, the original text is entered as-is)
+- The spoken language can be chosen with "🎤 Spoken language for voice input" on the Audio tab of Settings (default: follow the display language). English can be recognized with Whisper and Gemini (Gemini correction also uses English instructions). ReazonSpeech is Japanese only, so if English is selected, that is indicated on screen. The muse.ai microphone follows muse.ai's own settings
+- Only on first use, the recognition models (ReazonSpeech about 160 MB / Whisper large-v3-turbo about 1 GB) are downloaded and stored in the user data folder (progress is shown on screen). From the second time on, no network connection is needed. If the microphone cannot be opened, the reason is shown on screen
 
-### 声で操作する
+### Voice commands
 
-- 音声入力の途中で、1回の発話がまるごと次の言葉のときは、入力欄に入れずに操作します（文の途中に出てくる言葉では動きません）
-  - 「送信」「送って」：5秒待たずにすぐ送信します（自動送信の設定がオフでも送ります）
-  - 「消して」「クリア」：入力欄を空にします
-  - 「取り消し」「1つ戻す」「戻して」：直前に音声入力で入れた1文だけを末尾から消します
-  - 「止めて」「ストップ」：読み上げを止めます。ReazonSpeech／Whisper では読み上げ中も聞き続けて受け付けます（それ以外の言葉は読み上げの残響として捨てます）。Gemini／muse.ai では読み上げ中は止まっているので、ショートカットキーか⏹を使ってください
-  - 「次へ」「スキップ」「飛ばして」：読み上げ中の今の文を飛ばして次の文へ進みます（ReazonSpeech／Whisper では読み上げ中も受け付けます）
-  - 「もう一回」「聞き直す」：直前の返信をもう一回読み上げます
-  - 「承認開いて」「承認画面」：承認フロートを開きます（許可ボタンは押しません）
-  - 「配信モード」：配信中モードのオン／オフを切り替えます
-  - 英語でも言えます："send"、"clear"、"undo"、"stop"、"skip"、"repeat"、"open approval"、"stream mode"（"Send it." のような言い方も可）
+- During voice input, when a whole utterance is exactly one of the following phrases, it is treated as a command instead of being put into the input box (the same words in the middle of a sentence do nothing)
+  - "送信" / "送って" (Send it): sends immediately without waiting 5 seconds (sends even when auto-send is off)
+  - "消して" / "クリア" (Clear): empties the input box
+  - "取り消し" / "1つ戻す" / "戻して" (Undo): deletes only the last sentence entered by voice input, from the end
+  - "止めて" / "ストップ" (Stop): stops read-aloud. With ReazonSpeech / Whisper it keeps listening during read-aloud and accepts this command (other words are discarded as read-aloud echo). With Gemini / muse.ai, input is paused during read-aloud, so use the shortcut key or ⏹ instead
+  - "次へ" / "スキップ" / "飛ばして" (Skip): skips the sentence currently being read and moves to the next (also accepted during read-aloud with ReazonSpeech / Whisper)
+  - "もう一回" / "聞き直す" (Repeat): reads the previous reply once more
+  - "承認開いて" / "承認画面" (Open approval): opens the approval float (does not press the allow button)
+  - "配信モード" (Stream mode): toggles streaming mode on/off
+  - They can also be said in English: "send", "clear", "undo", "stop", "skip", "repeat", "open approval", "stream mode" (phrasings like "Send it." also work)
 
-### 見張り（🟢／⚠／⏳）
+### Watcher (🟢 / ⚠ / ⏳)
 
-- ボタン列の一番上のボタンで、MuseLink の接続と Muse の返信の進み具合を見せます
-  - 🟢：問題なし
-  - ⚠：この PC の MuseLink が応答しない（5秒ごとに確認、3回続けて失敗）、またはトンネル経由で承認コンソールに届かない（15秒続けて）。MuseLink の接続が一時停止していないか確かめてください
-  - ⏳：送信してから、または生成中のまま、返信が5分以上増えない。長いコマンドの実行中のこともあります
-- MuseLink の確認は `127.0.0.1:18790` へ TCP でつなげるかだけを見ます（HTTP では叩かないので MuseLink の監査ログに残らず、トークンも使いません）。ポートは環境変数 `MUSE_DISPLAY_MUSELINK_PORT` で変えられます
-- 状態が変わったときは入力欄の上に表示し、Windows のトースト通知も出します（⚠になったとき、⚠から戻ったとき、⏳になったとき）
+- The top button in the button row shows the MuseLink connection and the progress of Muse's replies
+  - 🟢: no problems
+  - ⚠: MuseLink on this PC is not responding (checked every 5 seconds, after 3 consecutive failures), or the approval console cannot be reached through the tunnel (for 15 consecutive seconds). Check that the MuseLink connection is not paused
+  - ⏳: after sending, or while still generating, the reply has not grown for over 5 minutes. A long-running command can also cause this
+- The MuseLink check only tests a TCP connection to `127.0.0.1:18790` (it does not use HTTP, so nothing is left in MuseLink's audit log, and no token is used). The port can be changed with the `MUSE_DISPLAY_MUSELINK_PORT` environment variable
+- When the state changes, it is shown above the input box, and a Windows toast is also displayed (when it turns ⚠, when it recovers from ⚠, and when it turns ⏳)
 
-### 配信中モード（📡）
+### Streaming mode (📡)
 
-- 配信中に、🎤と返信の読み上げをまとめて止めます。もう一度押すと、入る前の状態に戻します。配信中モードのまま再起動しても止まったまま開きます
-- 承認の通知音は、承認に気づけなくなると困るので止めません
+- While streaming, 🎤 and reply read-aloud are stopped together. Pressing it again restores the state from before you entered the mode. Even if you restart while in streaming mode, it opens still stopped
+- The approval notification sound is not stopped, so that you do not miss approvals
 
-### ショートカットキー
+### Shortcut keys
 
-ほかのアプリを使っている間も効きます。ほかのアプリが先に使っているキーは登録できません。承認の「許可」は押し間違いが危ないので割り当てていません。
+These work while you are using other apps. Keys already used by another app cannot be registered. "Allow" for approvals is intentionally not assigned, because pressing it by mistake would be dangerous.
 
-| キー | 動作 |
+| Key | Action |
 | --- | --- |
-| `Ctrl` + `Alt` + `V` | 🎤 音声入力のオン／オフ |
-| `Ctrl` + `Alt` + `S` | ⏹ 読み上げを止める |
-| `Ctrl` + `Alt` + `N` | ⏭ 今の文をスキップ |
-| `Ctrl` + `Alt` + `P` | 🔁 直前の返信をもう一回読む |
-| `Ctrl` + `Alt` + `R` | 🗣 読み上げのオン／オフ |
-| `Ctrl` + `Alt` + `B` | 📡 配信中モードのオン／オフ |
+| `Ctrl` + `Alt` + `V` | 🎤 Toggle voice input on/off |
+| `Ctrl` + `Alt` + `S` | ⏹ Stop read-aloud |
+| `Ctrl` + `Alt` + `N` | ⏭ Skip the current sentence |
+| `Ctrl` + `Alt` + `P` | 🔁 Read the previous reply again |
+| `Ctrl` + `Alt` + `R` | 🗣 Toggle read-aloud on/off |
+| `Ctrl` + `Alt` + `B` | 📡 Toggle streaming mode |
 
-### 📁 フォルダー一覧
+### 📁 Folder list
 
-- 📁ボタンで、MuseLinkの許可フォルダーを権限（検＝検索／読＝読み取り／書＝書き込み／実＝実行）付きでドロップダウン表示します
-- 項目をクリックすると、そのパスをチャットの入力欄に挿入します（自動送信はしません）。右端の📂ボタンでそのフォルダーをエクスプローラーで開けます
-- 一覧の下の「MuseLinkを開く」でMuseLink本体を起動できます。許可フォルダーの追加・変更はMuseLink側で行います（後述の「注意点」参照）
+- The 📁 button shows MuseLink's allowed folders in a dropdown, with their permissions (Search / Read / Write / Exec)
+- Clicking an item inserts its path into the chat input box (it is not auto-sent). The 📂 button at the right end opens that folder in Explorer
+- "Open MuseLink" at the bottom of the list launches the MuseLink app itself. Adding or changing allowed folders is done on the MuseLink side (see "Notes" below)
 
-### 右クリックメニュー
+### Right-click menu
 
-- すべてのウィンドウで同じ右クリックメニューを使えます
-- 一番上に、設定で登録した入力文（定型文）が並びます。グループ名を付けた項目はサブメニューにまとまります。クリックするとチャットの入力欄に入り、「そのまま送信」をオンにした項目（`⏎`付き）は続けてEnter送信します（承認フロートのPIN入力欄で右クリックした場合は自動送信せずPIN欄に入れます）
-- 選択文字のGoogle検索・コピー、リンクや画像の操作、編集操作（切り取り／コピー／貼り付け等）、戻る／進む／再読み込み、ブラウザで開く、ができます
+- The same right-click menu is available in every window
+- At the top are the phrases (boilerplate texts) you registered in Settings. Items with a group name are collected into a submenu. Clicking one puts it into the chat input box, and items with "Send as-is" enabled (marked with `⏎`) are sent with Enter right away (when you right-click in the approval float's PIN field, the text goes into the PIN field without auto-sending)
+- Google search and copy for selected text, operations for links and images, editing operations (cut / copy / paste, etc.), Back / Forward / Reload, and Open in browser are available
 
-### 通知音
+### Notification sounds
 
-- 同梱の8種類から選べます：「承認お願いします」（既定）、従来のチャイム、ポップ、ベル、マリンバ、ソフト、キラキラ、ピピッ。「承認お願いします」は `assets/approval.wav` を自分の音声ファイルに差し替えて使う想定で、同梱版はチャイム音です。差し替えた音声は個人用なので、公開リポジトリへはコミットしません
-- 自分の音声ファイル（wav / mp3 / ogg / m4a / aac / flac / webm、10MBまで）を追加できます。追加したファイルはアプリ内にコピーして保存します
-- 音量を調整できます。🔊ボタンで通知音のオン／オフを切り替えられます
+- You can choose from 8 bundled sounds: "承認お願いします" ("Please approve", a voice prompt; the default), the classic chime, Pop, Bell, Marimba, Soft, Sparkle, and Beep-beep. "Please approve" is meant to be replaced with your own audio file at `assets/approval.wav`; the bundled file is a chime sound. A replaced voice file is personal, so it is not committed to the public repository
+- You can add your own audio files (wav / mp3 / ogg / m4a / aac / flac / webm, up to 10 MB). Added files are copied into the app for storage
+- The volume can be adjusted. The 🔊 button toggles the notification sound on/off
 
-### 作業状態の通知
+### Work status notifications
 
-- 作業中（`working`）の間は、画面上部中央に「⏳ 作業中 0:00」のように経過時間つきの表示が点滅しながら出続けます。完了（`done`）になると表示が消え、通知音が鳴ります
-- Muse（エージェント）が書き込む `status.json` を2秒ごとに読みます。作業完了（`done`）になったときだけ、メインウィンドウが最前面でない場合に限ってトーストで知らせます（フォーカス中・最前面固定で見えている間は出しません）。承認通知は一番短い「コマンド承認が必要です」だけです。形式は後述
+- While work is in progress (`working`), a blinking indicator with elapsed time, like "⏳ Working 0:00", stays at the top center of the screen. When it completes (`done`), the indicator disappears and the notification sound plays
+- The `status.json` written by Muse (the agent) is read every 2 seconds. Only when work completes (`done`), and only when the main window is not in front, does it notify you with a toast (nothing is shown while it is focused or pinned in front of you). The approval notification is only the shortest one, "A command needs your approval". See below for the format
 
-### ウィンドウ
+### Window
 
-- 枠なしの小さいウィンドウです。⠿をドラッグして移動、ダブルクリックで最大化します
-- チャット画面の空白（文字やボタン・アイコンのない所）を掴んでも移動できます。文字の上では文字選択、ボタンや入力欄の上ではクリックがそのまま効きます
-- 位置・大きさ・最大化状態・最前面設定・不透明度（30〜100%）・トレイ格納設定を保存します。モニター構成が変わって保存位置が画面外になった場合は、位置をリセットします
-- システムトレイに常駐し、トレイアイコンのクリックで前面表示、右クリックメニューから承認フロート表示・配信中モード・読み上げ・音声入力・設定・終了を操作できます。設定の表示タブで「閉じるボタン（×）でシステムトレイに格納する」や「Windows 起動時に自動で開く」を有効にできます
-- ミューズ君のアイコンボタンで「アイコンだけのモード」に切り替えられます。アプリのアイコン（ミューズ君の絵）をそのまま大きく表示し、`status.json` の状況（待機中／作業中／承認待ち／完了／エラー）と状況説明の文章を一緒に出します。小さいウィンドウに縮み（160×220まで小さくできます）、「💬 チャットに戻る」ボタンかダブルクリックで元の位置・大きさに戻ります。モードは保存され、次回起動時も同じモードで開きます（`--icon-mode` / `--chat-mode` 引数でも指定できます）。アイコンモード中もチャットは裏で生きているので、承認検知・読み上げ・通知はそのまま動きます。絵はそのまま変えず、後付けのキーボードや手も重ねずに、アイコン画像そのものがパソコンをカタカタ打っているように小刻みに上下・左右へ揺れるアニメーションが付きます。浮遊・影の伸縮もあり、状態で動きが変わります（作業中は速く、承認待ちは揺れが大きく、エラー時は停止。OSの「アニメーションを減らす」設定では止まります）。`assets/icon-typing.mp4`（同梱）があると、アイコンモードではその動画を音なしでループ再生します。ファイルが無ければ従来のアイコン画像表示に戻ります
-- ミニモード（アイコンだけのモード）では、メインウィンドウを隠して、小さな吹き出しウィンドウだけを残します。ほかの作業をしながら、マイク入れっぱなしで使うためのものです（配信中モードの間を除き、ミニモードに入るとマイクがオンになります）
-  - 吹き出しの見出しに今の状態を色付きで出します：🎤 聞き取り中（青）／💬 聞き取っています（紫）／⏱ あと○秒黙ると送信（橙、減っていく輪っか付き）／📨 送信中（緑）／🗣 Muse が話しています（桃）／🔔 承認待ち（赤）／マイク停止中（灰）
-  - 最後に聞き取った文と、Muse が読み上げている文（字幕）を出します
-  - ボタン：「送信」（すぐ送る）、「消す」（入力欄を空にする）、「やめる」（カウントダウン中だけ。自動送信だけを取り消し、文は残す）、「💬 戻る」（チャット画面に戻る）
-  - 普段は少し透けていて、マウスが通り抜けます（下のウィンドウを操作できます）。吹き出しにマウスを乗せたときだけ、くっきりして押せるようになります
-  - 見出しをドラッグすると動かせます。画面の端に近づけると吸い付き、位置は次回も覚えています（`bubble-position.json`）
-  - 20秒ほど何も起きないと、小さな丸（状態のアイコンだけ）に縮みます。話し始める・状態が変わる・マウスを乗せると広がります
-  - 全画面のゲーム・動画・プレゼンが前にある間と、配信中モードの間は隠れます（全画面の判定は Windows の `SHQueryUserNotificationState` を1.5秒ごとに見ています。ミニモードの間だけ動きます）
-  - 承認ピルは、ミニモードの間は吹き出しのすぐ下（入らなければ上）に出ます
-- 外部リンクは既定のブラウザで開きます。ログイン用のポップアップは、同じセッションの子ウィンドウで開きます
+- A small frameless window. Drag ⠿ to move it, double-click to maximize
+- You can also grab an empty area of the chat screen (where there is no text, button, or icon) to move it. On text, text selection works as usual; on buttons and the input box, clicks work as usual
+- Position, size, maximized state, always-on-top setting, opacity (30–100%), and the minimize-to-tray setting are saved. If a monitor configuration change leaves the saved position off-screen, the position is reset
+- It resides in the system tray: clicking the tray icon brings it to the front, and the right-click menu lets you open the approval float, streaming mode, read-aloud, voice input, Settings, and Quit. On the Display tab of Settings you can enable "Minimize to the system tray with the close (×) button" and "Open automatically when Windows starts"
+- The Muse icon button switches to "icon-only mode". It shows the app icon (the Muse character artwork) large, as-is, together with the `status.json` status (Idle / Working / Awaiting approval / Done / Error) and a status description. The window shrinks (down to 160×220), and the "💬 Back to chat" button or a double-click restores the original position and size. The mode is saved and restored on the next launch (it can also be specified with the `--icon-mode` / `--chat-mode` arguments). Even in icon mode the chat stays alive in the background, so approval detection, read-aloud, and notifications keep working. The artwork itself is not altered, and no overlaid keyboard or hands are drawn; instead, the icon image itself has an animation that jiggles it slightly up/down and left/right as if it were typing on a PC. It also floats and its shadow stretches and shrinks, and the motion changes with the state (faster while working, larger swings while awaiting approval, stopped on error; it stops when the OS "reduce animations" setting is on). If `assets/icon-typing.mp4` (bundled) is present, icon mode loops that video without sound. If the file is missing, it falls back to the icon image display
+- In mini mode (icon-only mode), the main window is hidden and only a small bubble window remains. It is for using the always-on microphone while doing other work (entering mini mode turns the microphone on, except during streaming mode)
+  - The bubble's heading shows the current state in color: 🎤 Listening (blue) / 💬 Hearing you (purple) / ⏱ Sends after ○ seconds of silence (orange, with a shrinking ring) / 📨 Sending (green) / 🗣 Muse is speaking (pink) / 🔔 Awaiting approval (red) / Microphone stopped (gray)
+  - It shows the last sentence heard and the sentence Muse is reading aloud (subtitles)
+  - Buttons: "Send" (send right away), "Clear" (empty the input box), "Cancel" (only during the countdown; cancels just the auto-send and keeps the text), "💬 Back" (return to the chat screen)
+  - Normally it is slightly translucent and the mouse passes through it (you can operate the window underneath). Only when the mouse is over the bubble does it become solid and clickable
+  - Drag the heading to move it. Near a screen edge it snaps, and the position is remembered for next time (`bubble-position.json`)
+  - After about 20 seconds of nothing happening, it shrinks to a small circle (just the status icon). It expands when you start speaking, when the state changes, or when the mouse is over it
+  - It is hidden while a full-screen game, video, or presentation is in front, and during streaming mode (full-screen detection checks Windows' `SHQueryUserNotificationState` every 1.5 seconds; it only runs during mini mode)
+  - During mini mode, the approval pill appears just below the bubble (or above it if it does not fit)
+- External links open in the default browser. Login popups open in a child window with the same session
 
-## 画面のボタン（チャット入力欄の上）
+## Buttons on screen (above the chat input box)
 
-ボタンはチャット入力欄の枠の上に1列で並びます。入力欄が伸びても枠の上端に付いていきます。ボタンは1つずつ掴んで好きな位置へ動かせます（位置は保存、ダブルクリックでそのボタンだけ元の位置、🧩で全部元に戻る）。
+The buttons line up in a row on the frame of the chat input box. When the input box grows, they stay attached to the top edge of the frame. Each button can be grabbed and moved to any position (positions are saved; a double-click returns that button to its original position, and 🧩 returns all of them).
 
-| ボタン | 動作 |
+| Button | Action |
 | --- | --- |
-| 🟢 / ⚠ / ⏳ | 見張り（MuseLink の接続と返信の進み具合）。クリックで詳細 |
-| 🛡️ | 承認フロートを開く（承認待ちのときはバッジ付き） |
-| 🗣 | 返信の読み上げのオン／オフ |
-| ⏹ | 読み上げを止める |
-| ⏭ | 読み上げ中の今の文をスキップ |
-| 🔁 | 直前の返信をもう一回読む |
-| 🎤 | 音声入力を入れっぱなしにする／止める（5秒無音でEnter送信、設定でオフ可） |
-| 📡 | 配信中モード（🎤と読み上げをまとめて止める／元に戻す） |
-| 📁 | MuseLinkの許可フォルダー一覧 |
-| ミューズ君のアイコン | アイコンだけのモード（絵＋状況説明）へ切り替え |
-| ⚙ | 設定ウィンドウを開く |
-| 🔊 | 通知音のオン／オフ |
-| 📌 | 常に最前面のオン／オフ |
-| ↻ | チャットを再読み込み |
-| ↗ | チャットを既定のブラウザで開く |
-| − / □ / × | 最小化／最大化・復元／閉じる |
-| 🧹 | チャット入力欄の文字を消す |
-| 🧩 | 動かしたボタンの位置を全部元に戻す |
+| 🟢 / ⚠ / ⏳ | Watcher (MuseLink connection and reply progress). Click for details |
+| 🛡️ | Open the approval float (with a badge while an approval is pending) |
+| 🗣 | Toggle reply read-aloud on/off |
+| ⏹ | Stop read-aloud |
+| ⏭ | Skip the sentence currently being read |
+| 🔁 | Read the previous reply once more |
+| 🎤 | Turn always-on voice input on/off (sends with Enter after 5 seconds of silence; can be disabled in Settings) |
+| 📡 | Streaming mode (stop 🎤 and read-aloud together / restore them) |
+| 📁 | List of MuseLink's allowed folders |
+| Muse icon | Switch to icon-only mode (artwork + status description) |
+| ⚙ | Open the Settings window |
+| 🔊 | Toggle the notification sound on/off |
+| 📌 | Toggle always-on-top on/off |
+| ↻ | Reload the chat |
+| ↗ | Open the chat in the default browser |
+| − / □ / × | Minimize / Maximize-Restore / Close |
+| 🧹 | Clear the text in the chat input box |
+| 🧩 | Return all moved buttons to their original positions |
 
-## 設定ウィンドウ（⚙）
+## Settings window (⚙)
 
-| タブ | 内容 |
+| Tab | Contents |
 | --- | --- |
-| 表示 | 表示言語（自動／日本語／English）、チャットの文字サイズ、フォント、「招待」を隠すか、ウィンドウの不透明度、×でトレイ格納、Windows 起動時の自動起動 |
-| 音声 | 通知音の選択・追加・削除・試聴・音量、読み上げのオン／オフ、TTSエンジン、話者、音量、速度、接続先URL、OpenAI APIキー、単語読み替え辞書、英語の文の話者、🎤音声入力エンジン（ReazonSpeech／Whisper／Gemini／muse.ai）、音声入力で話す言語、Gemini APIキー、5秒無音でのEnter送信 |
-| 入力文 | 右クリックメニューに並べる入力文の追加・編集・削除・グループ分け・「そのまま送信」設定（最大50件）。「MuseLink 連携タスクの文を追加」ボタンで、連携タスクの投入形式を伝える定型文をワンクリックで追加できます（重複追加なし）。「Muse に知らせる」で入れた一言をそのまま送信するかもここで選べます |
-| 状態・診断 | MuseLink接続・承認ペアリング・音声設定の状態一覧と、直近の診断ログ確認・クリップボードコピー |
+| Display | Display language (Auto / Japanese / English), chat text size, font, whether to hide "Invite", window opacity, minimize to tray with ×, auto-start when Windows starts |
+| Audio | Notification sound selection / adding / removing / preview / volume, read-aloud on/off, TTS engine, voice, volume, speed, base URL, OpenAI API key, speech dictionary, voice for English sentences, 🎤 voice input engine (ReazonSpeech / Whisper / Gemini / muse.ai), spoken language for voice input, Gemini API key, Enter-send after 5 seconds of silence |
+| Phrases | Add / edit / delete / group the phrases shown in the right-click menu, and the "Send as-is" setting (up to 50). The "Add the MuseLink linked-task phrase" button adds, in one click, a boilerplate text explaining the linked-task submission format (no duplicates). You can also choose here whether a message inserted with "Tell Muse" is sent as-is |
+| Status & Diagnostics | A list of the MuseLink connection, approval pairing, and audio settings states, plus viewing recent diagnostic logs and copying them to the clipboard |
 
-## 前提
+## Prerequisites
 
-- Windows（通知はWindowsトーストを使用）
-- [MuseLink](https://github.com/Aenvo/MuseLink) が動作していること
-- MuseLink側で承認コンソール（Remote Approval Console）を有効化し、承認PINを設定していること
-- 読み上げにローカルエンジンを使う場合は、そのエンジンが起動していること
+- Windows (notifications use Windows toasts)
+- [MuseLink](https://github.com/Aenvo/MuseLink) running
+- The approval console (Remote Approval Console) enabled on the MuseLink side, with an approval PIN set
+- If you use a local engine for read-aloud, that engine must be running
 
-> 承認コンソールを公開トンネル経由で使う場合は、承認PINの設定を強く推奨します。
+> If you use the approval console through a public tunnel, setting an approval PIN is strongly recommended.
 
-## セットアップ
+## Setup
 
-### 1. 承認コンソールのURLを設定する
+### 1. Set the approval console URL
 
-承認コンソールのURLは個人の接続先を含むため、コードには埋め込んでいません。次のいずれかで指定してください。
+The approval console URL contains your personal connection endpoint, so it is not embedded in the code. Specify it in one of these ways:
 
-- 環境変数 `MUSE_DISPLAY_APPROVAL_URL` にURLを設定する
-- `approval-url.txt` を作り、URLを1行で書く。置き場所は次のいずれか：`%APPDATA%\MuseDisplay`、exeと同じフォルダ、`%USERPROFILE%\Documents\GitHub\muse-display`、プロジェクトフォルダ
+- Set the URL in the `MUSE_DISPLAY_APPROVAL_URL` environment variable
+- Create `approval-url.txt` with the URL on a single line. Place it in one of: `%APPDATA%\MuseDisplay`, the same folder as the exe, `%USERPROFILE%\Documents\GitHub\muse-display`, or the project folder
 
 ```text
-https://<あなたのMuseLinkのホスト>/approval
+https://<your MuseLink host>/approval
 ```
 
-`approval-url.txt` は `.gitignore` で除外されているので、リポジトリには入りません。
+`approval-url.txt` is excluded by `.gitignore`, so it never enters the repository.
 
-### 2. 依存関係のインストールと起動
+### 2. Install dependencies and launch
 
 ```powershell
 npm install
 npm start
 ```
 
-### 3. ペアリング
+### 3. Pairing
 
-初回は承認フロートでペアリングが必要です。🛡️で承認フロートを開き、⤢で広げてから、MuseLink側で発行した3分有効のワンタイムペアリングコードと承認PINを入力してください。
+On first use, pairing is required in the approval float. Open the approval float with 🛡️, expand it with ⤢, and enter the one-time pairing code issued on the MuseLink side (valid for 3 minutes) together with the approval PIN.
 
-承認のセッションは `persist:approval` パーティションに保存されるので、次回以降はそのまま使えます。チャットのログインセッションは `persist:chat` に別々に保存されます。
+The approval session is stored in the `persist:approval` partition, so from the next time on it can be used as-is. The chat login session is stored separately in `persist:chat`.
 
-## 作業状態ファイル（status.json）
+## Work status file (status.json)
 
-Muse（エージェント）が作業状態を書き込むファイルです。アプリは2秒ごとに読みます。
+This is the file Muse (the agent) writes its work status to. The app reads it every 2 seconds.
 
-- 探索先：環境変数 `MUSE_DISPLAY_STATUS` で指定したパス、`%USERPROFILE%\Documents\GitHub\muse-display\status.json`、exeと同じフォルダの `status.json`、プロジェクトフォルダの `status.json`。複数ある場合は更新時刻が最も新しいものを使います
-- 形式の例は `status.example.json` を参照してください
+- Search locations: the path given by the `MUSE_DISPLAY_STATUS` environment variable, `%USERPROFILE%\Documents\GitHub\muse-display\status.json`, a `status.json` in the same folder as the exe, and a `status.json` in the project folder. If several exist, the most recently updated one is used
+- See `status.example.json` for an example of the format
 
 ```json
 {
   "state": "working",
-  "message": "AozoraVoiceの修正中",
+  "message": "Fixing AozoraVoice",
   "updatedAt": "2026-12-13T09:15:00+09:00"
 }
 ```
 
-| フィールド | 内容 |
+| Field | Contents |
 | --- | --- |
-| `state` | `idle`（待機中）/ `working`（作業中）/ `waiting_approval`（承認待ち）/ `done`（完了）/ `error`（エラー） |
-| `message` | 一言メッセージ（任意）。通知の本文に使います |
-| `updatedAt` | ISO 8601形式の更新時刻（任意） |
+| `state` | `idle` / `working` / `waiting_approval` / `done` / `error` |
+| `message` | A short message (optional). Used as the notification body |
+| `updatedAt` | Update time in ISO 8601 format (optional) |
 
-実際の `status.json` は実行時の状態ファイルなので、`.gitignore` で除外しています。
+The actual `status.json` is a runtime state file, so it is excluded by `.gitignore`.
 
-## 環境変数
+## Environment variables
 
-| 変数 | 内容 |
+| Variable | Contents |
 | --- | --- |
-| `MUSE_DISPLAY_APPROVAL_URL` | 承認コンソールのURL |
-| `MUSE_DISPLAY_STATUS` | `status.json` のパス |
-| `MUSE_DISPLAY_MUSELINK_HOME` | MuseLinkの設定フォルダー（既定：`~/.muse-bridge`） |
-| `MUSE_DISPLAY_MUSELINK_PORT` | 見張りで確かめる MuseLink のポート（既定：18790） |
-| `MUSE_DISPLAY_MUSELINK_PATH` | 「MuseLinkを開く」で起動するMuseLink本体（`muse-connector.exe`）のパス。ポータブル版を使う場合に指定してください |
+| `MUSE_DISPLAY_APPROVAL_URL` | The approval console URL |
+| `MUSE_DISPLAY_STATUS` | Path to `status.json` |
+| `MUSE_DISPLAY_MUSELINK_HOME` | MuseLink's settings folder (default: `~/.muse-bridge`) |
+| `MUSE_DISPLAY_MUSELINK_PORT` | The MuseLink port the watcher checks (default: 18790) |
+| `MUSE_DISPLAY_MUSELINK_PATH` | Path to the MuseLink app itself (`muse-connector.exe`) launched by "Open MuseLink". Specify it when using the portable edition |
 
-## 開発・ビルド
+## Development & building
 
 ```powershell
 npm install
-npm start          # 開発起動
-npm run check      # 構文チェック（差し込みスクリプトも含む）
-npm run dist:dir   # ビルド（release\win-unpacked\MuseDisplay.exe）
+npm start          # Launch for development
+npm run check      # Syntax check (including injected scripts)
+npm run dist:dir   # Build (release\win-unpacked\MuseDisplay.exe)
 ```
 
-### ファイル構成
+### File layout
 
-| ファイル | 役割 |
+| File | Role |
 | --- | --- |
-| `main.js` | メインプロセス。ウィンドウ管理、通知、IPC、TTSの中継、MuseLink設定の読み取り、右クリックメニュー |
-| `preload.js` | `window.museDisplay` として画面側にAPIを公開（contextIsolation有効） |
-| `tts.js` | 音声合成モジュール（11種のエンジン） |
-| `voice-input.js` | 音声入力（入れっぱなし）。認識モデルの準備、認識ワーカーの起動、Gemini Transcribe 1（クラウド）への送信 |
-| `voice-worker.js` | 音声入力の子プロセス。Silero VAD で発話を区切り、ReazonSpeech／Whisper でローカル認識（Gemini のときは区切った音声を、muse.ai のときは話し終わりを返すだけ） |
-| `renderer/index.html`, `renderer.js`, `style.css` | メイン画面（チャットWebView、承認検知用の非表示WebView、ボタン列、フォルダー一覧） |
-| `renderer/approval-float.*` | 承認フロート |
-| `renderer/bubble.html` | ミニモードの吹き出し（状態・聞き取った文・字幕・送信／消す／やめる／戻る） |
-| `renderer/settings.*` | 設定ウィンドウ |
-| `renderer/notification-sounds.js` | 同梱の通知音の一覧 |
-| `renderer/i18n.js` | 表示言語（日本語／英語）の切り替え。日本語の文言をキーにした英訳の辞書と `t()`、HTML の固定文言を訳す `applyDom()`。メインプロセスも `require` して使う |
-| `assets/` | アイコン、通知音（`approval.wav`、`sounds/*.wav`） |
+| `main.js` | Main process. Window management, notifications, IPC, TTS relaying, reading MuseLink settings, right-click menu |
+| `preload.js` | Exposes the API to the renderer as `window.museDisplay` (with contextIsolation enabled) |
+| `tts.js` | Speech synthesis module (11 engines) |
+| `voice-input.js` | Voice input (always-on). Preparing recognition models, launching the recognition worker, sending to Gemini Transcribe 1 (cloud) |
+| `voice-worker.js` | Child process for voice input. Splits utterances with Silero VAD and recognizes locally with ReazonSpeech / Whisper (for Gemini it returns the split audio; for muse.ai it only returns the end of speech) |
+| `renderer/index.html`, `renderer.js`, `style.css` | Main screen (chat WebView, hidden WebView for approval detection, button row, folder list) |
+| `renderer/approval-float.*` | Approval float |
+| `renderer/bubble.html` | Mini-mode bubble (state, heard sentences, subtitles, Send / Clear / Cancel / Back) |
+| `renderer/settings.*` | Settings window |
+| `renderer/notification-sounds.js` | List of bundled notification sounds |
+| `renderer/i18n.js` | Display language (Japanese / English) switching. A translation dictionary keyed by the Japanese strings with `t()`, and `applyDom()` which translates the fixed text in HTML. The main process also `require`s and uses it |
+| `assets/` | Icons and notification sounds (`approval.wav`, `sounds/*.wav`) |
 
-### 保存場所
+### Storage locations
 
-- ウィンドウの位置・大きさ・最前面設定：`%APPDATA%\MuseDisplay\window-state.json`
-- 暗号化したAPIキー（OpenAI TTS 用・Gemini 音声入力用）：`%APPDATA%\MuseDisplay\tts-settings.json`
-- ミニモードの吹き出しの位置：`%APPDATA%\MuseDisplay\bubble-position.json`
-- 音声入力の認識モデル（Silero VAD、ReazonSpeech、Whisper）：`%APPDATA%\MuseDisplay\voice-models`
-- 追加した通知音：`%APPDATA%\MuseDisplay\notification-sounds`
-- 画面側の設定（文字サイズ、フォント、通知音、読み上げ、入力文など）：アプリ内の localStorage
-- パッケージ版の初回起動時に、スタートメニューへAppUserModelId付きショートカットを登録します（Windowsトースト通知でアプリ名・アイコンを正しく表示するため）
+- Window position, size, and always-on-top setting: `%APPDATA%\MuseDisplay\window-state.json`
+- Encrypted API keys (for OpenAI TTS and Gemini voice input): `%APPDATA%\MuseDisplay\tts-settings.json`
+- Mini-mode bubble position: `%APPDATA%\MuseDisplay\bubble-position.json`
+- Voice input recognition models (Silero VAD, ReazonSpeech, Whisper): `%APPDATA%\MuseDisplay\voice-models`
+- Added notification sounds: `%APPDATA%\MuseDisplay\notification-sounds`
+- Renderer-side settings (text size, font, notification sound, read-aloud, phrases, etc.): the app's localStorage
+- On the packaged edition's first launch, a shortcut with an AppUserModelId is registered in the Start menu (so the app name and icon display correctly in Windows toast notifications)
 
-## 注意点
+## Notes
 
-- **MuseLinkの許可フォルダーの読み取り**：起動時と📁一覧を開くたびに、同じPC上のMuseLinkの設定ファイルのうち許可ポリシー（`~/.muse-bridge/file-access.json`）と実行スイッチ（`desktop-state.json` の `exec_enabled`）だけを読み取ります。トークン類のファイルは開かず、設定への書き込みや許可範囲の変更も一切しません。トークンごとの個別範囲は読まないため、表示はMuseLink全体の許可範囲です
-- **agentトークンは使いません。** 承認コンソールは、エージェント自身が自己承認できないよう、agentトークン（`Authorization` ヘッダー）を拒否する設計です。このアプリは「ペアリング済みの承認デバイス」として振る舞い、ペアリングで得たセッションだけを使います
-- 承認待ちや選択肢の検知、返信の読み上げは、画面の表示内容（ボタンや本文）を監視する方式です。MuseLinkやmuse.aiの画面構成が変わると検知できなくなる場合があります
-- チャットはmuse.aiのWeb画面をそのまま表示します。ログインや利用にはmuse.aiのアカウントが必要です
-- Edge TTS・Google TTS・OpenAI TTSは、読み上げる文章を各サービスへ送信します
+- **Reading MuseLink's allowed folders**: at launch, and each time the 📁 list is opened, the app reads only the permission policy (`~/.muse-bridge/file-access.json`) and the execution switch (`exec_enabled` in `desktop-state.json`) from the MuseLink settings files on the same PC. It never opens token files, and it never writes to the settings or changes the permission scope. Per-token individual scopes are not read, so what is shown is MuseLink's overall permission scope
+- **No agent token is used.** The approval console is designed to reject the agent token (the `Authorization` header) so that an agent cannot approve its own requests. This app behaves as a "paired approval device" and uses only the session obtained through pairing
+- Detection of pending approvals and choices, and reply read-aloud, work by watching what is displayed on screen (buttons and body text). If the MuseLink or muse.ai screen layout changes, detection may stop working
+- The chat shows the muse.ai web screen as-is. A muse.ai account is required to log in and use it
+- Edge TTS, Google TTS, and OpenAI TTS send the text to be read to their respective services
 
-## ライセンス
+## License
 
 MIT
