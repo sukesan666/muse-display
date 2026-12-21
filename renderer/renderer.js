@@ -2807,7 +2807,9 @@ function buildCustomButtons() {
     const btn = document.createElement('button');
     btn.className = 'custom-overlay-btn';
     btn.id = 'btn-custom-' + i;
-    btn.textContent = (entry.label && entry.label.trim()) || entry.text;
+    const labelText = (entry.label && entry.label.trim()) || entry.text;
+    btn.textContent = entry.icon && entry.icon.trim() ? entry.icon.trim() + ' ' + labelText : labelText;
+    if (entry.color) btn.style.background = entry.color;
     btn.title = entry.text;
     btn.hidden = true;
     let inserting = false;

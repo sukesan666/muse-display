@@ -1114,7 +1114,7 @@ function loadCustomButtonsSettings() {
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((b) => b && typeof b === 'object')
-      .map((b) => ({ label: typeof b.label === 'string' ? b.label : '', text: typeof b.text === 'string' ? b.text : '', hidden: b.hidden === true }));
+      .map((b) => ({ label: typeof b.label === 'string' ? b.label : '', text: typeof b.text === 'string' ? b.text : '', hidden: b.hidden === true, icon: typeof b.icon === 'string' ? b.icon : '', color: typeof b.color === 'string' ? b.color : '', locked: b.locked === true }));
   } catch {
     return [];
   }
@@ -1129,6 +1129,19 @@ function renderCustomButtons() {
   list.forEach((entry, index) => {
     const row = document.createElement('div');
     row.className = 'custom-button-row';
+    const iconInput = document.createElement('input');
+    iconInput.type = 'text';
+    iconInput.className = 'cb-icon';
+    iconInput.value = entry.icon;
+    iconInput.placeholder = t('アイコン');
+    iconInput.title = t('アイコン');
+    iconInput.spellcheck = false;
+    iconInput.addEventListener('input', () => {
+      const cur = loadCustomButtonsSettings();
+      if (!cur[index]) return;
+      cur[index].icon = iconInput.value;
+      saveCustomButtonsSettings(cur);
+    });
     const labelInput = document.createElement('input');
     labelInput.type = 'text';
     labelInput.value = entry.label;
@@ -1151,17 +1164,55 @@ function renderCustomButtons() {
       cur[index].text = textInput.value;
       saveCustomButtonsSettings(cur);
     });
+    const colorInput = document.createElement('input');
+    colorInput.type = 'color';
+    colorInput.className = 'cb-color';
+    colorInput.value = entry.color || '#3b82f6';
+    colorInput.title = t('色');
+    colorInput.addEventListener('input', () => {
+      const cur = loadCustomButtonsSettings();
+      if (!cur[index]) return;
+      cur[index].color = colorInput.value;
+      saveCustomButtonsSettings(cur);
+    });
+    const clearColorBtn = document.createElement('button');
+    clearColorBtn.textContent = '↺';
+    clearColorBtn.title = t('色をなしに戻す');
+    clearColorBtn.addEventListener('click', () => {
+      const cur = loadCustomButtonsSettings();
+      if (!cur[index]) return;
+      cur[index].color = '';
+      saveCustomButtonsSettings(cur);
+      renderCustomButtons();
+    });
     const delBtn = document.createElement('button');
     delBtn.textContent = '×';
     delBtn.title = t('削除');
+    delBtn.disabled = entry.locked;
     delBtn.addEventListener('click', () => {
       const cur = loadCustomButtonsSettings();
+      if (cur[index] && cur[index].locked) return;
       cur.splice(index, 1);
       saveCustomButtonsSettings(cur);
       renderCustomButtons();
       renderButtonVisibilityList();
     });
-    row.append(labelInput, textInput, delBtn);
+    const lockWrap = document.createElement('label');
+    lockWrap.className = 'cb-lock';
+    const lockBox = document.createElement('input');
+    lockBox.type = 'checkbox';
+    lockBox.checked = entry.locked;
+    lockBox.addEventListener('change', () => {
+      const cur = loadCustomButtonsSettings();
+      if (!cur[index]) return;
+      cur[index].locked = lockBox.checked;
+      saveCustomButtonsSettings(cur);
+      delBtn.disabled = lockBox.checked;
+    });
+    const lockText = document.createElement('span');
+    lockText.textContent = t('ロック');
+    lockWrap.append(lockBox, lockText);
+    row.append(iconInput, labelInput, textInput, colorInput, clearColorBtn, lockWrap, delBtn);
     customButtonListEl.appendChild(row);
   });
 }
@@ -1171,8 +1222,12 @@ $('btn-add-custom-button').addEventListener('click', () => {
   saveCustomButtonsSettings(cur);
   renderCustomButtons();
   renderButtonVisibilityList();
-  const inputs = customButtonListEl.querySelectorAll('input');
-  if (inputs.length >= 2) inputs[inputs.length - 2].focus();
+  const rows = customButtonListEl.querySelectorAll('.custom-button-row');
+  const lastRow = rows[rows.length - 1];
+  if (lastRow) {
+    const rowInputs = lastRow.querySelectorAll('input');
+    if (rowInputs[1]) rowInputs[1].focus();
+  }
 });
 renderCustomButtons();
 
