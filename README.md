@@ -305,3 +305,5 @@ npm run dist:dir   # Build (release\win-unpacked\MuseDisplay.exe)
 ## License
 
 MIT
+
+The bundled button icons in `assets/icons/` are Twemoji graphics (© Twitter, Inc. and other contributors), licensed under CC BY 4.0. See `assets/icons/ATTRIBUTION.txt`.

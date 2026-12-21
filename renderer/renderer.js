@@ -2808,7 +2808,23 @@ function buildCustomButtons() {
     btn.className = 'custom-overlay-btn';
     btn.id = 'btn-custom-' + i;
     const labelText = (entry.label && entry.label.trim()) || entry.text;
-    btn.textContent = entry.icon && entry.icon.trim() ? entry.icon.trim() + ' ' + labelText : labelText;
+    const mode = entry.display === 'icon' || entry.display === 'text' ? entry.display : 'both';
+    const bundledIcon = Boolean(entry.icon) && Array.isArray(window.MUSE_ICON_CODES) && window.MUSE_ICON_CODES.includes(entry.icon);
+    const showIcon = mode !== 'text' && Boolean(entry.icon && entry.icon.trim());
+    const showText = mode !== 'icon' || !showIcon;
+    if (bundledIcon && showIcon) {
+      const im = document.createElement('img');
+      im.src = '../assets/icons/' + entry.icon + '.png';
+      im.alt = '';
+      im.className = 'custom-btn-icon';
+      btn.appendChild(im);
+      if (showText) btn.appendChild(document.createTextNode(labelText));
+    } else {
+      const parts = [];
+      if (showIcon) parts.push(entry.icon.trim());
+      if (showText) parts.push(labelText);
+      btn.textContent = parts.join(' ');
+    }
     if (entry.color) btn.style.background = entry.color;
     btn.title = entry.text;
     btn.hidden = true;

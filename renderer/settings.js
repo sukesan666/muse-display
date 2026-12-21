@@ -1114,7 +1114,7 @@ function loadCustomButtonsSettings() {
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((b) => b && typeof b === 'object')
-      .map((b) => ({ label: typeof b.label === 'string' ? b.label : '', text: typeof b.text === 'string' ? b.text : '', hidden: b.hidden === true, icon: typeof b.icon === 'string' ? b.icon : '', color: typeof b.color === 'string' ? b.color : '', locked: b.locked === true }));
+      .map((b) => ({ label: typeof b.label === 'string' ? b.label : '', text: typeof b.text === 'string' ? b.text : '', hidden: b.hidden === true, icon: typeof b.icon === 'string' ? b.icon : '', color: typeof b.color === 'string' ? b.color : '', locked: b.locked === true, display: ['both', 'icon', 'text'].includes(b.display) ? b.display : 'both' }));
   } catch {
     return [];
   }
@@ -1129,19 +1129,21 @@ function renderCustomButtons() {
   list.forEach((entry, index) => {
     const row = document.createElement('div');
     row.className = 'custom-button-row';
-    const iconInput = document.createElement('input');
-    iconInput.type = 'text';
-    iconInput.className = 'cb-icon';
-    iconInput.value = entry.icon;
-    iconInput.placeholder = t('アイコン');
-    iconInput.title = t('アイコン');
-    iconInput.spellcheck = false;
-    iconInput.addEventListener('input', () => {
-      const cur = loadCustomButtonsSettings();
-      if (!cur[index]) return;
-      cur[index].icon = iconInput.value;
-      saveCustomButtonsSettings(cur);
-    });
+    const iconBtn = document.createElement('button');
+    iconBtn.type = 'button';
+    iconBtn.className = 'cb-icon-btn';
+    iconBtn.title = t('アイコン');
+    if (entry.icon && Array.isArray(window.MUSE_ICON_CODES) && window.MUSE_ICON_CODES.includes(entry.icon)) {
+      const im = document.createElement('img');
+      im.src = '../assets/icons/' + entry.icon + '.png';
+      im.alt = '';
+      iconBtn.appendChild(im);
+    } else if (entry.icon) {
+      iconBtn.textContent = entry.icon;
+    } else {
+      iconBtn.textContent = '＋';
+    }
+    iconBtn.addEventListener('click', () => openIconPicker(index));
     const labelInput = document.createElement('input');
     labelInput.type = 'text';
     labelInput.value = entry.label;
@@ -1162,6 +1164,22 @@ function renderCustomButtons() {
       const cur = loadCustomButtonsSettings();
       if (!cur[index]) return;
       cur[index].text = textInput.value;
+      saveCustomButtonsSettings(cur);
+    });
+    const displaySel = document.createElement('select');
+    displaySel.className = 'cb-display';
+    displaySel.title = t('表示');
+    for (const [val, label] of [['both', t('アイコン＋文字')], ['icon', t('アイコンのみ')], ['text', t('文字のみ')]]) {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = label;
+      displaySel.appendChild(opt);
+    }
+    displaySel.value = entry.display;
+    displaySel.addEventListener('change', () => {
+      const cur = loadCustomButtonsSettings();
+      if (!cur[index]) return;
+      cur[index].display = displaySel.value;
       saveCustomButtonsSettings(cur);
     });
     const colorInput = document.createElement('input');
@@ -1212,7 +1230,7 @@ function renderCustomButtons() {
     const lockText = document.createElement('span');
     lockText.textContent = t('ロック');
     lockWrap.append(lockBox, lockText);
-    row.append(iconInput, labelInput, textInput, colorInput, clearColorBtn, lockWrap, delBtn);
+    row.append(iconBtn, labelInput, textInput, displaySel, colorInput, clearColorBtn, lockWrap, delBtn);
     customButtonListEl.appendChild(row);
   });
 }
@@ -1226,10 +1244,71 @@ $('btn-add-custom-button').addEventListener('click', () => {
   const lastRow = rows[rows.length - 1];
   if (lastRow) {
     const rowInputs = lastRow.querySelectorAll('input');
-    if (rowInputs[1]) rowInputs[1].focus();
+    if (rowInputs[0]) rowInputs[0].focus();
   }
 });
 renderCustomButtons();
+
+// ---- アイコン選択パネル（カテゴリ別のグリッドからクリックで選ぶ） ----
+const iconPickerEl = $('icon-picker');
+const iconPickerGridEl = $('icon-picker-grid');
+let iconPickerTarget = -1;
+function buildIconPicker() {
+  iconPickerGridEl.innerHTML = '';
+  const addTile = (code) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'icon-tile';
+    if (code) {
+      const im = document.createElement('img');
+      im.src = '../assets/icons/' + code + '.png';
+      im.alt = code;
+      im.loading = 'lazy';
+      b.appendChild(im);
+    } else {
+      b.textContent = '✕';
+      b.title = t('なし');
+    }
+    b.addEventListener('click', () => {
+      const cur = loadCustomButtonsSettings();
+      if (!cur[iconPickerTarget]) return;
+      cur[iconPickerTarget].icon = code || '';
+      saveCustomButtonsSettings(cur);
+      closeIconPicker();
+      renderCustomButtons();
+    });
+    return b;
+  };
+  const noneRow = document.createElement('div');
+  noneRow.className = 'icon-picker-row';
+  noneRow.appendChild(addTile(''));
+  iconPickerGridEl.appendChild(noneRow);
+  const cats = Array.isArray(window.MUSE_ICON_CATEGORIES) ? window.MUSE_ICON_CATEGORIES : [];
+  for (const cat of cats) {
+    const head = document.createElement('div');
+    head.className = 'icon-picker-cat';
+    head.textContent = t(cat.name);
+    iconPickerGridEl.appendChild(head);
+    const rowEl = document.createElement('div');
+    rowEl.className = 'icon-picker-row';
+    for (const code of cat.codes) rowEl.appendChild(addTile(code));
+    iconPickerGridEl.appendChild(rowEl);
+  }
+}
+function openIconPicker(index) {
+  iconPickerTarget = index;
+  if (!iconPickerGridEl.childElementCount) buildIconPicker();
+  iconPickerEl.hidden = false;
+}
+function closeIconPicker() {
+  iconPickerEl.hidden = true;
+  iconPickerTarget = -1;
+}
+$('icon-picker-close').addEventListener('click', closeIconPicker);
+document.addEventListener('pointerdown', (e) => {
+  if (iconPickerEl.hidden) return;
+  if (!iconPickerEl.contains(e.target) && !e.target.closest('.cb-icon-btn')) closeIconPicker();
+});
 
 // ---- 状態・診断タブ：接続状態の確認と診断ログコピー ----
 const diagStatusListEl = $('diag-status-list');

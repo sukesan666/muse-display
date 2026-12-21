@@ -88,8 +88,18 @@ textarea {
    いなかったため、設定画面でも並ぶよう同じ指定を置く */
 .custom-button-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
 .custom-button-row input { flex: 1 1 0; min-width: 0; }
-.custom-button-row .cb-icon { flex: 0 0 3.4em; text-align: center; }
+.custom-button-row .cb-icon-btn { flex: 0 0 40px; height: 30px; padding: 2px; display: flex; align-items: center; justify-content: center; }
+.custom-button-row .cb-icon-btn img { width: 22px; height: 22px; }
+#icon-picker { position: fixed; inset: 24px; z-index: 200; background: #fff; border: 1px solid #9ca3af; border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,0.35); display: flex; flex-direction: column; padding: 10px; }
+#icon-picker[hidden] { display: none; }
+.icon-picker-head { display: flex; justify-content: space-between; align-items: center; font-weight: 700; margin-bottom: 8px; }
+#icon-picker-grid { overflow-y: auto; }
+.icon-picker-cat { font-size: 11px; opacity: 0.7; margin: 8px 0 4px; }
+.icon-picker-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.icon-tile { width: 34px; height: 34px; padding: 3px; display: flex; align-items: center; justify-content: center; }
+.icon-tile img { width: 26px; height: 26px; }
 .custom-button-row .cb-color { flex: 0 0 36px; padding: 1px; height: 28px; }
+.custom-button-row .cb-display { flex: 0 0 7.6em; }
 .custom-button-row .cb-lock { display: flex; align-items: center; gap: 3px; font-size: 11px; white-space: nowrap; }
 .custom-button-row .cb-lock input { flex: 0 0 auto; }
 .custom-button-row button:disabled { opacity: 0.35; cursor: not-allowed; }

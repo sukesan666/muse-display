@@ -212,6 +212,7 @@ body.icon-mode #btn-bugfix-overlay { display: none; }
   border: 1px solid #9ca3af; border-radius: 999px; padding: calc(4px * var(--icon-scale, 1)) calc(10px * var(--icon-scale, 1)); font-size: calc(12px * var(--icon-scale, 1));
   font-weight: 700; cursor: pointer; white-space: nowrap; }
 .custom-overlay-btn[hidden] { display: none; }
+.custom-overlay-btn .custom-btn-icon { height: calc(15px * var(--icon-scale, 1)); width: auto; vertical-align: -2px; margin-right: 4px; }
 body.icon-mode .custom-overlay-btn { display: none; }
 .custom-button-row { display: flex; gap: 6px; margin-bottom: 6px; }
 .custom-button-row input { flex: 1; min-width: 0; }
