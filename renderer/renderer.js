@@ -4283,20 +4283,40 @@ if (resumeOverlayBtn) {
 }
 
 // ---- 許可のあと自動で再開：ピルで許可できたら「再開」を送る ----
-// 連続で許可しても1通だけにし、チャット入力欄に書きかけの文がある
-// ときは邪魔しないよう送らない（ユーザー指示 2026-12-21）。
+// 連続で許可しても1通だけにする。チャット入力欄に書きかけの文が
+// あるときは、先に退避して「再開」を送ってから書きかけを戻す
+// （ユーザー指示 2026-12-22。2026-12-21の「書きかけがあるときは
+// 送らない」を置き換える）。
 let autoResumeLastAt = 0;
+const CHAT_CLEAR_SCRIPT = `(() => {
+  const el = document.activeElement;
+  if (!el) return false;
+  el.focus();
+  try { document.execCommand('selectAll', false, null); } catch { return false; }
+  try { document.execCommand('delete', false, null); } catch { return false; }
+  return true;
+})()`;
 if (window.museDisplay.onApprovalAllowed) {
   window.museDisplay.onApprovalAllowed(async () => {
     const now = Date.now();
     if (now - autoResumeLastAt < 15000) return;
+    let draft = '';
     try {
       const focused = await chatWebview.executeJavaScript(CHAT_FOCUS_SCRIPT, true);
       if (!focused || !focused.ok) return;
-      if (String(focused.text || '').trim()) return;
+      draft = String(focused.text || '');
     } catch { return; }
     autoResumeLastAt = now;
+    if (draft.trim()) {
+      try { await chatWebview.executeJavaScript(CHAT_CLEAR_SCRIPT, true); } catch { /* 続行 */ }
+    }
     await sendResumeMessage();
+    if (draft.trim()) {
+      // 送信が落ち着いてから、退避した書きかけを入力欄へ戻す
+      setTimeout(() => {
+        insertTextToChat({ text: draft, quote: false, spacing: false, autoSend: false }).catch(() => {});
+      }, 600);
+    }
   });
 }
 
