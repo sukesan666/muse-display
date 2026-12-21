@@ -202,6 +202,47 @@ function saveWindowState(immediate = false) {
 
 // 設定ウィンドウ（表示タブ／音声タブ）。既に開いていれば前面に出す。
 // 承認操作はチャットバー上のフロートウィンドウに一本化した。
+// ---- 設定ウィンドウの位置・大きさの記憶 ----
+function settingsWindowStatePath() {
+  return path.join(app.getPath('userData'), 'settings-window.json');
+}
+function loadSettingsWindowBounds() {
+  const parsed = readJsonFileSafe(settingsWindowStatePath());
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const clampDim = (v, min, max) => (Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : undefined);
+  const out = {
+    width: clampDim(parsed.width, 360, 3840),
+    height: clampDim(parsed.height, 420, 2160),
+  };
+  if (!out.width || !out.height) return null;
+  if (Number.isFinite(parsed.x) && Math.abs(parsed.x) < 20000) out.x = Math.round(parsed.x);
+  if (Number.isFinite(parsed.y) && Math.abs(parsed.y) < 20000) out.y = Math.round(parsed.y);
+  if (out.x !== undefined && out.y !== undefined) {
+    // 画面の外にしかない位置は使わない（モニター構成が変わった場合の保険）
+    const visible = screen.getAllDisplays().some((d) => {
+      const a = d.workArea;
+      return out.x + out.width > a.x + 40 && out.x < a.x + a.width - 40 &&
+        out.y + 30 > a.y && out.y < a.y + a.height - 30;
+    });
+    if (!visible) { delete out.x; delete out.y; }
+  }
+  return out;
+}
+let settingsSaveTimer = null;
+function saveSettingsWindowBounds() {
+  if (!settingsWin || settingsWin.isDestroyed()) return;
+  const b = settingsWin.getBounds();
+  clearTimeout(settingsSaveTimer);
+  settingsSaveTimer = setTimeout(() => {
+    try {
+      fs.mkdirSync(path.dirname(settingsWindowStatePath()), { recursive: true });
+      fs.writeFileSync(settingsWindowStatePath(), JSON.stringify(b, null, 2));
+    } catch {
+      // 保存失敗で落とさない
+    }
+  }, 300);
+}
+
 function createSettingsWindow(tab) {
   if (tab === 'approval') { clearApprovalSuppress(); return showApprovalFloat({ auto: false }); }
   if (settingsWin && !settingsWin.isDestroyed()) {
@@ -212,9 +253,13 @@ function createSettingsWindow(tab) {
     if (tab) settingsWin.webContents.send('settings:show-tab', tab);
     return settingsWin;
   }
+  const savedSettingsBounds = loadSettingsWindowBounds();
   settingsWin = new BrowserWindow({
-    width: 520,
-    height: 640,
+    width: savedSettingsBounds ? savedSettingsBounds.width : 520,
+    height: savedSettingsBounds ? savedSettingsBounds.height : 640,
+    ...(savedSettingsBounds && savedSettingsBounds.x !== undefined
+      ? { x: savedSettingsBounds.x, y: savedSettingsBounds.y }
+      : {}),
     minWidth: 360,
     minHeight: 420,
     parent: win && !win.isDestroyed() ? win : undefined,
@@ -241,6 +286,8 @@ function createSettingsWindow(tab) {
     createdSettingsWin.webContents.setZoomFactor(1.3);
   });
   settingsWin.loadFile(path.join(__dirname, 'renderer', 'settings.html'), { query });
+  settingsWin.on('resize', saveSettingsWindowBounds);
+  settingsWin.on('move', saveSettingsWindowBounds);
   settingsWin.on('closed', () => { settingsWin = null; });
   return settingsWin;
 }
