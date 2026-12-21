@@ -198,6 +198,11 @@ body.icon-mode #btn-muse-result-overlay { display: none; }
   font-weight: 700; cursor: pointer; white-space: nowrap; }
 #btn-resume-overlay[hidden] { display: none; }
 body.icon-mode #btn-resume-overlay { display: none; }
+#btn-app-restart-last-overlay { position: absolute; z-index: 60; background: #14532d; color: #dcfce7;
+  border: 1px solid #4ade80; border-radius: 999px; padding: 4px 10px; font-size: 12px;
+  font-weight: 700; cursor: pointer; white-space: nowrap; }
+#btn-app-restart-last-overlay[hidden] { display: none; }
+body.icon-mode #btn-app-restart-last-overlay { display: none; }
 #btn-task-approval { background: #7c2d12; color: #ffedd5; border: 1px solid #f97316;
   border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
 #approval-badge {

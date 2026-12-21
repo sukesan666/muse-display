@@ -1246,6 +1246,18 @@ function positionVoiceOverlay(rect) {
     resumeBtn.style.top = Math.round(Math.max(4, rowTop - 34 - (handoffShownNow ? 34 : 0) - (resultShownNow ? 34 : 0) + off(resumeBtn).y)) + 'px';
     resumeBtn.hidden = false;
   }
+  const appRestartLastBtnPos = document.getElementById('btn-app-restart-last-overlay');
+  if (appRestartLastBtnPos) {
+    // 「🔁 アプリ再起動」は「▶ 再開」のさらに上の段に置く
+    const handoffShownNow = Boolean(handoffBtn && !handoffBtn.hidden);
+    const resultShownNow = Boolean(resultBtn && !resultBtn.hidden);
+    const rowLeft = tidyBtn && tidyBtn.style.left ? parseFloat(tidyBtn.style.left) : micLeft - 84;
+    const rowTop = tidyBtn && tidyBtn.style.top ? parseFloat(tidyBtn.style.top) : micTop;
+    const maxLeft = Math.max(4, chatWebview.clientWidth - (appRestartLastBtnPos.offsetWidth || 120) - 4);
+    appRestartLastBtnPos.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(appRestartLastBtnPos).x))) + 'px';
+    appRestartLastBtnPos.style.top = Math.round(Math.max(4, rowTop - 68 - (handoffShownNow ? 34 : 0) - (resultShownNow ? 34 : 0) + off(appRestartLastBtnPos).y)) + 'px';
+    appRestartLastBtnPos.hidden = false;
+  }
   const stopBtn = document.getElementById('btn-speech-stop-overlay');
   if (stopBtn) {
     stopBtn.style.left = (micLeft + 42 + off(stopBtn).x) + 'px';
@@ -2665,7 +2677,7 @@ window.__defaultOverlayLayout = () => {
 };
 (() => {
   let drag = null;
-  const selector = '#btn-voice-input-overlay, #btn-approval-overlay, #btn-speech-stop-overlay, #btn-tidy-overlay, #btn-task-approval-overlay, #btn-muse-handoff-overlay, #btn-muse-result-overlay, #btn-resume-overlay, #btn-memorize-layout-overlay, .overlay-btn';
+  const selector = '#btn-voice-input-overlay, #btn-approval-overlay, #btn-speech-stop-overlay, #btn-tidy-overlay, #btn-task-approval-overlay, #btn-muse-handoff-overlay, #btn-muse-result-overlay, #btn-resume-overlay, #btn-app-restart-last-overlay, #btn-memorize-layout-overlay, .overlay-btn';
   document.querySelectorAll(selector).forEach((el) => {
     const key = el.id || el.dataset.target;
     el.style.cursor = 'grab';
@@ -3920,6 +3932,7 @@ if (tidyOverlayBtn) tidyOverlayBtn.addEventListener('click', async () => {
     document.getElementById('btn-muse-handoff-overlay'),
     document.getElementById('btn-muse-result-overlay'),
     document.getElementById('btn-resume-overlay'),
+    document.getElementById('btn-app-restart-last-overlay'),
     ...document.querySelectorAll('.overlay-btn'),
   ].filter((el) => el && !el.hidden && el.style.left && el.style.top);
   const items = els.map((el) => ({
@@ -4175,3 +4188,24 @@ if (window.museDisplay.onApprovalAllowed) {
   });
 }
 
+// ---- 「アプリ再起動」ボタン：最後に作業したアプリの再起動をチャットに送る ----
+const appRestartLastBtn = document.getElementById('btn-app-restart-last-overlay');
+let appRestartLastInserting = false;
+let appRestartLastClickTimer = null;
+async function sendAppRestartLastMessage() {
+  if (appRestartLastInserting) return;
+  appRestartLastInserting = true;
+  try {
+    await insertTextToChat({ text: t('最後に作業したアプリを閉じてソースから起動して'), quote: false, spacing: false, autoSend: true });
+  } finally {
+    appRestartLastInserting = false;
+  }
+}
+if (appRestartLastBtn) {
+  appRestartLastBtn.addEventListener('click', (e) => {
+    clearTimeout(appRestartLastClickTimer);
+    if (e.detail > 1) return;
+    appRestartLastClickTimer = setTimeout(() => { sendAppRestartLastMessage().catch(() => {}); }, 350);
+  });
+  appRestartLastBtn.addEventListener('dblclick', () => { clearTimeout(appRestartLastClickTimer); });
+}
