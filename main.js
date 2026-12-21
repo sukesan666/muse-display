@@ -2427,6 +2427,10 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('approval:toggle-float-expand', () => toggleApprovalFloatExpand());
   ipcMain.handle('approval:set-float-collapsed', (_event, collapsed) => setApprovalFloatCollapsed(collapsed));
+  ipcMain.on('approval:allowed', () => {
+    // ピルで許可できたらメイン画面へ知らせて「再開」を自動送信させる
+    if (win && !win.isDestroyed()) win.webContents.send('approval:allowed');
+  });
   ipcMain.handle('folders:registered', () => {
     // MuseLink側で許可範囲が変わっていたら、開くたびに読み直して反映する
     const policy = refreshMuseLinkPolicy();

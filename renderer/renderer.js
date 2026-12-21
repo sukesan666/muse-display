@@ -4156,3 +4156,22 @@ if (resumeOverlayBtn) {
   });
   resumeOverlayBtn.addEventListener('dblclick', () => { clearTimeout(resumeClickTimer); });
 }
+
+// ---- 許可のあと自動で再開：ピルで許可できたら「再開」を送る ----
+// 連続で許可しても1通だけにし、チャット入力欄に書きかけの文がある
+// ときは邪魔しないよう送らない（ユーザー指示 2026-12-21）。
+let autoResumeLastAt = 0;
+if (window.museDisplay.onApprovalAllowed) {
+  window.museDisplay.onApprovalAllowed(async () => {
+    const now = Date.now();
+    if (now - autoResumeLastAt < 15000) return;
+    try {
+      const focused = await chatWebview.executeJavaScript(CHAT_FOCUS_SCRIPT, true);
+      if (!focused || !focused.ok) return;
+      if (String(focused.text || '').trim()) return;
+    } catch { return; }
+    autoResumeLastAt = now;
+    await sendResumeMessage();
+  });
+}
+

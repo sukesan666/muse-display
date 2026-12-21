@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('museDisplay', {
   toggleApprovalFloatExpand: () => ipcRenderer.invoke('approval:toggle-float-expand'),
   setApprovalFloatCollapsed: (collapsed) => ipcRenderer.invoke('approval:set-float-collapsed', collapsed),
   onApprovalFloatMode: (cb) => ipcRenderer.on('approval-float:mode', (_event, mode) => cb(mode)),
+  notifyApprovalAllowed: () => ipcRenderer.send('approval:allowed'),
+  onApprovalAllowed: (cb) => ipcRenderer.on('approval:allowed', () => cb()),
   registeredFolders: () => ipcRenderer.invoke('folders:registered'),
   copyFolderPath: (target) => ipcRenderer.invoke('folders:copy-path', target),
   openFolderInExplorer: (target) => ipcRenderer.invoke('folders:open-explorer', target),

@@ -362,7 +362,7 @@ function updatePill(state) {
   pillDeny.disabled = busy || (taskMode ? !(state && state.taskDenyCount) : !(state && state.denyCount));
 }
 
-async function runPillAction(script) {
+async function runPillAction(script, isAllow = false) {
   if (pillActionRunning) return false;
   pillActionRunning = true;
   pillBusyUntil = Date.now() + 1500;
@@ -380,19 +380,22 @@ async function runPillAction(script) {
     pillActionRunning = false;
   }
   if (ok) approvalClickedAt = Date.now();
+  if (ok && isAllow && window.museDisplay.notifyApprovalAllowed) {
+    try { window.museDisplay.notifyApprovalAllowed(); } catch { /* 無視 */ }
+  }
   // すぐ状態を取り直して件数・ボタンを合わせる。連打防止（1.5秒）が
   // 明けた時点でも取り直し、ボタンが無効のまま残る時間を短くする。
   setTimeout(detectApprovalInFloat, 400);
   setTimeout(detectApprovalInFloat, 1600);
   return ok;
 }
-pillAllow.addEventListener('click', () => runPillAction(pillMode === 'task' ? taskActionScript('allow') : approvalActionScript('allow')));
+pillAllow.addEventListener('click', () => runPillAction(pillMode === 'task' ? taskActionScript('allow') : approvalActionScript('allow'), pillMode !== 'task'));
 pillDeny.addEventListener('click', () => runPillAction(pillMode === 'task' ? taskActionScript('deny') : approvalActionScript('deny')));
 async function submitPillPin() {
   const pin = pillPin.value.trim();
   if (!pin) { pillPin.focus(); return; }
   // 失敗したら入力を消さず、そのまま再試行できるようにする
-  const ok = await runPillAction(pillMode === 'task' ? taskPinScript(pin) : approvalPinScript(pin));
+  const ok = await runPillAction(pillMode === 'task' ? taskPinScript(pin) : approvalPinScript(pin), pillMode !== 'task');
   if (ok) pillPin.value = '';
   else pillPin.focus();
 }
