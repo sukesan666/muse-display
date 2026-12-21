@@ -1197,7 +1197,6 @@ function positionVoiceOverlay(rect) {
   btn.style.left = (micLeft + off(btn).x) + 'px';
   btn.style.top = (micTop + off(btn).y) + 'px';
   btn.hidden = false;
-  const btnVis = loadButtonVisibility();
   const approvalBtn = document.getElementById('btn-approval-overlay');
   if (approvalBtn) {
     // 承認ボタンは🎤の左隣
@@ -1221,7 +1220,7 @@ function positionVoiceOverlay(rect) {
     // 整頓ボタンは承認ボタンの左隣
     tidyBtn.style.left = Math.round(Math.max(4, micLeft - 2 * step + off(tidyBtn).x)) + 'px';
     tidyBtn.style.top = (micTop + off(tidyBtn).y) + 'px';
-    tidyBtn.hidden = !btnVis.tidy;
+    tidyBtn.hidden = false;
   }
   const saveLayoutBtn = document.getElementById('btn-memorize-layout-overlay');
   if (saveLayoutBtn) {
@@ -1230,7 +1229,7 @@ function positionVoiceOverlay(rect) {
     // 💾まで一緒に動いてしまうため（ユーザー指示 2026-12-21）
     saveLayoutBtn.style.left = Math.round(Math.max(4, micLeft - 3 * step + off(saveLayoutBtn).x)) + 'px';
     saveLayoutBtn.style.top = Math.round(micTop + off(saveLayoutBtn).y) + 'px';
-    saveLayoutBtn.hidden = !btnVis.memorize;
+    saveLayoutBtn.hidden = false;
   }
   const handoffBtn = document.getElementById('btn-muse-handoff-overlay');
   if (handoffBtn) {
@@ -1267,7 +1266,7 @@ function positionVoiceOverlay(rect) {
     const maxLeft = Math.max(4, chatWebview.clientWidth - (resumeBtn.offsetWidth || 120) - 4);
     resumeBtn.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(resumeBtn).x))) + 'px';
     resumeBtn.style.top = Math.round(Math.max(4, rowTop - rowStep - (handoffShownNow ? rowStep : 0) - (resultShownNow ? rowStep : 0) + off(resumeBtn).y)) + 'px';
-    resumeBtn.hidden = !btnVis.resume;
+    resumeBtn.hidden = false;
   }
   const appRestartLastBtnPos = document.getElementById('btn-app-restart-last-overlay');
   if (appRestartLastBtnPos) {
@@ -1279,7 +1278,7 @@ function positionVoiceOverlay(rect) {
     const maxLeft = Math.max(4, chatWebview.clientWidth - (appRestartLastBtnPos.offsetWidth || 120) - 4);
     appRestartLastBtnPos.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(appRestartLastBtnPos).x))) + 'px';
     appRestartLastBtnPos.style.top = Math.round(Math.max(4, rowTop - 2 * rowStep - (handoffShownNow ? rowStep : 0) - (resultShownNow ? rowStep : 0) + off(appRestartLastBtnPos).y)) + 'px';
-    appRestartLastBtnPos.hidden = !btnVis.restart;
+    appRestartLastBtnPos.hidden = false;
   }
   const bugfixBtnPos = document.getElementById('btn-bugfix-overlay');
   if (bugfixBtnPos) {
@@ -1291,9 +1290,8 @@ function positionVoiceOverlay(rect) {
     const maxLeft = Math.max(4, chatWebview.clientWidth - (bugfixBtnPos.offsetWidth || 120) - 4);
     bugfixBtnPos.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(bugfixBtnPos).x))) + 'px';
     bugfixBtnPos.style.top = Math.round(Math.max(4, rowTop - 3 * rowStep - (handoffShownNow ? rowStep : 0) - (resultShownNow ? rowStep : 0) + off(bugfixBtnPos).y)) + 'px';
-    bugfixBtnPos.hidden = !btnVis.bugfix;
+    bugfixBtnPos.hidden = false;
   }
-  const customEntriesForVis = loadCustomButtons();
   document.querySelectorAll('.custom-overlay-btn').forEach((customBtn, i) => {
     // 自作ボタンは「🐛 バグ探してバグ直して」の上の段から順に積む
     const handoffShownNow = Boolean(handoffBtn && !handoffBtn.hidden);
@@ -1303,7 +1301,7 @@ function positionVoiceOverlay(rect) {
     const maxLeft = Math.max(4, chatWebview.clientWidth - (customBtn.offsetWidth || 120) - 4);
     customBtn.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(customBtn).x))) + 'px';
     customBtn.style.top = Math.round(Math.max(4, rowTop - (4 + i) * rowStep - (handoffShownNow ? rowStep : 0) - (resultShownNow ? rowStep : 0) + off(customBtn).y)) + 'px';
-    customBtn.hidden = Boolean(customEntriesForVis[i] && customEntriesForVis[i].hidden);
+    customBtn.hidden = false;
   });
   const stopBtn = document.getElementById('btn-speech-stop-overlay');
   if (stopBtn) {
@@ -1321,7 +1319,7 @@ function positionVoiceOverlay(rect) {
     const row = Math.floor(pos / perRow);
     overlayBtn.style.left = (micLeft - step + col * step + off(overlayBtn).x) + 'px';
     overlayBtn.style.top = (micTop + row * step + off(overlayBtn).y) + 'px';
-    overlayBtn.hidden = overlayBtn.id === 'btn-clear-input' ? !btnVis.clear : false;
+    overlayBtn.hidden = false;
     const target = document.getElementById(overlayBtn.dataset.target);
     if (target) {
       overlayBtn.classList.toggle('active', target.classList.contains('active'));
@@ -2781,18 +2779,6 @@ window.__defaultOverlayLayout = () => {
   window.addEventListener('pointercancel', () => finishOverlayDrag(false));
   window.addEventListener('blur', () => finishOverlayDrag(false));
 })();
-// ---- ボタンの表示・非表示（設定で切り替え） ----
-const BUTTON_VISIBILITY_KEY = 'museDisplayButtonVisibility';
-function loadButtonVisibility() {
-  const allOn = { clear: true, memorize: true, tidy: true, resume: true, restart: true, bugfix: true };
-  try {
-    const parsed = JSON.parse(localStorage.getItem(BUTTON_VISIBILITY_KEY) || '{}');
-    if (!parsed || typeof parsed !== 'object') return allOn;
-    for (const key of Object.keys(allOn)) allOn[key] = parsed[key] !== false;
-    return allOn;
-  } catch { return allOn; }
-}
-
 // ---- ユーザーが自作する送信ボタン（設定の入力文タブで編集） ----
 function loadCustomButtons() {
   try {
