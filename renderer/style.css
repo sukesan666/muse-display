@@ -193,6 +193,11 @@ body.icon-mode #btn-muse-handoff-overlay { display: none; }
 #btn-muse-result-overlay.failed { background: #7f1d1d; color: #fee2e2; border-color: #f87171; }
 #btn-muse-result-overlay[hidden] { display: none; }
 body.icon-mode #btn-muse-result-overlay { display: none; }
+#btn-resume-overlay { position: absolute; z-index: 60; background: #1e3a8a; color: #dbeafe;
+  border: 1px solid #60a5fa; border-radius: 999px; padding: 4px 10px; font-size: 12px;
+  font-weight: 700; cursor: pointer; white-space: nowrap; }
+#btn-resume-overlay[hidden] { display: none; }
+body.icon-mode #btn-resume-overlay { display: none; }
 #btn-task-approval { background: #7c2d12; color: #ffedd5; border: 1px solid #f97316;
   border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
 #approval-badge {

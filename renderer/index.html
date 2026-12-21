@@ -57,6 +57,8 @@
   <!-- Muse が逆引き継ぎの結果を返したことを知らせるピル（押すと閉じる） -->
   <!-- 作業中だけ出し続ける表示（経過時間つき、点滅で演算中と分かるように） -->
   <div id="working-indicator" hidden>⏳ <span id="working-indicator-text"></span></div>
+  <!-- 押すと「再開」をチャットに入れて送信するボタン -->
+  <button id="btn-resume-overlay" hidden title="「再開」をチャットに入れて送信する">▶ 再開</button>
   <button id="btn-muse-result-overlay" hidden title="Muse から結果が戻りました（クリックで閉じる）">📬 Muse から結果</button>
   <!-- 読み上げ停止の右に並べる、ボタン列（表示しない #window-buttons）の代わりのボタン -->
   <button class="overlay-btn" data-target="btn-speech-toggle" hidden title="返信の読み上げオン／オフ">📢</button>

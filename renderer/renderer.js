@@ -1233,6 +1233,19 @@ function positionVoiceOverlay(rect) {
     resultBtn.style.top = Math.round(Math.max(4, rowTop - (handoffShown ? 68 : 34) + off(resultBtn).y)) + 'px';
     resultBtn.hidden = !show;
   }
+  const resumeBtn = document.getElementById('btn-resume-overlay');
+  if (resumeBtn) {
+    // 「▶ 再開」は常時表示。📣・📬と同じく🧩の上の段に置き、
+    // 出ているピルの数だけさらに上へずらして重ならないようにする
+    const handoffShownNow = Boolean(handoffBtn && !handoffBtn.hidden);
+    const resultShownNow = Boolean(resultBtn && !resultBtn.hidden);
+    const rowLeft = tidyBtn && tidyBtn.style.left ? parseFloat(tidyBtn.style.left) : micLeft - 84;
+    const rowTop = tidyBtn && tidyBtn.style.top ? parseFloat(tidyBtn.style.top) : micTop;
+    const maxLeft = Math.max(4, chatWebview.clientWidth - (resumeBtn.offsetWidth || 120) - 4);
+    resumeBtn.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(resumeBtn).x))) + 'px';
+    resumeBtn.style.top = Math.round(Math.max(4, rowTop - 34 - (handoffShownNow ? 34 : 0) - (resultShownNow ? 34 : 0) + off(resumeBtn).y)) + 'px';
+    resumeBtn.hidden = false;
+  }
   const stopBtn = document.getElementById('btn-speech-stop-overlay');
   if (stopBtn) {
     stopBtn.style.left = (micLeft + 42 + off(stopBtn).x) + 'px';
@@ -2652,7 +2665,7 @@ window.__defaultOverlayLayout = () => {
 };
 (() => {
   let drag = null;
-  const selector = '#btn-voice-input-overlay, #btn-approval-overlay, #btn-speech-stop-overlay, #btn-tidy-overlay, #btn-task-approval-overlay, #btn-muse-handoff-overlay, #btn-muse-result-overlay, #btn-memorize-layout-overlay, .overlay-btn';
+  const selector = '#btn-voice-input-overlay, #btn-approval-overlay, #btn-speech-stop-overlay, #btn-tidy-overlay, #btn-task-approval-overlay, #btn-muse-handoff-overlay, #btn-muse-result-overlay, #btn-resume-overlay, #btn-memorize-layout-overlay, .overlay-btn';
   document.querySelectorAll(selector).forEach((el) => {
     const key = el.id || el.dataset.target;
     el.style.cursor = 'grab';
@@ -3905,6 +3918,7 @@ if (tidyOverlayBtn) tidyOverlayBtn.addEventListener('click', async () => {
     document.getElementById('btn-task-approval-overlay'),
     document.getElementById('btn-muse-handoff-overlay'),
     document.getElementById('btn-muse-result-overlay'),
+    document.getElementById('btn-resume-overlay'),
     ...document.querySelectorAll('.overlay-btn'),
   ].filter((el) => el && !el.hidden && el.style.left && el.style.top);
   const items = els.map((el) => ({
@@ -4118,4 +4132,26 @@ if (museResultBtn) {
     }, 350);
   });
   museResultBtn.addEventListener('dblclick', () => { clearTimeout(museResultClickTimer); });
+}
+
+// ---- 「再開」ボタン：押すと「再開」をチャットに入れて送信する ----
+const resumeOverlayBtn = document.getElementById('btn-resume-overlay');
+let resumeInserting = false;
+let resumeClickTimer = null;
+async function sendResumeMessage() {
+  if (resumeInserting) return;
+  resumeInserting = true;
+  try {
+    await insertTextToChat({ text: t('再開'), quote: false, spacing: false, autoSend: true });
+  } finally {
+    resumeInserting = false;
+  }
+}
+if (resumeOverlayBtn) {
+  resumeOverlayBtn.addEventListener('click', (e) => {
+    clearTimeout(resumeClickTimer);
+    if (e.detail > 1) return;
+    resumeClickTimer = setTimeout(() => { sendResumeMessage().catch(() => {}); }, 350);
+  });
+  resumeOverlayBtn.addEventListener('dblclick', () => { clearTimeout(resumeClickTimer); });
 }
