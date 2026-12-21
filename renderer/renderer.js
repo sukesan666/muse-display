@@ -4027,19 +4027,17 @@ if (tidyOverlayBtn) tidyOverlayBtn.addEventListener('click', async () => {
   // ・横に並んだボタンは、前のボタンの幅＋6pxで等間隔に並べ直す
   // ・重なっているボタンは、その等間隔化で重ならないようにずれる
   const keyOf = (el) => el.id || el.dataset.target;
+  // 並べ直しの対象はアイコン列だけにする。ピル型ボタン（▶再開・🔁・🐛・
+  // カスタム・📣・📬・🤝）は縦に積む専用の配置が別にあるのに、ここで
+  // 横一列に並べ直すと積み位置から外れて保存までされてしまい、
+  // 「ボタンが消えた」ように見える事故になる（2026-12-21 実機で発生）。
+  // ピル型は上の「記憶した並びに戻す」までで十分。
   const els = [
     document.getElementById('btn-approval-overlay'),
     document.getElementById('btn-tidy-overlay'),
     document.getElementById('btn-memorize-layout-overlay'),
     document.getElementById('btn-voice-input-overlay'),
     document.getElementById('btn-speech-stop-overlay'),
-    document.getElementById('btn-task-approval-overlay'),
-    document.getElementById('btn-muse-handoff-overlay'),
-    document.getElementById('btn-muse-result-overlay'),
-    document.getElementById('btn-resume-overlay'),
-    document.getElementById('btn-app-restart-last-overlay'),
-    document.getElementById('btn-bugfix-overlay'),
-    ...document.querySelectorAll('.custom-overlay-btn'),
     ...document.querySelectorAll('.overlay-btn'),
   ].filter((el) => el && !el.hidden && el.style.left && el.style.top);
   const items = els.map((el) => ({
