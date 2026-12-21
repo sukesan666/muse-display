@@ -58,7 +58,7 @@ const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
   app.quit();
 } else {
-  app.on('second-instance', () => focusWindow());
+  app.on('second-instance', () => focusWindow()); // focus-ok: 二重起動の操作
 }
 const CHAT_URL = 'https://muse.ai/';
 const APP_ICON = path.join(__dirname, 'assets', 'icon.png');
@@ -248,8 +248,8 @@ function createSettingsWindow(tab) {
   if (settingsWin && !settingsWin.isDestroyed()) {
     if (settingsWin.isMinimized()) settingsWin.restore();
     settingsWin.setAlwaysOnTop(win && !win.isDestroyed() ? win.isAlwaysOnTop() : false);
-    settingsWin.show();
-    settingsWin.focus();
+    settingsWin.show(); // focus-ok: 設定を開く操作
+    settingsWin.focus(); // focus-ok: 設定を開く操作
     if (tab) settingsWin.webContents.send('settings:show-tab', tab);
     return settingsWin;
   }
@@ -519,7 +519,7 @@ function raiseApprovalFloat() {
   if (typeof approvalFloatWin.moveTop === 'function') approvalFloatWin.moveTop();
 }
 
-function showApprovalFloat({ auto = true } = {}) {
+function showApprovalFloat({ auto = true, focus = !auto } = {}) {
   const existed = Boolean(approvalFloatWin && !approvalFloatWin.isDestroyed());
   if (!existed) createApprovalFloatWindow();
   const wasVisible = approvalFloatWin.isVisible();
@@ -534,8 +534,8 @@ function showApprovalFloat({ auto = true } = {}) {
   if (approvalFloatWin.isMinimized()) approvalFloatWin.restore();
   // 自動表示ではフォーカスを奪わない（設定の入力中などに割り込むため。
   // ユーザー指示 2026-12-21）。手動で開いたときだけ通常表示する
-  if (auto) approvalFloatWin.showInactive();
-  else approvalFloatWin.show();
+  if (focus) approvalFloatWin.show(); // focus-ok: 手動で開いたときだけ
+  else approvalFloatWin.showInactive();
   applyApprovalFloatShape();
   raiseApprovalFloat();
   approvalDiag('float-show', {
@@ -544,7 +544,7 @@ function showApprovalFloat({ auto = true } = {}) {
     minimized: approvalFloatWin.isMinimized(),
     ...approvalFloatWin.getBounds(),
   });
-  if (!auto) approvalFloatWin.focus();
+  if (focus) approvalFloatWin.focus(); // focus-ok: 手動で開いたときだけ
   // MuseLink側のダイアログが少し遅れて最前面に出る競合に備え、
   // 表示直後にもう一度だけ前に出し直す
   setTimeout(raiseApprovalFloat, 350);
@@ -571,7 +571,7 @@ function hideApprovalFloat() {
   }
 }
 
-function setApprovalFloatCollapsed(collapsed) {
+function setApprovalFloatCollapsed(collapsed, { focus = true } = {}) {
   approvalFloatCollapsed = Boolean(collapsed);
   approvalFloatExpanded = false;
   approvalFloatSize = { ...(approvalFloatCollapsed ? APPROVAL_FLOAT_PILL : APPROVAL_FLOAT_DEFAULT) };
@@ -579,7 +579,7 @@ function setApprovalFloatCollapsed(collapsed) {
   applyApprovalFloatShape();
   if (approvalFloatWin && !approvalFloatWin.isDestroyed()) {
     approvalFloatWin.webContents.send('approval-float:mode', { collapsed: approvalFloatCollapsed });
-    approvalFloatWin.focus();
+    if (focus) approvalFloatWin.focus(); // focus-ok: ⤢ を押したときだけ
   }
   return approvalFloatCollapsed;
 }
@@ -817,6 +817,20 @@ async function openMuseLinkApp() {
   return { ok: false, error: t('MuseLinkの実行ファイルが見つかりませんでした。') };
 }
 
+// 承認フロートを閉じたあとの戻り先。承認が片付くと自動でも呼ばれるので、
+// 設定ウィンドウを開いている間はメイン画面を前に出さない（出すと、開いている
+// プルダウンが閉じ、文字入力が途切れる。実際にあったバグ、2026-12-22）。
+function closeApprovalFloatAndReturn() {
+  const floatHadFocus = Boolean(approvalFloatWin && !approvalFloatWin.isDestroyed() && approvalFloatWin.isFocused());
+  hideApprovalFloat();
+  if (settingsWin && !settingsWin.isDestroyed() && settingsWin.isVisible() && !settingsWin.isMinimized()) {
+    if (floatHadFocus) settingsWin.focus(); // focus-ok: ピルを操作していたときだけ設定へ戻す
+    return;
+  }
+  focusWindow(); // focus-ok: 設定ウィンドウを開いていないときだけ
+}
+// メイン画面を前に出す。ユーザーの操作からだけ呼ぶこと（自動の処理から呼ぶと、
+// 入力中のウィンドウからフォーカスを奪う）
 function focusWindow() {
   // メインウィンドウが閉じられていても、承認フロートなど他のウィンドウが残って
   // いるとアプリは終わらない。その状態でトレイ・二重起動・通知から呼ばれたら
@@ -835,8 +849,8 @@ function focusWindow() {
     (typeof approvalFloatWin !== 'undefined' && approvalFloatWin && !approvalFloatWin.isDestroyed() && approvalFloatWin.isFocused()) ||
     (typeof settingsWin !== 'undefined' && settingsWin && !settingsWin.isDestroyed() && settingsWin.isFocused());
   if (appInFront) {
-    win.show();
-    win.focus();
+    win.show(); // focus-ok: focusWindow の中
+    win.focus(); // focus-ok: focusWindow の中
   } else {
     win.showInactive();
   }
@@ -905,7 +919,7 @@ function showNotification({ title, body, fallbackBody, urgency, timeoutType, onC
   notification.on('failed', release);
   notification.on('click', () => {
     release();
-    focusWindow();
+    focusWindow(); // focus-ok: 通知のクリック
     if (onClick) onClick();
   });
   notification.show();
@@ -1161,8 +1175,8 @@ async function pollApprovalApi() {
       }
       if ((res.status === 401 || res.status === 403) && !approvalApiUnauthShown) {
         approvalApiUnauthShown = true;
-        showApprovalFloat({ auto: false });
-        setApprovalFloatCollapsed(false);
+        showApprovalFloat({ auto: false, focus: false });
+        setApprovalFloatCollapsed(false, { focus: false });
       }
       return;
     }
@@ -1185,8 +1199,8 @@ async function pollApprovalApi() {
     if (!authenticated && data && !approvalApiUnauthShown) {
       approvalApiUnauthShown = true;
       approvalDiag('api-unauthenticated', {});
-      showApprovalFloat({ auto: false });
-      setApprovalFloatCollapsed(false);
+      showApprovalFloat({ auto: false, focus: false });
+      setApprovalFloatCollapsed(false, { focus: false });
     }
     const taskList = extractTaskPendingFromState(data);
     const taskIds = new Set(taskList.map((task) => task.task_id));
@@ -1712,7 +1726,7 @@ function setIconMode(enabled) {
     if (!restore.height || restore.height < CHAT_MIN_HEIGHT) restore.height = 860;
     // 大きさを戻してから見せる（ミニサイズのまま一瞬見せない）
     win.setBounds(restore);
-    win.show();
+    win.show(); // focus-ok: ミニモードから戻る操作
     chatBounds = restore;
     // setBounds直後はgetNormalBoundsが旧サイズを返すことがあり、保存で
     // chatBoundsが小さいサイズに上書きされる。少し待ってもう一度当てる。
@@ -1747,7 +1761,7 @@ function updateTrayMenu() {
     if (win && !win.isDestroyed()) win.webContents.send('window-button:press', id);
   };
   const menu = Menu.buildFromTemplate([
-    { label: t('MuseDisplay を表示'), click: () => focusWindow() },
+    { label: t('MuseDisplay を表示'), click: () => focusWindow() }, // focus-ok: トレイの操作
     { label: t('承認フロートを開く（🛡️）'), click: () => { clearApprovalSuppress(); showApprovalFloat({ auto: false }); } },
     { type: 'separator' },
     { label: t('配信中モードの切替（📡）'), click: () => triggerBtn('btn-stream') },
@@ -1766,7 +1780,7 @@ function createTray() {
     if (!icon.isEmpty()) icon = icon.resize({ width: 16, height: 16 });
     tray = new Tray(icon.isEmpty() ? APP_ICON : icon);
     tray.setToolTip('MuseDisplay');
-    tray.on('click', () => focusWindow());
+    tray.on('click', () => focusWindow()); // focus-ok: トレイの操作
     updateTrayMenu();
   } catch {
     tray = null;
@@ -2060,9 +2074,9 @@ async function insertPhraseToChat(entry, contents, params) {
       })()`);
     } catch { safe = false; }
     if (safe && !contents.isDestroyed()) {
-      contents.focus();
+      contents.focus(); // focus-ok: 右クリックメニューの操作
       await contents.insertText(text);
-      if (!owner.isDestroyed()) owner.focus();
+      if (!owner.isDestroyed()) owner.focus(); // focus-ok: 右クリックメニューの操作
       return;
     }
     // PIN欄・APIキー欄など、入れてはいけない入力欄で右クリックした
@@ -2071,7 +2085,7 @@ async function insertPhraseToChat(entry, contents, params) {
   }
   if (!win || win.isDestroyed()) return;
   win.webContents.send('chat:insert-text', { text, quote: false, autoSend: item.autoSend });
-  focusWindow();
+  focusWindow(); // focus-ok: 右クリックメニューの操作
 }
 function truncateLabel(text, max = 40) {
   const oneLine = String(text).replace(/\s+/g, ' ').trim();
@@ -2491,12 +2505,12 @@ app.whenReady().then(() => {
       approvalFloatSuppressSignature = approvalPendingSignature;
       approvalFloatSuppressApiSignature = approvalApiSignature;
     }
-    hideApprovalFloat();
-    focusWindow();
+    closeApprovalFloatAndReturn();
     return true;
   });
   ipcMain.handle('approval:toggle-float-expand', () => toggleApprovalFloatExpand());
-  ipcMain.handle('approval:set-float-collapsed', (_event, collapsed) => setApprovalFloatCollapsed(collapsed));
+  ipcMain.handle('approval:set-float-collapsed', (_event, collapsed, auto) =>
+    setApprovalFloatCollapsed(collapsed, { focus: auto !== true }));
   ipcMain.on('approval:allowed', () => {
     // ピルで許可できたらメイン画面へ知らせて「再開」を自動送信させる
     if (win && !win.isDestroyed()) win.webContents.send('approval:allowed');
@@ -2540,8 +2554,7 @@ app.whenReady().then(() => {
       approvalFloatDoneSuppressApiSignature = approvalApiSignature;
       approvalFloatDoneSuppressUntil = Date.now() + 10 * 1000;
     }
-    hideApprovalFloat();
-    focusWindow();
+    closeApprovalFloatAndReturn();
     return true;
   });
   ipcMain.handle('settings:open', (_event, tab) => {
@@ -2572,7 +2585,7 @@ app.whenReady().then(() => {
     updateTrayMenu();
     return next;
   });
-  ipcMain.handle('window:focus-main', () => { focusWindow(); return true; });
+  ipcMain.handle('window:focus-main', () => { focusWindow(); return true; }); // focus-ok: 🏠 の操作
   ipcMain.handle('window:get-icon-mode', () => iconMode);
   ipcMain.handle('window:set-icon-mode', (_event, enabled) => setIconMode(enabled));
   ipcMain.handle('window:minimize', () => win && win.minimize());
@@ -2638,7 +2651,7 @@ app.whenReady().then(() => {
     // 来るまでの間に 0.4 秒ごとの状態送信が届き、吹き出しが出直してメイン
     // ウィンドウがまた隠れることがある。メイン画面には表示を合わせてもらう。
     setIconMode(false);
-    if (win && !win.isDestroyed()) { win.webContents.send('bubble:return'); win.show(); win.focus(); }
+    if (win && !win.isDestroyed()) { win.webContents.send('bubble:return'); win.show(); win.focus(); } // focus-ok: ミニモードから戻る操作
     return true;
   });
   ipcMain.handle('window:always-on-top', () => (win ? win.isAlwaysOnTop() : false));

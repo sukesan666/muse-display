@@ -24,7 +24,7 @@ contextBridge.exposeInMainWorld('museDisplay', {
   openApprovalFloat: () => ipcRenderer.invoke('approval:open-float'),
   closeApprovalFloat: () => ipcRenderer.invoke('approval:close-float'),
   toggleApprovalFloatExpand: () => ipcRenderer.invoke('approval:toggle-float-expand'),
-  setApprovalFloatCollapsed: (collapsed) => ipcRenderer.invoke('approval:set-float-collapsed', collapsed),
+  setApprovalFloatCollapsed: (collapsed, auto) => ipcRenderer.invoke('approval:set-float-collapsed', collapsed, auto === true),
   onApprovalFloatMode: (cb) => ipcRenderer.on('approval-float:mode', (_event, mode) => cb(mode)),
   notifyApprovalAllowed: () => ipcRenderer.send('approval:allowed'),
   onApprovalAllowed: (cb) => ipcRenderer.on('approval:allowed', () => cb()),

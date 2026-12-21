@@ -5,6 +5,8 @@
 //    取り出し、実行時と同じ形に組み立ててから構文を確認する。
 //    node --check は外側のファイルしか見ないため、差し込みスクリプト内の
 //    構文エラーはこれで見つける。
+// 3. main.js でウィンドウを前に出す処理に「// focus-ok: 理由」が付いているか確認する。
+//    自動の処理がフォーカスを奪うと、設定画面のプルダウンや文字入力が途切れるため。
 // 使い方: npm run check
 
 const fs = require('fs');
@@ -150,8 +152,19 @@ for (const file of fs.readdirSync(rendererDir).filter((f) => f.endsWith('.js')))
   }
 }
 
+// ウィンドウを前に出す呼び出しは、ユーザーの操作から呼ばれるものだけにする
+const focusCall = /\.focus\(\)|\b(?:\w*[wW]in|\w*Window|owner|w)\.show\(\)|(?<!function )\bfocusWindow\(\)/;
+let focusNg = 0;
+fs.readFileSync(path.join(root, 'main.js'), 'utf8').split(/\r?\n/).forEach((line, i) => {
+  if (/^\s*\/\//.test(line) || !focusCall.test(line) || /\/\/ focus-ok: \S/.test(line)) return;
+  focusNg += 1;
+  console.error(`NG  main.js:${i + 1} ウィンドウを前に出す処理です。ユーザーの操作から呼ばれるなら行末に「// focus-ok: 理由」を付け、自動の処理なら showInactive() などフォーカスを奪わない形にしてください\n    ${line.trim()}`);
+});
+if (focusNg) failed += focusNg;
+else console.log('OK  main.js（フォーカスを移す処理）');
+
 if (failed) {
-  console.error(`\n${failed} 件の構文エラーがあります。`);
+  console.error(`\n${failed} 件の問題があります。`);
   process.exit(1);
 }
 console.log('\nすべてOKです。');

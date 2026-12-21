@@ -583,7 +583,8 @@ function expandForFallback() {
   // 読み込めない理由が見えるよう、ウィンドウサイズごと詳細表示にする
   setCollapsed(false);
   if (window.museDisplay.setApprovalFloatCollapsed) {
-    window.museDisplay.setApprovalFloatCollapsed(false).catch(() => {});
+    // 自動で広げるので、入力中のウィンドウからフォーカスを奪わない
+    window.museDisplay.setApprovalFloatCollapsed(false, true).catch(() => {});
   }
 }
 async function initApprovalFloat() {
