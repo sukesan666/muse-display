@@ -827,8 +827,19 @@ function focusWindow() {
     return;
   }
   if (win.isMinimized()) win.restore();
-  win.show();
-  win.focus();
+  // 自アプリのどれかのウィンドウが既に前面にいるときだけ focus() する。
+  // 他のアプリが前面にいるのに focus() を呼ぶと Windows に拒否され、
+  // タスクバーのボタンが点滅し続けるため（ユーザー指示 2026-12-21：
+  // タスクバーは一切点滅させない）。それ以外は表示だけにする。
+  const appInFront = win.isFocused() ||
+    (typeof approvalFloatWin !== 'undefined' && approvalFloatWin && !approvalFloatWin.isDestroyed() && approvalFloatWin.isFocused()) ||
+    (typeof settingsWin !== 'undefined' && settingsWin && !settingsWin.isDestroyed() && settingsWin.isFocused());
+  if (appInFront) {
+    win.show();
+    win.focus();
+  } else {
+    win.showInactive();
+  }
   win.flashFrame(false);
 }
 
