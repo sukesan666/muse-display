@@ -1032,6 +1032,61 @@ $('btn-add-phrase').addEventListener('click', () => {
 });
 renderPhrases();
 
+// ---- 表示タブ：ボタンの表示・非表示（個別切り替え） ----
+const buttonVisibilityListEl = $('button-visibility-list');
+const FIXED_VISIBILITY_BUTTONS = [
+  ['voice', '🎤 音声入力'],
+  ['approval', '🛡️ 承認'],
+  ['stop', '⏹ 読み上げ停止'],
+  ['tidy', '🧩 整頓'],
+  ['memorize', '💾 位置を覚える'],
+  ['resume', '▶ 再開'],
+  ['restart', '🔁 アプリ再起動'],
+  ['bugfix', '🐛 バグ探してバグ直して'],
+  ['clear', '🧹 入力を消す'],
+];
+function loadButtonVisibilitySettings() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('museDisplayButtonVisibility') || '{}');
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch { return {}; }
+}
+function renderButtonVisibilityList() {
+  if (!buttonVisibilityListEl) return;
+  const vis = loadButtonVisibilitySettings();
+  buttonVisibilityListEl.innerHTML = '';
+  const addRow = (label, checked, onChange) => {
+    const wrap = document.createElement('div');
+    const row = document.createElement('label');
+    row.className = 'check';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = checked;
+    input.addEventListener('change', () => onChange(input.checked));
+    row.append(input, document.createTextNode(' ' + label));
+    wrap.appendChild(row);
+    buttonVisibilityListEl.appendChild(wrap);
+  };
+  FIXED_VISIBILITY_BUTTONS.forEach(([key, label]) => {
+    addRow(label, vis[key] !== false, (checked) => {
+      const cur = loadButtonVisibilitySettings();
+      cur[key] = checked;
+      localStorage.setItem('museDisplayButtonVisibility', JSON.stringify(cur));
+      notifyChanged();
+    });
+  });
+  loadCustomButtonsSettings().forEach((entry, index) => {
+    const name = (entry.label && entry.label.trim()) || (entry.text || '').slice(0, 12) || 'カスタムボタン';
+    addRow(name + '（カスタム）', entry.hidden !== true, (checked) => {
+      const cur = loadCustomButtonsSettings();
+      if (!cur[index]) return;
+      cur[index].hidden = !checked;
+      saveCustomButtonsSettings(cur);
+    });
+  });
+}
+renderButtonVisibilityList();
+
 // ---- 入力文タブ：自作の送信ボタン ----
 const customButtonListEl = $('custom-button-list');
 function loadCustomButtonsSettings() {
@@ -1040,7 +1095,7 @@ function loadCustomButtonsSettings() {
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((b) => b && typeof b === 'object')
-      .map((b) => ({ label: typeof b.label === 'string' ? b.label : '', text: typeof b.text === 'string' ? b.text : '' }));
+      .map((b) => ({ label: typeof b.label === 'string' ? b.label : '', text: typeof b.text === 'string' ? b.text : '', hidden: b.hidden === true }));
   } catch {
     return [];
   }
@@ -1085,6 +1140,7 @@ function renderCustomButtons() {
       cur.splice(index, 1);
       saveCustomButtonsSettings(cur);
       renderCustomButtons();
+      renderButtonVisibilityList();
     });
     row.append(labelInput, textInput, delBtn);
     customButtonListEl.appendChild(row);
@@ -1095,6 +1151,7 @@ $('btn-add-custom-button').addEventListener('click', () => {
   cur.push({ label: '', text: '' });
   saveCustomButtonsSettings(cur);
   renderCustomButtons();
+  renderButtonVisibilityList();
   const inputs = customButtonListEl.querySelectorAll('input');
   if (inputs.length >= 2) inputs[inputs.length - 2].focus();
 });

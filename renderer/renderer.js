@@ -1173,6 +1173,19 @@ async function reportChatInputLayout() {
   try { await window.museDisplay.setChatInputLayout(layout); } catch { /* 位置が分からなくても既定位置に出る */ }
 }
 
+// ---- ボタンの表示・非表示（設定の表示タブで個別に切り替え） ----
+function loadButtonVisibility() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('museDisplayButtonVisibility') || '{}');
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch { return {}; }
+}
+window.__buttonVisibility = loadButtonVisibility();
+function buttonVisible(key) { return window.__buttonVisibility[key] !== false; }
+if (window.museDisplay.onSettingsChanged) {
+  window.museDisplay.onSettingsChanged(() => { window.__buttonVisibility = loadButtonVisibility(); });
+}
+
 // 入力欄の枠の上に🎤などのボタン列を重ねる。
 function positionVoiceOverlay(rect) {
   const btn = document.getElementById('btn-voice-input-overlay');
@@ -1196,7 +1209,7 @@ function positionVoiceOverlay(rect) {
   const off = (el) => (window.__overlayOffsets && window.__overlayOffsets[el.id || el.dataset.target]) || { x: 0, y: 0 };
   btn.style.left = (micLeft + off(btn).x) + 'px';
   btn.style.top = (micTop + off(btn).y) + 'px';
-  btn.hidden = false;
+  btn.hidden = !buttonVisible('voice');
   const approvalBtn = document.getElementById('btn-approval-overlay');
   if (approvalBtn) {
     // 承認ボタンは🎤の左隣
@@ -1204,7 +1217,7 @@ function positionVoiceOverlay(rect) {
     const approvalTop = micTop + off(approvalBtn).y;
     approvalBtn.style.left = Math.round(Math.max(4, Math.min(approvalLeft, chatWebview.clientWidth - step))) + 'px';
     approvalBtn.style.top = Math.round(Math.max(4, Math.min(approvalTop, chatWebview.clientHeight - step))) + 'px';
-    approvalBtn.hidden = false;
+    approvalBtn.hidden = !buttonVisible('approval');
     const badge = document.getElementById('approval-overlay-badge');
     if (badge) badge.hidden = approvalBadge.hidden;
   }
@@ -1220,7 +1233,7 @@ function positionVoiceOverlay(rect) {
     // 整頓ボタンは承認ボタンの左隣
     tidyBtn.style.left = Math.round(Math.max(4, micLeft - 2 * step + off(tidyBtn).x)) + 'px';
     tidyBtn.style.top = (micTop + off(tidyBtn).y) + 'px';
-    tidyBtn.hidden = false;
+    tidyBtn.hidden = !buttonVisible('tidy');
   }
   const saveLayoutBtn = document.getElementById('btn-memorize-layout-overlay');
   if (saveLayoutBtn) {
@@ -1229,7 +1242,7 @@ function positionVoiceOverlay(rect) {
     // 💾まで一緒に動いてしまうため（ユーザー指示 2026-12-21）
     saveLayoutBtn.style.left = Math.round(Math.max(4, micLeft - 3 * step + off(saveLayoutBtn).x)) + 'px';
     saveLayoutBtn.style.top = Math.round(micTop + off(saveLayoutBtn).y) + 'px';
-    saveLayoutBtn.hidden = false;
+    saveLayoutBtn.hidden = !buttonVisible('memorize');
   }
   const handoffBtn = document.getElementById('btn-muse-handoff-overlay');
   if (handoffBtn) {
@@ -1266,7 +1279,7 @@ function positionVoiceOverlay(rect) {
     const maxLeft = Math.max(4, chatWebview.clientWidth - (resumeBtn.offsetWidth || 120) - 4);
     resumeBtn.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(resumeBtn).x))) + 'px';
     resumeBtn.style.top = Math.round(Math.max(4, rowTop - rowStep - (handoffShownNow ? rowStep : 0) - (resultShownNow ? rowStep : 0) + off(resumeBtn).y)) + 'px';
-    resumeBtn.hidden = false;
+    resumeBtn.hidden = !buttonVisible('resume');
   }
   const appRestartLastBtnPos = document.getElementById('btn-app-restart-last-overlay');
   if (appRestartLastBtnPos) {
@@ -1278,7 +1291,7 @@ function positionVoiceOverlay(rect) {
     const maxLeft = Math.max(4, chatWebview.clientWidth - (appRestartLastBtnPos.offsetWidth || 120) - 4);
     appRestartLastBtnPos.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(appRestartLastBtnPos).x))) + 'px';
     appRestartLastBtnPos.style.top = Math.round(Math.max(4, rowTop - 2 * rowStep - (handoffShownNow ? rowStep : 0) - (resultShownNow ? rowStep : 0) + off(appRestartLastBtnPos).y)) + 'px';
-    appRestartLastBtnPos.hidden = false;
+    appRestartLastBtnPos.hidden = !buttonVisible('restart');
   }
   const bugfixBtnPos = document.getElementById('btn-bugfix-overlay');
   if (bugfixBtnPos) {
@@ -1290,7 +1303,7 @@ function positionVoiceOverlay(rect) {
     const maxLeft = Math.max(4, chatWebview.clientWidth - (bugfixBtnPos.offsetWidth || 120) - 4);
     bugfixBtnPos.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(bugfixBtnPos).x))) + 'px';
     bugfixBtnPos.style.top = Math.round(Math.max(4, rowTop - 3 * rowStep - (handoffShownNow ? rowStep : 0) - (resultShownNow ? rowStep : 0) + off(bugfixBtnPos).y)) + 'px';
-    bugfixBtnPos.hidden = false;
+    bugfixBtnPos.hidden = !buttonVisible('bugfix');
   }
   document.querySelectorAll('.custom-overlay-btn').forEach((customBtn, i) => {
     // 自作ボタンは「🐛 バグ探してバグ直して」の上の段から順に積む
@@ -1301,13 +1314,13 @@ function positionVoiceOverlay(rect) {
     const maxLeft = Math.max(4, chatWebview.clientWidth - (customBtn.offsetWidth || 120) - 4);
     customBtn.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(customBtn).x))) + 'px';
     customBtn.style.top = Math.round(Math.max(4, rowTop - (4 + i) * rowStep - (handoffShownNow ? rowStep : 0) - (resultShownNow ? rowStep : 0) + off(customBtn).y)) + 'px';
-    customBtn.hidden = false;
+    customBtn.hidden = Boolean(window.__customButtonHidden && window.__customButtonHidden[i]);
   });
   const stopBtn = document.getElementById('btn-speech-stop-overlay');
   if (stopBtn) {
     stopBtn.style.left = (micLeft + step + off(stopBtn).x) + 'px';
     stopBtn.style.top = (micTop + off(stopBtn).y) + 'px';
-    stopBtn.hidden = false;
+    stopBtn.hidden = !buttonVisible('stop');
   }
   // 読み上げ停止の右に、ボタン列（表示しない #window-buttons）の代わりのボタンを並べる
   const overlayBtns = document.querySelectorAll('.overlay-btn');
@@ -1319,7 +1332,7 @@ function positionVoiceOverlay(rect) {
     const row = Math.floor(pos / perRow);
     overlayBtn.style.left = (micLeft - step + col * step + off(overlayBtn).x) + 'px';
     overlayBtn.style.top = (micTop + row * step + off(overlayBtn).y) + 'px';
-    overlayBtn.hidden = false;
+    overlayBtn.hidden = overlayBtn.dataset.target === 'btn-clear-input' ? !buttonVisible('clear') : false;
     const target = document.getElementById(overlayBtn.dataset.target);
     if (target) {
       overlayBtn.classList.toggle('active', target.classList.contains('active'));
@@ -2819,6 +2832,7 @@ function buildCustomButtons() {
     document.body.appendChild(btn);
     if (window.__bindOverlayDrag) window.__bindOverlayDrag(btn);
   });
+  window.__customButtonHidden = loadCustomButtons().map((entry) => entry.hidden === true);
   reportChatInputLayout().catch(() => {});
 }
 buildCustomButtons();
