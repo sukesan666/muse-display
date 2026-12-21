@@ -4186,8 +4186,17 @@ if (clearInputBtn) clearInputBtn.addEventListener('click', async () => {
 const tidyOverlayBtn = document.getElementById('btn-tidy-overlay');
 // 整頓処理（🧩）。元のボタンは削除したので、カスタムボタンの動作から直接呼ぶ。
 async function tidyOverlayLayout() {
+  // 文字入りのカスタムボタンは整頓の対象外（ユーザー指定 2026-12-22）。
+  // 下の「記憶した並びに戻す」でも動かないよう、今のずらし量を退避する。
+  const keepTextCustom = {};
+  document.querySelectorAll('.custom-overlay-btn:not(.custom-btn-iconstyle)').forEach((el) => {
+    const key = el.id || el.dataset.target;
+    const cur = (window.__overlayOffsets || {})[key];
+    if (key && cur) keepTextCustom[key] = { x: cur.x, y: cur.y };
+  });
   // まず💾で記憶した並びに戻す
   window.__overlayOffsets = JSON.parse(JSON.stringify(window.__defaultOverlayLayout()));
+  Object.assign(window.__overlayOffsets, keepTextCustom);
   try { localStorage.setItem('overlayOffsets', JSON.stringify(window.__overlayOffsets)); } catch { /* 続行 */ }
   if (typeof reportChatInputLayout === 'function') {
     try { await reportChatInputLayout(); } catch { /* 続行 */ }
@@ -4280,9 +4289,13 @@ async function tidyOverlayLayout() {
   // カスタムボタンも整頓する：今の左右の順番のまま、画面下に横一列へ
   // 等間隔にそろえる（縦積みには戻さない。ボタンが多いと縦では画面に
   // 収まらないため。並べ方はユーザー指定 2026-12-22）。
+  // ・文字入りのボタンは対象外（ユーザー指定）。アイコンだけのボタン
+  //   （custom-btn-iconstyle）だけをそろえる。
+  // ・横幅に収まらない分は下の段へ折り返し、重ならないようにする
+  //   （ユーザー指定）。
   // 横位置はアイコン列と同じ揃え（中央／左／右）を使う。
   const customEls = [...document.querySelectorAll('.custom-overlay-btn')]
-    .filter((el) => !el.hidden && el.style.left && el.style.top);
+    .filter((el) => !el.hidden && el.style.left && el.style.top && el.classList.contains('custom-btn-iconstyle'));
   if (customEls.length > 0) {
     const cItems = customEls.map((el) => ({
       el,
@@ -4290,26 +4303,49 @@ async function tidyOverlayLayout() {
       left: parseFloat(el.style.left),
       top: parseFloat(el.style.top),
       width: el.offsetWidth || 54,
+      height: el.offsetHeight || 54,
     })).filter((it) => it.key && Number.isFinite(it.left) && Number.isFinite(it.top));
     cItems.sort((a, b) => a.left - b.left);
     if (cItems.length > 0) {
-      const tops = cItems.map((it) => it.top).sort((a, b) => a - b);
-      const rowTop = Math.round(tops[Math.floor(tops.length / 2)]);
-      let nextLeft = cItems[0].left;
-      if (frameLeft !== null && frameWidth !== null) {
-        const totalWidth = cItems.reduce((sum, it) => sum + it.width, 0) + 6 * (cItems.length - 1);
-        if (alignMode === 'left') nextLeft = frameLeft;
-        else if (alignMode === 'right') nextLeft = frameLeft + frameWidth - totalWidth;
-        else nextLeft = frameLeft + (frameWidth - totalWidth) / 2;
-        nextLeft = Math.max(4, Math.round(nextLeft));
-      }
+      const hasFrame = frameLeft !== null && frameWidth !== null;
+      const availLeft = hasFrame ? frameLeft : Math.min(...cItems.map((it) => it.left));
+      const availWidth = hasFrame ? frameWidth : Math.max(document.documentElement.clientWidth - availLeft - 4, 60);
+      // 収まる分だけ1段に入れ、はみ出す分は下の段へ
+      const rows = [];
+      let rowItems = [];
+      let rowWidth = 0;
       for (const it of cItems) {
-        const cur = offsets[it.key] || { x: 0, y: 0 };
-        offsets[it.key] = {
-          x: Math.round(cur.x + (nextLeft - it.left)),
-          y: Math.round(cur.y + (rowTop - it.top)),
-        };
-        nextLeft += it.width + 6;
+        const add = (rowItems.length > 0 ? 6 : 0) + it.width;
+        if (rowItems.length > 0 && rowWidth + add > availWidth) {
+          rows.push(rowItems);
+          rowItems = [];
+          rowWidth = 0;
+        }
+        rowItems.push(it);
+        rowWidth += (rowItems.length > 1 ? 6 : 0) + it.width;
+      }
+      if (rowItems.length > 0) rows.push(rowItems);
+      const tops = cItems.map((it) => it.top).sort((a, b) => a - b);
+      let rowTop = Math.round(tops[Math.floor(tops.length / 2)]);
+      for (const items of rows) {
+        const totalWidth = items.reduce((sum, it) => sum + it.width, 0) + 6 * (items.length - 1);
+        let nextLeft = availLeft;
+        if (hasFrame) {
+          if (alignMode === 'right') nextLeft = availLeft + availWidth - totalWidth;
+          else if (alignMode === 'center') nextLeft = availLeft + (availWidth - totalWidth) / 2;
+          nextLeft = Math.max(4, Math.round(nextLeft));
+        }
+        let rowHeight = 0;
+        for (const it of items) {
+          const cur = offsets[it.key] || { x: 0, y: 0 };
+          offsets[it.key] = {
+            x: Math.round(cur.x + (nextLeft - it.left)),
+            y: Math.round(cur.y + (rowTop - it.top)),
+          };
+          nextLeft += it.width + 6;
+          rowHeight = Math.max(rowHeight, it.height);
+        }
+        rowTop += rowHeight + 6;
       }
       window.__overlayOffsets = offsets;
       try { localStorage.setItem('overlayOffsets', JSON.stringify(offsets)); } catch { /* 続行 */ }
