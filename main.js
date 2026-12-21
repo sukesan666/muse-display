@@ -235,6 +235,11 @@ function createSettingsWindow(tab) {
   });
   const query = tab ? { tab } : undefined;
   setupHostContents(settingsWin.webContents);
+  // 設定ウィンドウの文字を1.3倍に拡大する（ユーザー指示 2026-12-21）
+  const createdSettingsWin = settingsWin;
+  createdSettingsWin.webContents.on('did-finish-load', () => {
+    createdSettingsWin.webContents.setZoomFactor(1.3);
+  });
   settingsWin.loadFile(path.join(__dirname, 'renderer', 'settings.html'), { query });
   settingsWin.on('closed', () => { settingsWin = null; });
   return settingsWin;
