@@ -2889,7 +2889,7 @@ async function runCustomButtonAction(entry) {
       case 'openPath': if (window.museDisplay.openPath) await window.museDisplay.openPath(text); break;
       case 'approval': clickById('btn-approval-overlay'); break;
       case 'stream': clickById('btn-stream'); break;
-      case 'folders': clickById('btn-folders-overlay'); break;
+      case 'folders': clickById('btn-folders'); break;
       case 'closeApp': window.museDisplay.close(); break;
       case 'memorize': clickById('btn-memorize-layout-overlay'); break;
       case 'tidy': clickById('btn-tidy-overlay'); break;
