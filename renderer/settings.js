@@ -1312,7 +1312,7 @@ const STANDARD_ICON_EMOJIS = [
   ['⏭', 'speechSkip'], ['🔁', 'speechReplay'], ['📡', 'stream'], ['📁', 'folders'],
   ['⚙️', 'settings'], ['📌', 'pin'], ['🤝', ''], ['📣', ''], ['📬', ''],
   ['▶', 'resume'], ['🐛', 'send'], ['🧹', 'clear'], ['💾', 'memorize'], ['🧩', 'tidy'],
-  ['🔄', 'relaunch'], ['↗', 'browser'], ['⟳', 'reload'], ['−', 'minimize'], ['□', 'maximize'],
+  ['🔄', 'relaunch'], ['↗', 'browser'], ['⟳', 'reload'], ['−', 'minimize'], ['□', 'maximize'], ['×', 'closeApp'],
 ];
 function buildIconPicker() {
   iconPickerGridEl.innerHTML = '';
