@@ -4255,6 +4255,13 @@ async function tidyOverlayLayout() {
       if (Number.isFinite(zx) && zx > 0) { frameLeft = r.left * zx; frameWidth = r.width * zx; }
     }
   } catch { /* 続行 */ }
+  // 主なアイコン列（🎤のある段）の高さ。カスタム列を同じ高さにそろえると
+  // 列同士が重なるため、カスタム側の配置で避けるのに使う。
+  let iconRowTop = null;
+  for (const row of rows) {
+    if (row.items.some((it) => it.key === 'btn-voice-input-overlay')) { iconRowTop = row.top; break; }
+  }
+  if (iconRowTop === null && rows.length > 0) iconRowTop = Math.max(...rows.map((r) => r.top));
   const target = new Map();
   for (const row of rows) {
     row.items.sort((a, b) => a.left - b.left);
@@ -4333,7 +4340,15 @@ async function tidyOverlayLayout() {
       }
       if (rowItems.length > 0) rows.push(rowItems);
       const tops = cItems.map((it) => it.top).sort((a, b) => a - b);
-      let rowTop = Math.round(tops[Math.floor(tops.length / 2)]);
+      const medianTop = Math.round(tops[Math.floor(tops.length / 2)]);
+      const customHeight = Math.max(...cItems.map((it) => it.height));
+      // 元のアイコン列とほぼ同じ高さだと、列同士が重なってぐちゃぐちゃに
+      // なる（ユーザー指摘 2026-12-22）。その場合はカスタム列をアイコン列の
+      // 1段上に置く。もともと離れた高さに置かれている場合はそのまま。
+      let rowTop = medianTop;
+      if (iconRowTop !== null && Math.abs(medianTop - iconRowTop) < customHeight + 6) {
+        rowTop = Math.max(4, Math.round(iconRowTop - customHeight - 6));
+      }
       // 折り返した段は上の方へ積む。下には文字入りのボタンが置かれて
       // いることが多く、下へ積むと重なってしまうため。
       for (const items of rows) {
