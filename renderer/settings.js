@@ -944,6 +944,7 @@ function savePhrases(phrases) {
   notifyChanged();
 }
 function renderPhrases() {
+  const editState = captureEditState(phraseListEl, 'phrase-row');
   const phrases = loadPhrases();
   phraseListEl.innerHTML = '';
   if (!phrases.length) {
@@ -1027,6 +1028,7 @@ function renderPhrases() {
     row.append(body, buttons);
     phraseListEl.appendChild(row);
   });
+  restoreEditState(phraseListEl, 'phrase-row', editState);
 }
 // 作業D：MuseLink 連携タスク用の定型文をワンクリックで追加する。
 // 同じ文が既にあれば追加しない（2回押しても重複しない）。
@@ -1125,7 +1127,41 @@ function saveCustomButtonsSettings(list) {
   localStorage.setItem('museDisplayCustomButtons', JSON.stringify(list));
   notifyChanged();
 }
+// 再描画で編集中の欄が消えないよう、フォーカス中の欄（行・欄の位置・値・
+// 選択範囲）を覚えておき、描き直した後に同じ欄へ戻す。プルダウンを開いて
+// いる最中や文字入力の最中に再描画が走ると、選択・入力が外れて見えるため。
+function captureEditState(listEl, rowClass) {
+  const ae = document.activeElement;
+  if (!ae || !listEl.contains(ae)) return null;
+  const row = ae.closest('.' + rowClass);
+  if (!row) return null;
+  const rows = [...listEl.querySelectorAll('.' + rowClass)];
+  const rowIndex = rows.indexOf(row);
+  if (rowIndex < 0) return null;
+  const fields = [...row.querySelectorAll('input, textarea, select')];
+  const fieldIndex = fields.indexOf(ae);
+  if (fieldIndex < 0) return null;
+  let selStart = null;
+  let selEnd = null;
+  try { selStart = ae.selectionStart; selEnd = ae.selectionEnd; } catch { /* select等では取れない */ }
+  return { rowIndex, fieldIndex, value: ae.value, selStart, selEnd };
+}
+function restoreEditState(listEl, rowClass, st) {
+  if (!st) return;
+  const rows = listEl.querySelectorAll('.' + rowClass);
+  const row = rows[st.rowIndex];
+  if (!row) return;
+  const fields = row.querySelectorAll('input, textarea, select');
+  const el = fields[st.fieldIndex];
+  if (!el) return;
+  if ((el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && el.value !== st.value) el.value = st.value;
+  el.focus();
+  if (st.selStart !== null && st.selEnd !== null) {
+    try { el.setSelectionRange(st.selStart, st.selEnd); } catch { /* 無理な欄はそのまま */ }
+  }
+}
 function renderCustomButtons() {
+  const editState = captureEditState(customButtonListEl, 'custom-button-row');
   const list = loadCustomButtonsSettings();
   customButtonListEl.innerHTML = '';
   list.forEach((entry, index) => {
@@ -1284,6 +1320,7 @@ function renderCustomButtons() {
     row.append(iconBtn, labelInput, textInput, displaySel, actionSel, colorInput, clearColorBtn, lockWrap, delBtn);
     customButtonListEl.appendChild(row);
   });
+  restoreEditState(customButtonListEl, 'custom-button-row', editState);
 }
 $('btn-add-custom-button').addEventListener('click', () => {
   const cur = loadCustomButtonsSettings();
@@ -1331,7 +1368,10 @@ function buildIconPicker() {
       b.textContent = '✕';
       b.title = t('なし');
     }
+    let picked = false;
     const pick = () => {
+      if (picked) return;
+      picked = true;
       const cur = loadCustomButtonsSettings();
       if (!cur[iconPickerTarget]) return;
       cur[iconPickerTarget].icon = code || '';
@@ -1351,7 +1391,10 @@ function buildIconPicker() {
     b.className = 'icon-tile icon-tile-emoji';
     b.textContent = emoji;
 
+    let picked = false;
     const pick = () => {
+      if (picked) return;
+      picked = true;
       const cur = loadCustomButtonsSettings();
       if (!cur[iconPickerTarget]) return;
       cur[iconPickerTarget].icon = emoji;
