@@ -139,6 +139,27 @@ function setChatZoomPercent(percent) {
     window.museDisplay.notifySettingsChanged().catch(() => {});
   }
 }
+
+// ---- アイコンボタンの大きさ（入力欄の上のボタン列） ----
+const ICON_SCALE_MIN = 50;
+const ICON_SCALE_MAX = 150;
+const ICON_SCALE_STEP = 10;
+let iconScalePercent = (() => {
+  const saved = Number(localStorage.getItem('museDisplayIconScalePercent'));
+  if (!Number.isFinite(saved) || saved <= 0) return 100;
+  return Math.min(ICON_SCALE_MAX, Math.max(ICON_SCALE_MIN, Math.round(saved / ICON_SCALE_STEP) * ICON_SCALE_STEP));
+})();
+function iconScaleFactor() { return iconScalePercent / 100; }
+function overlayStep() { return Math.round(36 * iconScaleFactor()) + 6; }
+function overlayRowStep() { return Math.round(34 * iconScaleFactor()); }
+function applyIconScale() {
+  const saved = Number(localStorage.getItem('museDisplayIconScalePercent'));
+  if (Number.isFinite(saved) && saved > 0) {
+    iconScalePercent = Math.min(ICON_SCALE_MAX, Math.max(ICON_SCALE_MIN, Math.round(saved / ICON_SCALE_STEP) * ICON_SCALE_STEP));
+  }
+  document.body.style.setProperty('--icon-scale', String(iconScaleFactor()));
+  if (typeof reportChatInputLayout === 'function') reportChatInputLayout().catch(() => {});
+}
 function adjustChatZoom(action) {
   if (action === 'in') setChatZoomPercent(chatZoomPercent + CHAT_ZOOM_STEP);
   else if (action === 'out') setChatZoomPercent(chatZoomPercent - CHAT_ZOOM_STEP);
@@ -1165,8 +1186,10 @@ function positionVoiceOverlay(rect) {
   if (!Number.isFinite(zoomX) || !Number.isFinite(zoomY) || zoomX <= 0 || zoomY <= 0) return;
   // ボタン列はメッセージ入力欄の枠の上に1列で貼り付ける。
   // 入力欄が2列分に伸びても枠の上端に追従する。掴んで動かした分は足す。
+  const step = overlayStep();
+  const rowStep = overlayRowStep();
   const micLeft = Math.round(rect.left * zoomX + 50);
-  const micTop = Math.round(Math.max(4, rect.top * zoomY - 46));
+  const micTop = Math.round(Math.max(4, rect.top * zoomY - (36 * iconScaleFactor() + 10)));
   const off = (el) => (window.__overlayOffsets && window.__overlayOffsets[el.id || el.dataset.target]) || { x: 0, y: 0 };
   btn.style.left = (micLeft + off(btn).x) + 'px';
   btn.style.top = (micTop + off(btn).y) + 'px';
@@ -1174,10 +1197,10 @@ function positionVoiceOverlay(rect) {
   const approvalBtn = document.getElementById('btn-approval-overlay');
   if (approvalBtn) {
     // 承認ボタンは🎤の左隣
-    const approvalLeft = micLeft - 42 + off(approvalBtn).x;
+    const approvalLeft = micLeft - step + off(approvalBtn).x;
     const approvalTop = micTop + off(approvalBtn).y;
-    approvalBtn.style.left = Math.round(Math.max(4, Math.min(approvalLeft, chatWebview.clientWidth - 42))) + 'px';
-    approvalBtn.style.top = Math.round(Math.max(4, Math.min(approvalTop, chatWebview.clientHeight - 42))) + 'px';
+    approvalBtn.style.left = Math.round(Math.max(4, Math.min(approvalLeft, chatWebview.clientWidth - step))) + 'px';
+    approvalBtn.style.top = Math.round(Math.max(4, Math.min(approvalTop, chatWebview.clientHeight - step))) + 'px';
     approvalBtn.hidden = false;
     const badge = document.getElementById('approval-overlay-badge');
     if (badge) badge.hidden = approvalBadge.hidden;
@@ -1192,7 +1215,7 @@ function positionVoiceOverlay(rect) {
   const tidyBtn = document.getElementById('btn-tidy-overlay');
   if (tidyBtn) {
     // 整頓ボタンは承認ボタンの左隣
-    tidyBtn.style.left = Math.round(Math.max(4, micLeft - 84 + off(tidyBtn).x)) + 'px';
+    tidyBtn.style.left = Math.round(Math.max(4, micLeft - 2 * step + off(tidyBtn).x)) + 'px';
     tidyBtn.style.top = (micTop + off(tidyBtn).y) + 'px';
     tidyBtn.hidden = false;
   }
@@ -1202,9 +1225,9 @@ function positionVoiceOverlay(rect) {
     // 基準を他のボタンと同じ固定位置にすると、整頓ボタンを動かしてあるときに
     // 並びから離れて見失う。また表示位置と保存のずれの基準が食い違い、
     // 初めて掴んで離したときに別の場所へ飛ぶ。
-    const tidyLeft = tidyBtn && tidyBtn.style.left ? parseFloat(tidyBtn.style.left) : micLeft - 84;
+    const tidyLeft = tidyBtn && tidyBtn.style.left ? parseFloat(tidyBtn.style.left) : micLeft - 2 * step;
     const tidyTop = tidyBtn && tidyBtn.style.top ? parseFloat(tidyBtn.style.top) : micTop;
-    saveLayoutBtn.style.left = Math.round(Math.max(4, tidyLeft - 42 + off(saveLayoutBtn).x)) + 'px';
+    saveLayoutBtn.style.left = Math.round(Math.max(4, tidyLeft - step + off(saveLayoutBtn).x)) + 'px';
     saveLayoutBtn.style.top = Math.round(tidyTop + off(saveLayoutBtn).y) + 'px';
     saveLayoutBtn.hidden = false;
   }
@@ -1214,11 +1237,11 @@ function positionVoiceOverlay(rect) {
     // 掴んで動かした分を足す（💾 と同じ決め方。固定位置を基準にすると、
     // 窓が狭いとき画面の左端に寄り、ボタン列から離れてしまう）
     const count = window.__museHandoffCount || 0;
-    const rowLeft = tidyBtn && tidyBtn.style.left ? parseFloat(tidyBtn.style.left) : micLeft - 84;
+    const rowLeft = tidyBtn && tidyBtn.style.left ? parseFloat(tidyBtn.style.left) : micLeft - 2 * step;
     const rowTop = tidyBtn && tidyBtn.style.top ? parseFloat(tidyBtn.style.top) : micTop;
     const maxLeft = Math.max(4, chatWebview.clientWidth - (handoffBtn.offsetWidth || 200) - 4);
     handoffBtn.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(handoffBtn).x))) + 'px';
-    handoffBtn.style.top = Math.round(Math.max(4, rowTop - 34 + off(handoffBtn).y)) + 'px';
+    handoffBtn.style.top = Math.round(Math.max(4, rowTop - rowStep + off(handoffBtn).y)) + 'px';
     handoffBtn.hidden = count === 0;
   }
   const resultBtn = document.getElementById('btn-muse-result-overlay');
@@ -1226,11 +1249,11 @@ function positionVoiceOverlay(rect) {
     // 「📣 Muse に知らせる」と同じく🧩の上。両方出ているときは、さらに1段上に出す
     const show = Boolean(window.__museResultShown);
     const handoffShown = Boolean(handoffBtn && !handoffBtn.hidden);
-    const rowLeft = tidyBtn && tidyBtn.style.left ? parseFloat(tidyBtn.style.left) : micLeft - 84;
+    const rowLeft = tidyBtn && tidyBtn.style.left ? parseFloat(tidyBtn.style.left) : micLeft - 2 * step;
     const rowTop = tidyBtn && tidyBtn.style.top ? parseFloat(tidyBtn.style.top) : micTop;
     const maxLeft = Math.max(4, chatWebview.clientWidth - (resultBtn.offsetWidth || 200) - 4);
     resultBtn.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(resultBtn).x))) + 'px';
-    resultBtn.style.top = Math.round(Math.max(4, rowTop - (handoffShown ? 68 : 34) + off(resultBtn).y)) + 'px';
+    resultBtn.style.top = Math.round(Math.max(4, rowTop - (handoffShown ? 2 * rowStep : rowStep) + off(resultBtn).y)) + 'px';
     resultBtn.hidden = !show;
   }
   const resumeBtn = document.getElementById('btn-resume-overlay');
@@ -1239,11 +1262,11 @@ function positionVoiceOverlay(rect) {
     // 出ているピルの数だけさらに上へずらして重ならないようにする
     const handoffShownNow = Boolean(handoffBtn && !handoffBtn.hidden);
     const resultShownNow = Boolean(resultBtn && !resultBtn.hidden);
-    const rowLeft = tidyBtn && tidyBtn.style.left ? parseFloat(tidyBtn.style.left) : micLeft - 84;
+    const rowLeft = tidyBtn && tidyBtn.style.left ? parseFloat(tidyBtn.style.left) : micLeft - 2 * step;
     const rowTop = tidyBtn && tidyBtn.style.top ? parseFloat(tidyBtn.style.top) : micTop;
     const maxLeft = Math.max(4, chatWebview.clientWidth - (resumeBtn.offsetWidth || 120) - 4);
     resumeBtn.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(resumeBtn).x))) + 'px';
-    resumeBtn.style.top = Math.round(Math.max(4, rowTop - 34 - (handoffShownNow ? 34 : 0) - (resultShownNow ? 34 : 0) + off(resumeBtn).y)) + 'px';
+    resumeBtn.style.top = Math.round(Math.max(4, rowTop - rowStep - (handoffShownNow ? rowStep : 0) - (resultShownNow ? rowStep : 0) + off(resumeBtn).y)) + 'px';
     resumeBtn.hidden = false;
   }
   const appRestartLastBtnPos = document.getElementById('btn-app-restart-last-overlay');
@@ -1251,16 +1274,16 @@ function positionVoiceOverlay(rect) {
     // 「🔁 アプリ再起動」は「▶ 再開」のさらに上の段に置く
     const handoffShownNow = Boolean(handoffBtn && !handoffBtn.hidden);
     const resultShownNow = Boolean(resultBtn && !resultBtn.hidden);
-    const rowLeft = tidyBtn && tidyBtn.style.left ? parseFloat(tidyBtn.style.left) : micLeft - 84;
+    const rowLeft = tidyBtn && tidyBtn.style.left ? parseFloat(tidyBtn.style.left) : micLeft - 2 * step;
     const rowTop = tidyBtn && tidyBtn.style.top ? parseFloat(tidyBtn.style.top) : micTop;
     const maxLeft = Math.max(4, chatWebview.clientWidth - (appRestartLastBtnPos.offsetWidth || 120) - 4);
     appRestartLastBtnPos.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(appRestartLastBtnPos).x))) + 'px';
-    appRestartLastBtnPos.style.top = Math.round(Math.max(4, rowTop - 68 - (handoffShownNow ? 34 : 0) - (resultShownNow ? 34 : 0) + off(appRestartLastBtnPos).y)) + 'px';
+    appRestartLastBtnPos.style.top = Math.round(Math.max(4, rowTop - 2 * rowStep - (handoffShownNow ? rowStep : 0) - (resultShownNow ? rowStep : 0) + off(appRestartLastBtnPos).y)) + 'px';
     appRestartLastBtnPos.hidden = false;
   }
   const stopBtn = document.getElementById('btn-speech-stop-overlay');
   if (stopBtn) {
-    stopBtn.style.left = (micLeft + 42 + off(stopBtn).x) + 'px';
+    stopBtn.style.left = (micLeft + step + off(stopBtn).x) + 'px';
     stopBtn.style.top = (micTop + off(stopBtn).y) + 'px';
     stopBtn.hidden = false;
   }
@@ -1272,8 +1295,8 @@ function positionVoiceOverlay(rect) {
     const pos = index + 3;
     const col = pos % perRow;
     const row = Math.floor(pos / perRow);
-    overlayBtn.style.left = (micLeft - 42 + col * 42 + off(overlayBtn).x) + 'px';
-    overlayBtn.style.top = (micTop + row * 42 + off(overlayBtn).y) + 'px';
+    overlayBtn.style.left = (micLeft - step + col * step + off(overlayBtn).x) + 'px';
+    overlayBtn.style.top = (micTop + row * step + off(overlayBtn).y) + 'px';
     overlayBtn.hidden = false;
     const target = document.getElementById(overlayBtn.dataset.target);
     if (target) {
@@ -1289,7 +1312,7 @@ function positionVoiceOverlay(rect) {
     const inputRight = (rect.left + rect.width) * zoomX;
     interim.style.left = Math.round((inputLeft + inputRight) / 2) + 'px';
     interim.style.top = 'auto';
-    interim.style.bottom = Math.round(chatWebview.clientHeight - (rect.top * zoomY - 52)) + 'px';
+    interim.style.bottom = Math.round(chatWebview.clientHeight - (rect.top * zoomY - (36 * iconScaleFactor() + 16))) + 'px';
     interim.style.transform = 'translateX(-50%)';
   }
 }
@@ -1742,6 +1765,7 @@ if (window.museDisplay.onSettingsChanged) {
       applyChatZoom();
     }
     applyFont();
+    applyIconScale();
     applyNotificationSound();
     renderSoundBtn();
     syncContextMenuPhrases();
@@ -1750,6 +1774,7 @@ if (window.museDisplay.onSettingsChanged) {
 }
 loadSpeechSettings();
 renderSpeechToggle();
+applyIconScale();
 
 // 起動時は、保存値がオンの場合だけ読み上げを一度止めてからオンへ戻す。
 // 復帰は履歴の基準化が終わった時点（上限20秒）。固定1秒だと、遅れて
@@ -3971,7 +3996,7 @@ if (tidyOverlayBtn) tidyOverlayBtn.addEventListener('click', async () => {
     if (it.key === 'btn-memorize-layout-overlay' && tidyTarget) {
       // 💾の基準は「🧩の新しい位置の左隣」。基準ごと動くので、目標の絶対位置から引き直す
       offsets[it.key] = {
-        x: Math.round(t.left - (tidyTarget.left - 42)),
+        x: Math.round(t.left - (tidyTarget.left - overlayStep())),
         y: Math.round(t.top - tidyTarget.top),
       };
     } else {

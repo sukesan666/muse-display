@@ -39,6 +39,16 @@
     <div class="hint">Ctrl+＋ / Ctrl+− / Ctrl+0 でも変更できます。</div>
   </div>
   <div class="field">
+    <label for="icon-scale">アイコンの大きさ</label>
+    <div class="row">
+      <button id="btn-icon-out" title="小さく">−</button>
+      <input id="icon-scale" type="range" min="50" max="150" step="10">
+      <button id="btn-icon-in" title="大きく">＋</button>
+      <button id="btn-icon-reset" title="100%に戻す">100%</button>
+    </div>
+    <div class="hint">チャット入力欄の上に並ぶアイコンボタンの大きさです。</div>
+  </div>
+  <div class="field">
     <label for="font-family">フォント（OSにインストール済みの全部から選択）</label>
     <input id="font-filter" type="text" spellcheck="false" placeholder="フォント名で絞り込み">
     <select id="font-family">

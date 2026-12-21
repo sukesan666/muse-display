@@ -83,10 +83,10 @@ body.icon-mode #voice-input-interim { display: none; }
    位置に合わせて決める。 */
 #btn-voice-input-overlay {
   position: absolute; z-index: 30;
-  width: 36px; height: 36px; padding: 0;
+  width: calc(36px * var(--icon-scale, 1)); height: calc(36px * var(--icon-scale, 1)); padding: 0;
   border-radius: 50%; border: 1px solid rgba(148, 163, 184, 0.55);
   background: rgba(17, 24, 39, 0.92); color: #e5e7eb;
-  font-size: 18px; line-height: 1; cursor: pointer;
+  font-size: calc(18px * var(--icon-scale, 1)); line-height: 1; cursor: pointer;
 }
 #btn-voice-input-overlay:hover { background: rgba(55, 65, 81, 0.95); }
 #btn-voice-input-overlay.listening {
@@ -101,7 +101,7 @@ body.icon-mode #btn-voice-input-overlay { display: none; }
   width: 34px; height: 34px; padding: 0;
   border-radius: 50%; border: 1px solid rgba(148, 163, 184, 0.55);
   background: rgba(17, 24, 39, 0.92); color: #e5e7eb;
-  font-size: 17px; line-height: 1; cursor: pointer;
+  font-size: calc(17px * var(--icon-scale, 1)); line-height: 1; cursor: pointer;
 }
 #health-dot:hover { background: rgba(55, 65, 81, 0.95); }
 #health-dot.alert { border-color: #f59e0b; background: #78350f; color: #fef3c7; }
@@ -121,40 +121,40 @@ body.icon-mode #working-indicator { display: none; }
 /* プラスの上、🎤の横の承認ボタン。位置は renderer.js が決める。 */
 #btn-approval-overlay {
   position: absolute; z-index: 30;
-  width: 36px; height: 36px; padding: 0;
+  width: calc(36px * var(--icon-scale, 1)); height: calc(36px * var(--icon-scale, 1)); padding: 0;
   border-radius: 50%; border: 1px solid rgba(148, 163, 184, 0.55);
   background: rgba(17, 24, 39, 0.92); color: #e5e7eb;
-  font-size: 17px; line-height: 1; cursor: pointer;
+  font-size: calc(17px * var(--icon-scale, 1)); line-height: 1; cursor: pointer;
 }
 #btn-approval-overlay:hover { background: rgba(55, 65, 81, 0.95); }
 #btn-approval-overlay[hidden] { display: none; }
 #approval-overlay-badge {
   position: absolute; top: -6px; right: -6px;
-  min-width: 18px; height: 18px; line-height: 18px;
+  min-width: calc(18px * var(--icon-scale, 1)); height: calc(18px * var(--icon-scale, 1)); line-height: calc(18px * var(--icon-scale, 1));
   border-radius: 10px; background: #f59e0b; color: #111827;
-  font-size: 12px; font-weight: 800; text-align: center;
+  font-size: calc(12px * var(--icon-scale, 1)); font-weight: 800; text-align: center;
 }
 body.icon-mode #btn-approval-overlay { display: none; }
 /* 🎤の右隣の読み上げ停止。位置は renderer.js が決める。 */
 #btn-speech-stop-overlay {
   position: absolute; z-index: 30;
-  width: 36px; height: 36px; padding: 0;
+  width: calc(36px * var(--icon-scale, 1)); height: calc(36px * var(--icon-scale, 1)); padding: 0;
   border-radius: 50%; border: 1px solid rgba(148, 163, 184, 0.55);
   background: rgba(17, 24, 39, 0.92); color: #e5e7eb;
-  font-size: 16px; line-height: 1; cursor: pointer;
+  font-size: calc(16px * var(--icon-scale, 1)); line-height: 1; cursor: pointer;
 }
 #btn-speech-stop-overlay:hover { background: rgba(55, 65, 81, 0.95); }
 #btn-speech-stop-overlay[hidden] { display: none; }
 body.icon-mode #btn-speech-stop-overlay { display: none; }
-#btn-tidy-overlay { position: absolute; z-index: 30; width: 36px; height: 36px; padding: 0;
-  border-radius: 12px; border: 1px solid transparent; background: #111827; color: #d1d5db;
-  font-size: 16px; line-height: 1; cursor: pointer; }
+#btn-tidy-overlay { position: absolute; z-index: 30; width: calc(36px * var(--icon-scale, 1)); height: calc(36px * var(--icon-scale, 1)); padding: 0;
+  border-radius: calc(12px * var(--icon-scale, 1)); border: 1px solid transparent; background: #111827; color: #d1d5db;
+  font-size: calc(16px * var(--icon-scale, 1)); line-height: 1; cursor: pointer; }
 #btn-tidy-overlay:hover { background: #2b3648; }
 #btn-tidy-overlay[hidden] { display: none; }
 
-#btn-memorize-layout-overlay { position: absolute; z-index: 30; width: 36px; height: 36px; padding: 0;
-  border-radius: 12px; border: 1px solid transparent; background: #111827; color: #d1d5db;
-  font-size: 16px; line-height: 1; cursor: pointer; }
+#btn-memorize-layout-overlay { position: absolute; z-index: 30; width: calc(36px * var(--icon-scale, 1)); height: calc(36px * var(--icon-scale, 1)); padding: 0;
+  border-radius: calc(12px * var(--icon-scale, 1)); border: 1px solid transparent; background: #111827; color: #d1d5db;
+  font-size: calc(16px * var(--icon-scale, 1)); line-height: 1; cursor: pointer; }
 
 #btn-memorize-layout-overlay:hover { background: #2b3648; }
 
@@ -166,10 +166,10 @@ body.icon-mode #btn-tidy-overlay { display: none; }
 /* 読み上げ停止の右に並ぶボタンたち。位置は renderer.js が決める。 */
 .overlay-btn {
   position: absolute; z-index: 30;
-  width: 36px; height: 36px; padding: 0;
+  width: calc(36px * var(--icon-scale, 1)); height: calc(36px * var(--icon-scale, 1)); padding: 0;
   border-radius: 50%; border: 1px solid rgba(148, 163, 184, 0.55);
   background: rgba(17, 24, 39, 0.92); color: #e5e7eb;
-  font-size: 16px; line-height: 1; cursor: pointer;
+  font-size: calc(16px * var(--icon-scale, 1)); line-height: 1; cursor: pointer;
 }
 .overlay-btn:hover { background: rgba(55, 65, 81, 0.95); }
 .overlay-btn[hidden] { display: none; }
@@ -178,33 +178,33 @@ body.icon-mode .overlay-btn { display: none; }
 /* ミニ（アイコンだけ）モードでは音声レベル表示は出さない（吹き出しに出る） */
 body.icon-mode #voice-input-interim { display: none !important; }
 #btn-task-approval-overlay { position: absolute; z-index: 60; background: #7c2d12; color: #ffedd5;
-  border: 1px solid #f97316; border-radius: 999px; padding: 4px 10px; font-size: 12px;
+  border: 1px solid #f97316; border-radius: 999px; padding: calc(4px * var(--icon-scale, 1)) calc(10px * var(--icon-scale, 1)); font-size: calc(12px * var(--icon-scale, 1));
   font-weight: 700; cursor: pointer; white-space: nowrap; }
 #btn-muse-handoff-overlay { position: absolute; z-index: 60; background: #164e63; color: #cffafe;
-  border: 1px solid #22d3ee; border-radius: 999px; padding: 4px 10px; font-size: 12px;
+  border: 1px solid #22d3ee; border-radius: 999px; padding: calc(4px * var(--icon-scale, 1)) calc(10px * var(--icon-scale, 1)); font-size: calc(12px * var(--icon-scale, 1));
   font-weight: 700; cursor: pointer; white-space: nowrap; max-width: 360px; overflow: hidden;
   text-overflow: ellipsis; }
 #btn-muse-handoff-overlay[hidden] { display: none; }
 body.icon-mode #btn-muse-handoff-overlay { display: none; }
 #btn-muse-result-overlay { position: absolute; z-index: 60; background: #14532d; color: #dcfce7;
-  border: 1px solid #4ade80; border-radius: 999px; padding: 4px 10px; font-size: 12px;
+  border: 1px solid #4ade80; border-radius: 999px; padding: calc(4px * var(--icon-scale, 1)) calc(10px * var(--icon-scale, 1)); font-size: calc(12px * var(--icon-scale, 1));
   font-weight: 700; cursor: pointer; white-space: nowrap; max-width: 360px; overflow: hidden;
   text-overflow: ellipsis; }
 #btn-muse-result-overlay.failed { background: #7f1d1d; color: #fee2e2; border-color: #f87171; }
 #btn-muse-result-overlay[hidden] { display: none; }
 body.icon-mode #btn-muse-result-overlay { display: none; }
 #btn-resume-overlay { position: absolute; z-index: 60; background: #1e3a8a; color: #dbeafe;
-  border: 1px solid #60a5fa; border-radius: 999px; padding: 4px 10px; font-size: 12px;
+  border: 1px solid #60a5fa; border-radius: 999px; padding: calc(4px * var(--icon-scale, 1)) calc(10px * var(--icon-scale, 1)); font-size: calc(12px * var(--icon-scale, 1));
   font-weight: 700; cursor: pointer; white-space: nowrap; }
 #btn-resume-overlay[hidden] { display: none; }
 body.icon-mode #btn-resume-overlay { display: none; }
 #btn-app-restart-last-overlay { position: absolute; z-index: 60; background: #14532d; color: #dcfce7;
-  border: 1px solid #4ade80; border-radius: 999px; padding: 4px 10px; font-size: 12px;
+  border: 1px solid #4ade80; border-radius: 999px; padding: calc(4px * var(--icon-scale, 1)) calc(10px * var(--icon-scale, 1)); font-size: calc(12px * var(--icon-scale, 1));
   font-weight: 700; cursor: pointer; white-space: nowrap; }
 #btn-app-restart-last-overlay[hidden] { display: none; }
 body.icon-mode #btn-app-restart-last-overlay { display: none; }
 #btn-task-approval { background: #7c2d12; color: #ffedd5; border: 1px solid #f97316;
-  border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+  border-radius: 999px; padding: calc(4px * var(--icon-scale, 1)) calc(10px * var(--icon-scale, 1)); font-size: calc(12px * var(--icon-scale, 1)); font-weight: 700; cursor: pointer; }
 #approval-badge {
   position: absolute; top: -8px; right: -8px;
   min-width: 30px; height: 30px; line-height: 30px;

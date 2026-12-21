@@ -112,6 +112,32 @@ scaleInput.addEventListener('input', () => setScale(scaleInput.value));
 $('btn-scale-out').addEventListener('click', () => setScale(clampScale(scaleInput.value) - SCALE_STEP));
 $('btn-scale-in').addEventListener('click', () => setScale(clampScale(scaleInput.value) + SCALE_STEP));
 scaleResetBtn.addEventListener('click', () => setScale(100));
+// ---- 表示タブ：アイコンの大きさ ----
+const ICON_MIN = 50;
+const ICON_MAX = 150;
+const ICON_STEP = 10;
+const iconScaleInput = $('icon-scale');
+const iconScaleResetBtn = $('btn-icon-reset');
+function clampIconScale(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return 100;
+  return Math.min(ICON_MAX, Math.max(ICON_MIN, Math.round(n / ICON_STEP) * ICON_STEP));
+}
+function renderIconScale() {
+  const percent = clampIconScale(localStorage.getItem('museDisplayIconScalePercent') || 100);
+  iconScaleInput.value = String(percent);
+  iconScaleResetBtn.textContent = percent + '%';
+}
+function setIconScale(percent) {
+  localStorage.setItem('museDisplayIconScalePercent', String(clampIconScale(percent)));
+  renderIconScale();
+  notifyChanged();
+}
+iconScaleInput.addEventListener('input', () => setIconScale(iconScaleInput.value));
+$('btn-icon-out').addEventListener('click', () => setIconScale(clampIconScale(iconScaleInput.value) - ICON_STEP));
+$('btn-icon-in').addEventListener('click', () => setIconScale(clampIconScale(iconScaleInput.value) + ICON_STEP));
+iconScaleResetBtn.addEventListener('click', () => setIconScale(100));
+
 
 // ---- 表示タブ：フォント変更 ----
 const fontSel = $('font-family');
@@ -678,6 +704,7 @@ $('btn-test').addEventListener('click', async () => {
 if (window.museDisplay.onSettingsChanged) {
   window.museDisplay.onSettingsChanged(() => {
     renderScale();
+    renderIconScale();
     renderFont();
     renderHideChatInvite();
     refreshNotificationSounds();
@@ -688,6 +715,7 @@ if (window.museDisplay.onSettingsChanged) {
 
 
 renderScale();
+renderIconScale();
 renderFont();
 renderHideChatInvite();
 loadOsFonts();
