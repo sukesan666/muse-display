@@ -480,7 +480,10 @@ function showApprovalFloat({ auto = true } = {}) {
   positionApprovalFloat();
   applyApprovalFloatShape();
   if (approvalFloatWin.isMinimized()) approvalFloatWin.restore();
-  approvalFloatWin.show();
+  // 自動表示ではフォーカスを奪わない（設定の入力中などに割り込むため。
+  // ユーザー指示 2026-12-21）。手動で開いたときだけ通常表示する
+  if (auto) approvalFloatWin.showInactive();
+  else approvalFloatWin.show();
   applyApprovalFloatShape();
   raiseApprovalFloat();
   approvalDiag('float-show', {
@@ -489,7 +492,7 @@ function showApprovalFloat({ auto = true } = {}) {
     minimized: approvalFloatWin.isMinimized(),
     ...approvalFloatWin.getBounds(),
   });
-  if (!wasVisible || !auto) approvalFloatWin.focus();
+  if (!auto) approvalFloatWin.focus();
   // MuseLink側のダイアログが少し遅れて最前面に出る競合に備え、
   // 表示直後にもう一度だけ前に出し直す
   setTimeout(raiseApprovalFloat, 350);
