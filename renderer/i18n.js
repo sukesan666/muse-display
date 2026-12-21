@@ -320,6 +320,7 @@
     'アイコンのみ': 'Icon only',
     '文字のみ': 'Text only',
     'なし': 'None',
+    'ファンシー': 'Fancy',
     '顔': 'Faces',
     'ハートと記号': 'Hearts & symbols',
     '動物': 'Animals',
