@@ -305,6 +305,7 @@
     '再開': 'Resume',
     '「再開」をチャットに入れて送信する': 'Insert "Resume" into the chat and send it',
     '🔁 アプリ再起動': '🔁 Restart app',
+    '🔄 アプリを再起動': '🔄 Restart the app',
     '最後に作業したアプリを閉じてソースから起動して': 'Close the last app I worked on and launch it from source',
     '「最後に作業したアプリを閉じてソースから起動して」をチャットに入れて送信する': 'Insert "Close the last app I worked on and launch it from source" into the chat and send it',
     '🐛 バグ探してバグ直して': '🐛 Find bugs and fix them',

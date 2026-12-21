@@ -1061,6 +1061,7 @@ const FIXED_VISIBILITY_BUTTONS = [
   ['memorize', '💾 位置を覚える'],
   ['resume', '▶ 再開'],
   ['restart', '🔁 アプリ再起動'],
+  ['appRestart', '🔄 アプリを再起動'],
   ['bugfix', '🐛 バグ探してバグ直して'],
   ['clear', '🧹 入力を消す'],
 ];
