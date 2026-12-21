@@ -2906,10 +2906,41 @@ async function runCustomButtonAction(entry) {
 const customButtonTimers = new WeakMap();
 function buildCustomButtons() {
   document.querySelectorAll('.custom-overlay-btn').forEach((el) => el.remove());
-  loadCustomButtons().forEach((entry, i) => {
+  const customEntries = loadCustomButtons();
+  // 位置のキーを並び順（btn-custom-<番号>）からボタン固定のIDへ移す。
+  // 番号で覚えていると、ボタンの追加・削除で保存位置が別のボタンへずれる。
+  // 固定IDのボタンに番号キーの保存位置があれば、一度だけ引き継ぐ
+  // （現在の並びと💾記憶レイアウトの両方）。
+  try {
+    const adopt = (offs) => {
+      let changed = false;
+      customEntries.forEach((entry, i) => {
+        if (!entry || typeof entry.id !== 'string' || !entry.id) return;
+        const newKey = 'btn-custom-' + entry.id;
+        const oldKey = 'btn-custom-' + i;
+        if (offs[newKey] === undefined && offs[oldKey] !== undefined) {
+          offs[newKey] = offs[oldKey];
+          delete offs[oldKey];
+          changed = true;
+        }
+      });
+      return changed;
+    };
+    if (!window.__overlayOffsets) window.__overlayOffsets = {};
+    if (adopt(window.__overlayOffsets)) {
+      try { localStorage.setItem('overlayOffsets', JSON.stringify(window.__overlayOffsets)); } catch { /* 続行 */ }
+    }
+    try {
+      const memo = JSON.parse(localStorage.getItem('museDisplayDefaultLayout') || 'null');
+      if (memo && typeof memo === 'object' && adopt(memo)) {
+        localStorage.setItem('museDisplayDefaultLayout', JSON.stringify(memo));
+      }
+    } catch { /* 続行 */ }
+  } catch { /* 続行 */ }
+  customEntries.forEach((entry, i) => {
     const btn = document.createElement('button');
     btn.className = 'custom-overlay-btn';
-    btn.id = 'btn-custom-' + i;
+    btn.id = entry.id ? 'btn-custom-' + entry.id : 'btn-custom-' + i;
     const entryAction = typeof entry.action === 'string' ? entry.action : 'send';
     const labelText = (entry.label && entry.label.trim()) || entry.text || t(CUSTOM_ACTION_LABELS[entryAction] || 'カスタムボタン');
     const mode = entry.display === 'icon' || entry.display === 'text' ? entry.display : 'both';
@@ -2956,7 +2987,7 @@ function buildCustomButtons() {
     document.body.appendChild(btn);
     if (window.__bindOverlayDrag) window.__bindOverlayDrag(btn);
   });
-  window.__customButtonHidden = loadCustomButtons().map((entry) => entry.hidden === true);
+  window.__customButtonHidden = customEntries.map((entry) => entry.hidden === true);
   reportChatInputLayout().catch(() => {});
 }
 buildCustomButtons();

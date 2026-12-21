@@ -1118,7 +1118,7 @@ function loadCustomButtonsSettings() {
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((b) => b && typeof b === 'object')
-      .map((b) => ({ label: typeof b.label === 'string' ? b.label : '', text: typeof b.text === 'string' ? b.text : '', hidden: b.hidden === true, icon: typeof b.icon === 'string' ? b.icon : '', color: typeof b.color === 'string' ? b.color : '', locked: b.locked === true, display: ['both', 'icon', 'text'].includes(b.display) ? b.display : 'both', action: ['send', 'insert', 'resume', 'enter', 'clear', 'datetime', 'paste', 'speechToggle', 'speechStop', 'speechSkip', 'speechReplay', 'voiceToggle', 'soundToggle', 'settings', 'iconMode', 'pin', 'minimize', 'maximize', 'reload', 'browser', 'relaunch', 'openUrl', 'openPath', 'approval', 'stream', 'folders', 'closeApp', 'memorize', 'tidy', 'restoreLayout'].includes(b.action) ? b.action : 'send' }));
+      .map((b) => ({ id: typeof b.id === 'string' ? b.id : '', label: typeof b.label === 'string' ? b.label : '', text: typeof b.text === 'string' ? b.text : '', hidden: b.hidden === true, icon: typeof b.icon === 'string' ? b.icon : '', color: typeof b.color === 'string' ? b.color : '', locked: b.locked === true, display: ['both', 'icon', 'text'].includes(b.display) ? b.display : 'both', action: ['send', 'insert', 'resume', 'enter', 'clear', 'datetime', 'paste', 'speechToggle', 'speechStop', 'speechSkip', 'speechReplay', 'voiceToggle', 'soundToggle', 'settings', 'iconMode', 'pin', 'minimize', 'maximize', 'reload', 'browser', 'relaunch', 'openUrl', 'openPath', 'approval', 'stream', 'folders', 'closeApp', 'memorize', 'tidy', 'restoreLayout'].includes(b.action) ? b.action : 'send' }));
   } catch {
     return [];
   }
@@ -1127,6 +1127,30 @@ function saveCustomButtonsSettings(list) {
   localStorage.setItem('museDisplayCustomButtons', JSON.stringify(list));
   notifyChanged();
 }
+// カスタムボタンの位置をボタンごとに覚えるための固定ID。無いボタンには
+// 一度だけ採番して保存する（並び順の番号で覚えると、追加・削除のたびに
+// 位置が別のボタンへずれてしまうため）。
+function ensureCustomButtonIds() {
+  let list;
+  try { list = JSON.parse(localStorage.getItem('museDisplayCustomButtons') || '[]'); } catch { return; }
+  if (!Array.isArray(list)) return;
+  const used = new Set(list.map((b) => (b && typeof b.id === 'string' ? b.id : '')));
+  let changed = false;
+  list.forEach((b, i) => {
+    if (!b || typeof b !== 'object') return;
+    if (typeof b.id === 'string' && b.id) return;
+    let id = '';
+    do { id = 'c' + Date.now().toString(36) + (i * 31 + Math.floor(Math.random() * 997)).toString(36); } while (used.has(id));
+    used.add(id);
+    b.id = id;
+    changed = true;
+  });
+  if (changed) {
+    try { localStorage.setItem('museDisplayCustomButtons', JSON.stringify(list)); } catch { /* 続行 */ }
+    notifyChanged();
+  }
+}
+ensureCustomButtonIds();
 // 再描画で編集中の欄が消えないよう、フォーカス中の欄（行・欄の位置・値・
 // 選択範囲）を覚えておき、描き直した後に同じ欄へ戻す。プルダウンを開いて
 // いる最中や文字入力の最中に再描画が走ると、選択・入力が外れて見えるため。
