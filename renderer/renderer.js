@@ -1292,6 +1292,17 @@ function positionVoiceOverlay(rect) {
     bugfixBtnPos.style.top = Math.round(Math.max(4, rowTop - 3 * rowStep - (handoffShownNow ? rowStep : 0) - (resultShownNow ? rowStep : 0) + off(bugfixBtnPos).y)) + 'px';
     bugfixBtnPos.hidden = false;
   }
+  document.querySelectorAll('.custom-overlay-btn').forEach((customBtn, i) => {
+    // 自作ボタンは「🐛 バグ探してバグ直して」の上の段から順に積む
+    const handoffShownNow = Boolean(handoffBtn && !handoffBtn.hidden);
+    const resultShownNow = Boolean(resultBtn && !resultBtn.hidden);
+    const rowLeft = micLeft - 2 * step;
+    const rowTop = micTop;
+    const maxLeft = Math.max(4, chatWebview.clientWidth - (customBtn.offsetWidth || 120) - 4);
+    customBtn.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(customBtn).x))) + 'px';
+    customBtn.style.top = Math.round(Math.max(4, rowTop - (4 + i) * rowStep - (handoffShownNow ? rowStep : 0) - (resultShownNow ? rowStep : 0) + off(customBtn).y)) + 'px';
+    customBtn.hidden = false;
+  });
   const stopBtn = document.getElementById('btn-speech-stop-overlay');
   if (stopBtn) {
     stopBtn.style.left = (micLeft + step + off(stopBtn).x) + 'px';
@@ -2714,7 +2725,7 @@ window.__defaultOverlayLayout = () => {
 (() => {
   let drag = null;
   const selector = '#btn-voice-input-overlay, #btn-approval-overlay, #btn-speech-stop-overlay, #btn-tidy-overlay, #btn-task-approval-overlay, #btn-muse-handoff-overlay, #btn-muse-result-overlay, #btn-resume-overlay, #btn-app-restart-last-overlay, #btn-bugfix-overlay, #btn-memorize-layout-overlay, .overlay-btn';
-  document.querySelectorAll(selector).forEach((el) => {
+  const bindOverlayDrag = (el) => {
     const key = el.id || el.dataset.target;
     el.style.cursor = 'grab';
     el.style.touchAction = 'none';
@@ -2733,7 +2744,9 @@ window.__defaultOverlayLayout = () => {
       try { localStorage.setItem('overlayOffsets', JSON.stringify(window.__overlayOffsets)); } catch { /* 続行 */ }
       reportChatInputLayout().catch(() => {});
     });
-  });
+  };
+  window.__bindOverlayDrag = bindOverlayDrag;
+  document.querySelectorAll(selector).forEach(bindOverlayDrag);
   window.addEventListener('pointermove', (e) => {
     if (!drag) return;
     const dx = e.clientX - drag.x; const dy = e.clientY - drag.y;
@@ -2766,6 +2779,53 @@ window.__defaultOverlayLayout = () => {
   window.addEventListener('pointercancel', () => finishOverlayDrag(false));
   window.addEventListener('blur', () => finishOverlayDrag(false));
 })();
+// ---- ユーザーが自作する送信ボタン（設定の入力文タブで編集） ----
+function loadCustomButtons() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('museDisplayCustomButtons') || '[]');
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((b) => b && typeof b.text === 'string' && b.text.trim());
+  } catch { return []; }
+}
+const customButtonTimers = new WeakMap();
+function buildCustomButtons() {
+  document.querySelectorAll('.custom-overlay-btn').forEach((el) => el.remove());
+  loadCustomButtons().forEach((entry, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'custom-overlay-btn';
+    btn.id = 'btn-custom-' + i;
+    btn.textContent = (entry.label && entry.label.trim()) || entry.text;
+    btn.title = entry.text;
+    btn.hidden = true;
+    let inserting = false;
+    btn.addEventListener('click', (e) => {
+      const old = customButtonTimers.get(btn);
+      if (old) clearTimeout(old);
+      if (e.detail > 1) return;
+      customButtonTimers.set(btn, setTimeout(async () => {
+        if (inserting) return;
+        inserting = true;
+        try {
+          await insertTextToChat({ text: entry.text, quote: false, spacing: false, autoSend: true });
+        } finally {
+          inserting = false;
+        }
+      }, 350));
+    });
+    btn.addEventListener('dblclick', () => {
+      const old = customButtonTimers.get(btn);
+      if (old) clearTimeout(old);
+    });
+    document.body.appendChild(btn);
+    if (window.__bindOverlayDrag) window.__bindOverlayDrag(btn);
+  });
+  reportChatInputLayout().catch(() => {});
+}
+buildCustomButtons();
+if (window.museDisplay.onSettingsChanged) {
+  window.museDisplay.onSettingsChanged(() => buildCustomButtons());
+}
+
 // 設定（音声タブ）でエンジンか認識言語が変わったら即時反映する。オンの最中なら
 // 新しいエンジンで起動し直す（初回はモデルのダウンロード進捗が出る）。
 let voiceInputLastLang = voiceInputLang();
@@ -3979,6 +4039,7 @@ if (tidyOverlayBtn) tidyOverlayBtn.addEventListener('click', async () => {
     document.getElementById('btn-resume-overlay'),
     document.getElementById('btn-app-restart-last-overlay'),
     document.getElementById('btn-bugfix-overlay'),
+    ...document.querySelectorAll('.custom-overlay-btn'),
     ...document.querySelectorAll('.overlay-btn'),
   ].filter((el) => el && !el.hidden && el.style.left && el.style.top);
   const items = els.map((el) => ({

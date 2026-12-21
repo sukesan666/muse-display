@@ -1018,6 +1018,74 @@ $('btn-add-phrase').addEventListener('click', () => {
 });
 renderPhrases();
 
+// ---- 入力文タブ：自作の送信ボタン ----
+const customButtonListEl = $('custom-button-list');
+function loadCustomButtonsSettings() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('museDisplayCustomButtons') || '[]');
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((b) => b && typeof b === 'object')
+      .map((b) => ({ label: typeof b.label === 'string' ? b.label : '', text: typeof b.text === 'string' ? b.text : '' }));
+  } catch {
+    return [];
+  }
+}
+function saveCustomButtonsSettings(list) {
+  localStorage.setItem('museDisplayCustomButtons', JSON.stringify(list));
+  notifyChanged();
+}
+function renderCustomButtons() {
+  const list = loadCustomButtonsSettings();
+  customButtonListEl.innerHTML = '';
+  list.forEach((entry, index) => {
+    const row = document.createElement('div');
+    row.className = 'custom-button-row';
+    const labelInput = document.createElement('input');
+    labelInput.type = 'text';
+    labelInput.value = entry.label;
+    labelInput.placeholder = t('ボタンの名前');
+    labelInput.spellcheck = false;
+    labelInput.addEventListener('input', () => {
+      const cur = loadCustomButtonsSettings();
+      if (!cur[index]) return;
+      cur[index].label = labelInput.value;
+      saveCustomButtonsSettings(cur);
+    });
+    const textInput = document.createElement('input');
+    textInput.type = 'text';
+    textInput.value = entry.text;
+    textInput.placeholder = t('送る文');
+    textInput.spellcheck = false;
+    textInput.addEventListener('input', () => {
+      const cur = loadCustomButtonsSettings();
+      if (!cur[index]) return;
+      cur[index].text = textInput.value;
+      saveCustomButtonsSettings(cur);
+    });
+    const delBtn = document.createElement('button');
+    delBtn.textContent = '×';
+    delBtn.title = t('削除');
+    delBtn.addEventListener('click', () => {
+      const cur = loadCustomButtonsSettings();
+      cur.splice(index, 1);
+      saveCustomButtonsSettings(cur);
+      renderCustomButtons();
+    });
+    row.append(labelInput, textInput, delBtn);
+    customButtonListEl.appendChild(row);
+  });
+}
+$('btn-add-custom-button').addEventListener('click', () => {
+  const cur = loadCustomButtonsSettings();
+  cur.push({ label: '', text: '' });
+  saveCustomButtonsSettings(cur);
+  renderCustomButtons();
+  const inputs = customButtonListEl.querySelectorAll('input');
+  if (inputs.length >= 2) inputs[inputs.length - 2].focus();
+});
+renderCustomButtons();
+
 // ---- 状態・診断タブ：接続状態の確認と診断ログコピー ----
 const diagStatusListEl = $('diag-status-list');
 const diagLogPreviewEl = $('diag-log-preview');
