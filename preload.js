@@ -54,6 +54,7 @@ contextBridge.exposeInMainWorld('museDisplay', {
   isMaximized: () => ipcRenderer.invoke('window:is-maximized'),
   onMaximizedChanged: (cb) => ipcRenderer.on('window:maximized-changed', (_event, maximized) => cb(maximized)),
   close: () => ipcRenderer.invoke('window:close'),
+  relaunchApp: () => ipcRenderer.invoke('app:relaunch'),
   toggleAlwaysOnTop: () => ipcRenderer.invoke('window:toggle-always-on-top'),
   isAlwaysOnTop: () => ipcRenderer.invoke('window:always-on-top'),
   getWindowOpacity: () => ipcRenderer.invoke('window:get-opacity'),

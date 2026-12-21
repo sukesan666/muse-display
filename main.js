@@ -2512,6 +2512,12 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('window:is-maximized', () => (win && !win.isDestroyed() ? win.isMaximized() : false));
   ipcMain.handle('window:close', () => win && win.close());
+  ipcMain.handle('app:relaunch', () => {
+    // 今の起動引数（アプリのパスと --chat-mode 等）のまま起動し直す
+    app.relaunch({ args: process.argv.slice(1) });
+    app.exit(0);
+    return true;
+  });
   ipcMain.handle('window:toggle-always-on-top', () => {
     if (!win) return false;
     win.setAlwaysOnTop(!win.isAlwaysOnTop());

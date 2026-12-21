@@ -3799,6 +3799,7 @@ async function init() {
     renderMaxBtn(await window.museDisplay.toggleMaximize());
   });
   document.getElementById('btn-close').addEventListener('click', () => window.museDisplay.close());
+  document.getElementById('btn-app-restart').addEventListener('click', () => window.museDisplay.relaunchApp());
 
   try {
     iconMode = Boolean(await window.museDisplay.getIconMode());
