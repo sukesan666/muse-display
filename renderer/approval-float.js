@@ -319,11 +319,17 @@ function latchedShape(state, taskModeRaw, pinNeededRaw) {
 }
 
 // 設定に保存した承認PINがあれば、PIN欄へ自動で入れておく（OKを押すだけで済む）
+let pillPinTouched = false; // この承認待ちの間に手で打ったか（自動入力で邪魔しない）
+let prefillPinMissing = false; // 保存PINが無いと分かったら、毎秒聞き直さない
 async function prefillSavedApprovalPin() {
   if (!window.museDisplay.approvalPinGet) return;
   try {
     const pin = await window.museDisplay.approvalPinGet();
-    if (pin && !pillPin.value) pillPin.value = pin;
+    if (pin) {
+      if (!pillPin.value && !pillPinTouched) pillPin.value = pin;
+    } else {
+      prefillPinMissing = true;
+    }
   } catch { /* 無視 */ }
 }
 
@@ -357,12 +363,22 @@ function updatePill(state) {
   pillSummary.textContent = summary;
   pillSummary.title = summary;
   // PIN欄は必要なときだけピルの中に出す
-  if (!pinNeeded) pillPin.value = '';
+  if (!pinNeeded) {
+    pillPin.value = '';
+    pillPinTouched = false;
+    prefillPinMissing = false;
+  }
   pillPin.hidden = !pinNeeded;
   pillPinSubmit.hidden = !pinNeeded;
   pillPinSubmit.disabled = busy;
-  if (pinNeeded && !pinWasNeeded) {
+  // 自動入力は「PINが必要になった瞬間」だけだと、承認が続けて来たときや
+  // 送信成功で欄を空にしたあとに、次の承認で二度と入らなくなる
+  // （2026-12-22 実機で再現）。欄が空で、手で打っている最中でなければ
+  // 検知のたびに入れ直す。
+  if (pinNeeded && !pillPin.value && !pillPinTouched && !prefillPinMissing) {
     prefillSavedApprovalPin();
+  }
+  if (pinNeeded && !pinWasNeeded) {
     // PIN待ちになったらすぐ打てるようフォーカスする
     setTimeout(() => { try { pillPin.focus(); } catch { /* 無視 */ } }, 50);
   }
@@ -410,6 +426,7 @@ async function submitPillPin() {
   else pillPin.focus();
 }
 pillPinSubmit.addEventListener('click', submitPillPin);
+pillPin.addEventListener('input', () => { pillPinTouched = true; });
 pillPin.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') {
     event.preventDefault();
