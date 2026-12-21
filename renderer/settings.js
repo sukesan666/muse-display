@@ -1304,6 +1304,16 @@ renderCustomButtons();
 const iconPickerEl = $('icon-picker');
 const iconPickerGridEl = $('icon-picker-grid');
 let iconPickerTarget = -1;
+// 元の標準ボタンで使っているアイコン（絵文字）。カスタムボタンにも同じ見た目で付けられるよう、パレットの先頭に並べる。
+// 各アイコンには元のボタンの動作を紐付けてあり、選ぶと動作も一緒に設定される（対応する動作が無いものはアイコンだけ）。
+// 状態で見た目が変わるアイコン（効果音🔊🔇・承認🛡️・接続🟢）は除いてある（2026-12-22 ユーザー指示）。
+const STANDARD_ICON_EMOJIS = [
+  ['🎤', 'voiceToggle'], ['📢', 'speechToggle'], ['🗣', 'speechToggle'], ['⏹', 'speechStop'],
+  ['⏭', 'speechSkip'], ['🔁', 'speechReplay'], ['📡', 'stream'], ['📁', 'folders'],
+  ['⚙️', 'settings'], ['📌', 'pin'], ['🤝', ''], ['📣', ''], ['📬', ''],
+  ['▶', 'resume'], ['🐛', 'send'], ['🧹', 'clear'], ['💾', 'memorize'], ['🧩', 'tidy'],
+  ['🔄', 'relaunch'], ['↗', 'browser'], ['⟳', 'reload'], ['−', 'minimize'], ['□', 'maximize'],
+];
 function buildIconPicker() {
   iconPickerGridEl.innerHTML = '';
   const addTile = (code) => {
@@ -1335,10 +1345,37 @@ function buildIconPicker() {
     b.addEventListener('click', pick);
     return b;
   };
+  const addEmojiTile = (emoji, action) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'icon-tile icon-tile-emoji';
+    b.textContent = emoji;
+
+    const pick = () => {
+      const cur = loadCustomButtonsSettings();
+      if (!cur[iconPickerTarget]) return;
+      cur[iconPickerTarget].icon = emoji;
+      if (action) cur[iconPickerTarget].action = action;
+      saveCustomButtonsSettings(cur);
+      closeIconPicker();
+      renderCustomButtons();
+    };
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); pick(); });
+    b.addEventListener('click', pick);
+    return b;
+  };
   const noneRow = document.createElement('div');
   noneRow.className = 'icon-picker-row';
   noneRow.appendChild(addTile(''));
   iconPickerGridEl.appendChild(noneRow);
+  const stdHead = document.createElement('div');
+  stdHead.className = 'icon-picker-cat';
+  stdHead.textContent = t('標準');
+  iconPickerGridEl.appendChild(stdHead);
+  const stdRow = document.createElement('div');
+  stdRow.className = 'icon-picker-row';
+  for (const [emoji, action] of STANDARD_ICON_EMOJIS) stdRow.appendChild(addEmojiTile(emoji, action));
+  iconPickerGridEl.appendChild(stdRow);
   const cats = Array.isArray(window.MUSE_ICON_CATEGORIES) ? window.MUSE_ICON_CATEGORIES : [];
   for (const cat of cats) {
     const head = document.createElement('div');
