@@ -321,12 +321,25 @@ function latchedShape(state, taskModeRaw, pinNeededRaw) {
 // 設定に保存した承認PINがあれば、PIN欄へ自動で入れておく（OKを押すだけで済む）
 let pillPinTouched = false; // この承認待ちの間に手で打ったか（自動入力で邪魔しない）
 let prefillPinMissing = false; // 保存PINが無いと分かったら、毎秒聞き直さない
+let pillPinAutoFilled = false; // 保存PINが自動で入った状態か（手入力と区別する）
+// 設定（表示タブ）で決めた「PIN自動OKまでの秒数」。0なら自動で押さない
+function pinAutoSubmitSeconds() {
+  const raw = localStorage.getItem('museDisplayPinAutoSubmitSec');
+  if (raw === null) return 5;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 5;
+  return Math.min(60, Math.max(0, Math.round(n)));
+}
+let pinAutoSubmitTimer = null; // 自動で入ったら5秒後にOKを押すタイマー
 async function prefillSavedApprovalPin() {
   if (!window.museDisplay.approvalPinGet) return;
   try {
     const pin = await window.museDisplay.approvalPinGet();
     if (pin) {
-      if (!pillPin.value && !pillPinTouched) pillPin.value = pin;
+      if (!pillPin.value && !pillPinTouched) {
+        pillPin.value = pin;
+        pillPinAutoFilled = true;
+      }
     } else {
       prefillPinMissing = true;
     }
@@ -367,6 +380,7 @@ function updatePill(state) {
     pillPin.value = '';
     pillPinTouched = false;
     prefillPinMissing = false;
+    pillPinAutoFilled = false;
   }
   pillPin.hidden = !pinNeeded;
   pillPinSubmit.hidden = !pinNeeded;
@@ -381,6 +395,20 @@ function updatePill(state) {
   if (pinNeeded && !pinWasNeeded) {
     // PIN待ちになったらすぐ打てるようフォーカスする
     setTimeout(() => { try { pillPin.focus(); } catch { /* 無視 */ } }, 50);
+  }
+  // 保存PINが自動で入ったら、5秒後にOKを自動で押す（2026-12-22 彼の指示）。
+  // 手で打ち直したら取りやめる。
+  const autoSubmitSec = pinAutoSubmitSeconds();
+  if (pinNeeded && pillPinAutoFilled && pillPin.value && autoSubmitSec > 0) {
+    if (!pinAutoSubmitTimer) {
+      pinAutoSubmitTimer = setTimeout(() => {
+        pinAutoSubmitTimer = null;
+        if (!pillPin.hidden && pillPinAutoFilled && pillPin.value) submitPillPin();
+      }, autoSubmitSec * 1000);
+    }
+  } else if (pinAutoSubmitTimer) {
+    clearTimeout(pinAutoSubmitTimer);
+    pinAutoSubmitTimer = null;
   }
   pinWasNeeded = pinNeeded;
   // 許可／拒否は対応ボタンがあるときだけ有効（件数表示とは分ける）
@@ -426,7 +454,7 @@ async function submitPillPin() {
   else pillPin.focus();
 }
 pillPinSubmit.addEventListener('click', submitPillPin);
-pillPin.addEventListener('input', () => { pillPinTouched = true; });
+pillPin.addEventListener('input', () => { pillPinTouched = true; pillPinAutoFilled = false; });
 pillPin.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') {
     event.preventDefault();

@@ -152,6 +152,25 @@ $('btn-icon-out').addEventListener('click', () => setIconScale(clampIconScale(ic
 $('btn-icon-in').addEventListener('click', () => setIconScale(clampIconScale(iconScaleInput.value) + ICON_STEP));
 iconScaleResetBtn.addEventListener('click', () => setIconScale(100));
 
+// ---- 表示タブ：PIN自動OKまでの秒数 ----
+const pinAutoSubmitSecInput = $('pin-auto-submit-sec');
+function clampPinAutoSubmitSec(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 5;
+  return Math.min(60, Math.max(0, Math.round(n)));
+}
+function renderPinAutoSubmitSec() {
+  const saved = localStorage.getItem('museDisplayPinAutoSubmitSec');
+  pinAutoSubmitSecInput.value = String(saved === null ? 5 : clampPinAutoSubmitSec(saved));
+}
+function setPinAutoSubmitSec(v) {
+  localStorage.setItem('museDisplayPinAutoSubmitSec', String(clampPinAutoSubmitSec(v)));
+  renderPinAutoSubmitSec();
+  notifyChanged();
+}
+pinAutoSubmitSecInput.addEventListener('change', () => setPinAutoSubmitSec(pinAutoSubmitSecInput.value));
+renderPinAutoSubmitSec();
+
 
 // ---- 表示タブ：フォント変更 ----
 const fontSel = $('font-family');
