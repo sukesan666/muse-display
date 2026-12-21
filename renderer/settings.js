@@ -1135,6 +1135,7 @@ function renderCustomButtons() {
     iconBtn.title = t('アイコン');
     if (entry.icon && Array.isArray(window.MUSE_ICON_CODES) && window.MUSE_ICON_CODES.includes(entry.icon)) {
       const im = document.createElement('img');
+      im.draggable = false;
       im.src = '../assets/icons/' + entry.icon + '.png';
       im.alt = '';
       iconBtn.appendChild(im);
@@ -1302,6 +1303,7 @@ function buildIconPicker() {
     b.className = 'icon-tile';
     if (code) {
       const im = document.createElement('img');
+      im.draggable = false;
       im.src = '../assets/icons/' + code + '.png';
       im.alt = code;
       im.loading = 'lazy';
@@ -1310,14 +1312,18 @@ function buildIconPicker() {
       b.textContent = '✕';
       b.title = t('なし');
     }
-    b.addEventListener('click', () => {
+    const pick = () => {
       const cur = loadCustomButtonsSettings();
       if (!cur[iconPickerTarget]) return;
       cur[iconPickerTarget].icon = code || '';
       saveCustomButtonsSettings(cur);
       closeIconPicker();
       renderCustomButtons();
-    });
+    };
+    // 押した瞬間に選ぶ。クリック完了まで待つと、その間にグリッドが
+    // スクロールしたり画像ドラッグが始まったりして選択が外れることがある
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); pick(); });
+    b.addEventListener('click', pick);
     return b;
   };
   const noneRow = document.createElement('div');
@@ -1340,6 +1346,7 @@ function openIconPicker(index) {
   iconPickerTarget = index;
   buildIconPicker();
   iconPickerEl.hidden = false;
+  iconPickerGridEl.scrollTop = 0;
 }
 function closeIconPicker() {
   iconPickerEl.hidden = true;

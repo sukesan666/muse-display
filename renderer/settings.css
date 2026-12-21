@@ -97,7 +97,8 @@ textarea {
 .icon-picker-cat { font-size: 11px; opacity: 0.7; margin: 8px 0 4px; }
 .icon-picker-row { display: flex; flex-wrap: wrap; gap: 4px; }
 .icon-tile { width: 34px; height: 34px; padding: 3px; display: flex; align-items: center; justify-content: center; }
-.icon-tile img { width: 26px; height: 26px; }
+.icon-tile img { width: 26px; height: 26px; -webkit-user-drag: none; user-select: none; }
+.cb-icon-btn img { -webkit-user-drag: none; user-select: none; }
 .custom-button-row .cb-color { flex: 0 0 36px; padding: 1px; height: 28px; }
 .custom-button-row .cb-display { flex: 0 0 7.6em; }
 .cb-action { flex: 0 0 10.5em; }
