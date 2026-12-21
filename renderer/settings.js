@@ -1086,7 +1086,19 @@ function renderCustomButtons() {
       saveCustomButtonsSettings(cur);
       renderCustomButtons();
     });
-    row.append(labelInput, textInput, delBtn);
+    const visLabel = document.createElement('label');
+    visLabel.className = 'check';
+    const visBox = document.createElement('input');
+    visBox.type = 'checkbox';
+    visBox.checked = !entry.hidden;
+    visBox.addEventListener('change', () => {
+      const cur = loadCustomButtonsSettings();
+      if (!cur[index]) return;
+      cur[index].hidden = !visBox.checked;
+      saveCustomButtonsSettings(cur);
+    });
+    visLabel.append(visBox, document.createTextNode(' ' + t('表示')));
+    row.append(labelInput, textInput, visLabel, delBtn);
     customButtonListEl.appendChild(row);
   });
 }
@@ -1096,9 +1108,27 @@ $('btn-add-custom-button').addEventListener('click', () => {
   saveCustomButtonsSettings(cur);
   renderCustomButtons();
   const inputs = customButtonListEl.querySelectorAll('input');
-  if (inputs.length >= 2) inputs[inputs.length - 2].focus();
+  if (inputs.length >= 3) inputs[inputs.length - 3].focus();
 });
 renderCustomButtons();
+
+// ---- ボタンの表示・非表示 ----
+const BUTTON_VISIBILITY_KEY = 'museDisplayButtonVisibility';
+function loadButtonVisibilitySettings() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(BUTTON_VISIBILITY_KEY) || '{}');
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch { return {}; }
+}
+document.querySelectorAll('#button-visibility-list input[data-vis-key]').forEach((box) => {
+  box.checked = loadButtonVisibilitySettings()[box.dataset.visKey] !== false;
+  box.addEventListener('change', () => {
+    const next = loadButtonVisibilitySettings();
+    next[box.dataset.visKey] = box.checked;
+    try { localStorage.setItem(BUTTON_VISIBILITY_KEY, JSON.stringify(next)); } catch { /* 無視 */ }
+    notifyChanged();
+  });
+});
 
 // ---- 状態・診断タブ：接続状態の確認と診断ログコピー ----
 const diagStatusListEl = $('diag-status-list');

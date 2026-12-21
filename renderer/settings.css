@@ -43,6 +43,10 @@ button:hover { background: #374151; }
 input[type="range"] { flex: 1 1 auto; accent-color: #6366f1; }
 .check { display: flex; align-items: center; gap: 8px; cursor: pointer; color: #e5e7eb; font-weight: 600; }
 .check input { width: 16px; height: 16px; accent-color: #6366f1; }
+.custom-button-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.custom-button-row input[type="text"] { flex: 1 1 auto; min-width: 0; }
+.custom-button-row .check { flex: 0 0 auto; }
+#button-visibility-list { display: flex; flex-direction: column; gap: 4px; }
 .hint { color: #9ca3af; font-size: 12px; word-break: break-word; min-height: 14px; }
 #btn-scale-reset { min-width: 56px; font-variant-numeric: tabular-nums; }
 #speech-volume-value, #speech-rate-value, #notification-volume-value { color: #e5e7eb; font-variant-numeric: tabular-nums; }
