@@ -2797,8 +2797,89 @@ function loadCustomButtons() {
   try {
     const parsed = JSON.parse(localStorage.getItem('museDisplayCustomButtons') || '[]');
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((b) => b && typeof b.text === 'string' && b.text.trim());
+    const TEXT_ACTIONS = ['send', 'insert', 'openUrl', 'openPath'];
+    return parsed.filter((b) => {
+      if (!b || typeof b !== 'object') return false;
+      const action = typeof b.action === 'string' ? b.action : 'send';
+      if (TEXT_ACTIONS.includes(action)) return typeof b.text === 'string' && Boolean(b.text.trim());
+      return true;
+    });
   } catch { return []; }
+}
+const CUSTOM_ACTION_LABELS = {
+  'send': 'テキストを送信',
+  'insert': 'テキストを入力だけ',
+  'resume': '「再開」を送信',
+  'enter': 'Enterで送信',
+  'clear': '入力欄をクリア',
+  'datetime': '日時を入力',
+  'paste': 'クリップボードを貼り付け',
+  'speechToggle': '読み上げON/OFF',
+  'speechStop': '読み上げ停止',
+  'speechSkip': '読み上げを次へ',
+  'speechReplay': '読み上げをもう一度',
+  'voiceToggle': '音声入力ON/OFF',
+  'soundToggle': '効果音ON/OFF',
+  'settings': '設定を開く',
+  'iconMode': 'アイコンモードにする',
+  'pin': '最前面の固定ON/OFF',
+  'minimize': '最小化',
+  'maximize': '最大化／戻す',
+  'reload': 'チャットを再読み込み',
+  'browser': 'チャットをブラウザで開く',
+  'relaunch': 'アプリを再起動',
+  'openUrl': 'URLを開く',
+  'openPath': 'ファイル・アプリを開く',
+};
+async function runCustomButtonAction(entry) {
+  const action = typeof entry.action === 'string' ? entry.action : 'send';
+  const text = typeof entry.text === 'string' ? entry.text : '';
+  const clickById = (id) => { const el = document.getElementById(id); if (el) el.click(); };
+  try {
+    switch (action) {
+      case 'insert': await insertTextToChat({ text, quote: false, spacing: false, autoSend: false }); break;
+      case 'resume': await sendResumeMessage(); break;
+      case 'enter': {
+        chatWebview.focus();
+        const focused = await chatWebview.executeJavaScript(CHAT_FOCUS_SCRIPT, true);
+        if (focused && focused.ok) {
+          chatWebview.sendInputEvent({ type: 'keyDown', keyCode: 'Return' });
+          chatWebview.sendInputEvent({ type: 'keyUp', keyCode: 'Return' });
+        }
+        break;
+      }
+      case 'clear': if (typeof setChatInputText === 'function') await setChatInputText(''); break;
+      case 'datetime': {
+        const d = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        const s = d.getFullYear() + '/' + pad(d.getMonth() + 1) + '/' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+        await insertTextToChat({ text: s, quote: false, spacing: false, autoSend: false });
+        break;
+      }
+      case 'paste': {
+        const clip = await navigator.clipboard.readText();
+        if (clip) await insertTextToChat({ text: clip, quote: false, spacing: false, autoSend: false });
+        break;
+      }
+      case 'speechToggle': clickById('btn-speech-toggle'); break;
+      case 'speechStop': stopSpeech(); break;
+      case 'speechSkip': skipCurrentSpeech(); break;
+      case 'speechReplay': replayLastSpeech(); break;
+      case 'voiceToggle': setVoiceInputOn(!voiceInputWantOn); break;
+      case 'soundToggle': clickById('btn-sound'); break;
+      case 'settings': clickById('btn-settings'); break;
+      case 'iconMode': setIconMode(true); break;
+      case 'pin': clickById('btn-pin'); break;
+      case 'minimize': window.museDisplay.minimize(); break;
+      case 'maximize': clickById('btn-max'); break;
+      case 'reload': chatWebview.reload(); break;
+      case 'browser': window.museDisplay.openChatInBrowser(); break;
+      case 'relaunch': window.museDisplay.relaunchApp(); break;
+      case 'openUrl': if (window.museDisplay.openExternalUrl) await window.museDisplay.openExternalUrl(text); break;
+      case 'openPath': if (window.museDisplay.openPath) await window.museDisplay.openPath(text); break;
+      default: await insertTextToChat({ text, quote: false, spacing: false, autoSend: true }); break;
+    }
+  } catch { /* 失敗しても落とさない */ }
 }
 const customButtonTimers = new WeakMap();
 function buildCustomButtons() {
@@ -2807,7 +2888,8 @@ function buildCustomButtons() {
     const btn = document.createElement('button');
     btn.className = 'custom-overlay-btn';
     btn.id = 'btn-custom-' + i;
-    const labelText = (entry.label && entry.label.trim()) || entry.text;
+    const entryAction = typeof entry.action === 'string' ? entry.action : 'send';
+    const labelText = (entry.label && entry.label.trim()) || entry.text || t(CUSTOM_ACTION_LABELS[entryAction] || 'カスタムボタン');
     const mode = entry.display === 'icon' || entry.display === 'text' ? entry.display : 'both';
     const bundledIcon = Boolean(entry.icon) && Array.isArray(window.MUSE_ICON_CODES) && window.MUSE_ICON_CODES.includes(entry.icon);
     const showIcon = mode !== 'text' && Boolean(entry.icon && entry.icon.trim());
@@ -2827,7 +2909,7 @@ function buildCustomButtons() {
       btn.textContent = parts.join(' ');
     }
     if (entry.color) btn.style.background = entry.color;
-    btn.title = entry.text;
+    btn.title = entry.text || labelText;
     btn.hidden = true;
     let inserting = false;
     btn.addEventListener('click', (e) => {
@@ -2838,7 +2920,7 @@ function buildCustomButtons() {
         if (inserting) return;
         inserting = true;
         try {
-          await insertTextToChat({ text: entry.text, quote: false, spacing: false, autoSend: true });
+          await runCustomButtonAction(entry);
         } finally {
           inserting = false;
         }

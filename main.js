@@ -2701,6 +2701,18 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('shell:open-approval', () => shell.openExternal(APPROVAL_URL));
   ipcMain.handle('shell:open-chat', () => shell.openExternal(CHAT_URL));
+  ipcMain.handle('shell:open-external', async (_e, url) => {
+    const u = String(url || '').trim();
+    if (!/^https?:\/\//i.test(u)) return false;
+    await shell.openExternal(u);
+    return true;
+  });
+  ipcMain.handle('shell:open-path', async (_e, p) => {
+    const target = String(p || '').trim();
+    if (!target) return false;
+    const err = await shell.openPath(target);
+    return !err;
+  });
   app.on('web-contents-created', (_event, contents) => {
     setupContextMenu(contents);
     if (contents.getType() === 'webview') setupGuestContents(contents);

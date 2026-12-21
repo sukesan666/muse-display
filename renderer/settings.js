@@ -1114,7 +1114,7 @@ function loadCustomButtonsSettings() {
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((b) => b && typeof b === 'object')
-      .map((b) => ({ label: typeof b.label === 'string' ? b.label : '', text: typeof b.text === 'string' ? b.text : '', hidden: b.hidden === true, icon: typeof b.icon === 'string' ? b.icon : '', color: typeof b.color === 'string' ? b.color : '', locked: b.locked === true, display: ['both', 'icon', 'text'].includes(b.display) ? b.display : 'both' }));
+      .map((b) => ({ label: typeof b.label === 'string' ? b.label : '', text: typeof b.text === 'string' ? b.text : '', hidden: b.hidden === true, icon: typeof b.icon === 'string' ? b.icon : '', color: typeof b.color === 'string' ? b.color : '', locked: b.locked === true, display: ['both', 'icon', 'text'].includes(b.display) ? b.display : 'both', action: ['send', 'insert', 'resume', 'enter', 'clear', 'datetime', 'paste', 'speechToggle', 'speechStop', 'speechSkip', 'speechReplay', 'voiceToggle', 'soundToggle', 'settings', 'iconMode', 'pin', 'minimize', 'maximize', 'reload', 'browser', 'relaunch', 'openUrl', 'openPath'].includes(b.action) ? b.action : 'send' }));
   } catch {
     return [];
   }
@@ -1230,7 +1230,48 @@ function renderCustomButtons() {
     const lockText = document.createElement('span');
     lockText.textContent = t('ロック');
     lockWrap.append(lockBox, lockText);
-    row.append(iconBtn, labelInput, textInput, displaySel, colorInput, clearColorBtn, lockWrap, delBtn);
+    const actionSel = document.createElement('select');
+    actionSel.className = 'cb-action';
+    actionSel.title = t('動作');
+    const ACTION_LABELS = {
+  'send': 'テキストを送信',
+  'insert': 'テキストを入力だけ',
+  'resume': '「再開」を送信',
+  'enter': 'Enterで送信',
+  'clear': '入力欄をクリア',
+  'datetime': '日時を入力',
+  'paste': 'クリップボードを貼り付け',
+  'speechToggle': '読み上げON/OFF',
+  'speechStop': '読み上げ停止',
+  'speechSkip': '読み上げを次へ',
+  'speechReplay': '読み上げをもう一度',
+  'voiceToggle': '音声入力ON/OFF',
+  'soundToggle': '効果音ON/OFF',
+  'settings': '設定を開く',
+  'iconMode': 'アイコンモードにする',
+  'pin': '最前面の固定ON/OFF',
+  'minimize': '最小化',
+  'maximize': '最大化／戻す',
+  'reload': 'チャットを再読み込み',
+  'browser': 'チャットをブラウザで開く',
+  'relaunch': 'アプリを再起動',
+  'openUrl': 'URLを開く',
+  'openPath': 'ファイル・アプリを開く'
+    };
+    for (const [value, label] of Object.entries(ACTION_LABELS)) {
+      const opt = document.createElement('option');
+      opt.value = value;
+      opt.textContent = t(label);
+      actionSel.appendChild(opt);
+    }
+    actionSel.value = entry.action;
+    actionSel.addEventListener('change', () => {
+      const cur = loadCustomButtonsSettings();
+      if (!cur[index]) return;
+      cur[index].action = actionSel.value;
+      saveCustomButtonsSettings(cur);
+    });
+    row.append(iconBtn, labelInput, textInput, displaySel, actionSel, colorInput, clearColorBtn, lockWrap, delBtn);
     customButtonListEl.appendChild(row);
   });
 }

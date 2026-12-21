@@ -73,6 +73,8 @@ contextBridge.exposeInMainWorld('museDisplay', {
   onMuseResultNew: (cb) => ipcRenderer.on('muse-result:new', (_event, result) => cb(result)),
   onMuseResultState: (cb) => ipcRenderer.on('muse-result:state', (_event, results) => cb(results)),
   openChatInBrowser: () => ipcRenderer.invoke('shell:open-chat'),
+  openExternalUrl: (url) => ipcRenderer.invoke('shell:open-external', url),
+  openPath: (path) => ipcRenderer.invoke('shell:open-path', path),
   openSettings: (tab) => ipcRenderer.invoke('settings:open', tab),
   closeSettings: () => ipcRenderer.invoke('settings:close'),
   notifySettingsChanged: () => ipcRenderer.invoke('settings:changed'),
