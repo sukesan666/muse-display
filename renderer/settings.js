@@ -1118,7 +1118,7 @@ function loadCustomButtonsSettings() {
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((b) => b && typeof b === 'object')
-      .map((b) => ({ id: typeof b.id === 'string' ? b.id : '', label: typeof b.label === 'string' ? b.label : '', text: typeof b.text === 'string' ? b.text : '', hidden: b.hidden === true, icon: typeof b.icon === 'string' ? b.icon : '', color: typeof b.color === 'string' ? b.color : '', locked: b.locked === true, display: ['both', 'icon', 'text'].includes(b.display) ? b.display : 'both', action: ['send', 'insert', 'resume', 'enter', 'clear', 'datetime', 'paste', 'speechToggle', 'speechStop', 'speechSkip', 'speechReplay', 'voiceToggle', 'soundToggle', 'settings', 'iconMode', 'pin', 'minimize', 'maximize', 'reload', 'browser', 'relaunch', 'openUrl', 'openPath', 'approval', 'stream', 'folders', 'closeApp', 'memorize', 'tidy', 'restoreLayout'].includes(b.action) ? b.action : 'send' }));
+      .map((b) => ({ id: typeof b.id === 'string' ? b.id : '', label: typeof b.label === 'string' ? b.label : '', text: typeof b.text === 'string' ? b.text : '', hidden: b.hidden === true, icon: typeof b.icon === 'string' ? b.icon : '', color: typeof b.color === 'string' ? b.color : '', locked: b.locked === true, display: ['both', 'icon', 'text'].includes(b.display) ? b.display : 'both', action: ['send', 'insert', 'resume', 'enter', 'clear', 'datetime', 'paste', 'speechToggle', 'speechStop', 'speechSkip', 'speechReplay', 'voiceToggle', 'soundToggle', 'settings', 'iconMode', 'pin', 'minimize', 'maximize', 'reload', 'browser', 'relaunch', 'openUrl', 'openPath', 'approval', 'stream', 'folders', 'closeApp', 'memorize', 'tidy', 'restoreLayout', 'recallText'].includes(b.action) ? b.action : 'send' }));
   } catch {
     return [];
   }
@@ -1326,7 +1326,8 @@ function renderCustomButtons() {
   'closeApp': 'アプリを閉じる',
   'memorize': 'アイコンの今の位置を記憶する',
   'restoreLayout': 'アイコン整列順序と位置を戻す',
-  'tidy': 'ボタンを整頓'
+  'tidy': 'ボタンを整頓',
+  'recallText': '文字入りボタンを呼び戻す'
     };
     for (const [value, label] of Object.entries(ACTION_LABELS)) {
       const opt = document.createElement('option');

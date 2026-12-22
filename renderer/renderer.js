@@ -2840,7 +2840,56 @@ const CUSTOM_ACTION_LABELS = {
   'memorize': 'アイコンの今の位置を記憶する',
   'restoreLayout': 'アイコン整列順序と位置を戻す',
   'tidy': 'ボタンを整頓',
+  'recallText': '文字入りボタンを呼び戻す',
 };
+// 文字入りボタンを画面内へ呼び戻す。配置の基準（入力枠まわり）が動くと、
+// 大きなずらし量を持つ文字入りボタンが画面外へ出て見えなくなることが
+// あるため（2026-12-22 実機で発生）、元のアイコン列のすぐ下の段へ、
+// 今の左右の順番のまま並べ直す。
+function recallTextButtons() {
+  const textEls = [...document.querySelectorAll('.custom-overlay-btn:not(.custom-btn-iconstyle)')]
+    .filter((el) => !el.hidden && el.style.left && el.style.top);
+  if (textEls.length === 0) return;
+  const items = textEls.map((el) => {
+    const r = el.getBoundingClientRect();
+    return { el, key: el.id || el.dataset.target, left: r.left, width: r.width || 60, height: r.height || 22 };
+  }).filter((it) => it.key);
+  if (items.length === 0) return;
+  items.sort((a, b) => a.left - b.left);
+  let targetTop = null;
+  const voiceBtn = document.getElementById('btn-voice-input-overlay');
+  if (voiceBtn && !voiceBtn.hidden) {
+    const vr = voiceBtn.getBoundingClientRect();
+    if (vr.height > 0) targetTop = Math.round(vr.bottom + 4);
+  }
+  if (targetTop === null) targetTop = window.innerHeight - 110;
+  const rowHeight = items[0].height;
+  if (targetTop + rowHeight > window.innerHeight - 4) targetTop = window.innerHeight - rowHeight - 4;
+  if (targetTop < 4) targetTop = 4;
+  const offsets = window.__overlayOffsets || (window.__overlayOffsets = {});
+  const maxRight = window.innerWidth - 4;
+  const maxStart = Math.max(4, maxRight - items[0].width);
+  let nextLeft = Math.min(Math.max(4, Math.round(items[0].left)), maxStart);
+  let rowTop = targetTop;
+  for (const it of items) {
+    if (nextLeft + it.width > maxRight && nextLeft > 4) {
+      rowTop += it.height + 6;
+      nextLeft = 4;
+    }
+    const curLeft = parseFloat(it.el.style.left);
+    const curTop = parseFloat(it.el.style.top);
+    if (!Number.isFinite(curLeft) || !Number.isFinite(curTop)) continue;
+    const cur = offsets[it.key] || { x: 0, y: 0 };
+    offsets[it.key] = {
+      x: Math.round(cur.x + (nextLeft - curLeft)),
+      y: Math.round(cur.y + (rowTop - curTop)),
+    };
+    nextLeft += it.width + 6;
+  }
+  try { localStorage.setItem('overlayOffsets', JSON.stringify(offsets)); } catch { /* 続行 */ }
+  if (typeof reportChatInputLayout === 'function') reportChatInputLayout().catch(() => {});
+}
+
 async function runCustomButtonAction(entry) {
   const action = typeof entry.action === 'string' ? entry.action : 'send';
   const text = typeof entry.text === 'string' ? entry.text : '';
@@ -2893,6 +2942,7 @@ async function runCustomButtonAction(entry) {
       case 'closeApp': window.museDisplay.close(); break;
       case 'memorize': memorizeOverlayLayout(); break;
       case 'tidy': tidyOverlayLayout(); break;
+      case 'recallText': recallTextButtons(); break;
       case 'restoreLayout': {
         window.__overlayOffsets = JSON.parse(JSON.stringify(window.__defaultOverlayLayout()));
         try { localStorage.setItem('overlayOffsets', JSON.stringify(window.__overlayOffsets)); } catch { /* 続行 */ }
