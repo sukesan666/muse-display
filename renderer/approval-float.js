@@ -331,6 +331,8 @@ function pinAutoSubmitSeconds() {
   return Math.min(60, Math.max(0, Math.round(n)));
 }
 let pinAutoSubmitTimer = null; // 自動で入ったら5秒後にOKを押すタイマー
+let noPinAutoTimer = null; // PIN欄が無い承認で、同じ秒数後に許可を押すタイマー
+let noPinAutoKey = ''; // 数え直しの判定に使う承認の識別（件数と要約と種別）
 async function prefillSavedApprovalPin() {
   if (!window.museDisplay.approvalPinGet) return;
   try {
@@ -410,6 +412,20 @@ function updatePill(state) {
     clearTimeout(pinAutoSubmitTimer);
     pinAutoSubmitTimer = null;
   }
+  // PIN欄が無い承認でも、同じ秒数が経ったら自動で許可する（2026-12-23 彼の指示）。
+  // PIN付きは上の自動OKが担当する。承認が替わったら数え直す。
+  const noPinKey = count + '|' + summary + '|' + pillMode;
+  const noPinActionable = !pinNeeded && autoSubmitSec > 0 &&
+    (taskMode ? Boolean(state && state.taskAcceptCount) : (count > 0 && Boolean(state && state.allowCount)));
+  if (noPinActionable) {
+    if (noPinAutoKey !== noPinKey) {
+      noPinAutoKey = noPinKey;
+      if (noPinAutoTimer) clearTimeout(noPinAutoTimer);
+      noPinAutoTimer = setTimeout(fireNoPinAuto, autoSubmitSec * 1000);
+    }
+  } else if (noPinAutoTimer || noPinAutoKey) {
+    cancelNoPinAuto();
+  }
   pinWasNeeded = pinNeeded;
   // 許可／拒否は対応ボタンがあるときだけ有効（件数表示とは分ける）
   pillAllow.disabled = busy || (taskMode ? !(state && state.taskAcceptCount) : !(state && state.allowCount));
@@ -443,8 +459,20 @@ async function runPillAction(script, isAllow = false) {
   setTimeout(detectApprovalInFloat, 1600);
   return ok;
 }
-pillAllow.addEventListener('click', () => runPillAction(pillMode === 'task' ? taskActionScript('allow') : approvalActionScript('allow'), pillMode !== 'task'));
-pillDeny.addEventListener('click', () => runPillAction(pillMode === 'task' ? taskActionScript('deny') : approvalActionScript('deny')));
+// PIN欄が無い承認の自動許可を取りやめる
+function cancelNoPinAuto() {
+  if (noPinAutoTimer) { clearTimeout(noPinAutoTimer); noPinAutoTimer = null; }
+  noPinAutoKey = '';
+}
+// PIN欄が無い承認を、許可ボタンを押したのと同じ手順で自動で許可する
+function fireNoPinAuto() {
+  noPinAutoTimer = null;
+  noPinAutoKey = '';
+  if (pillActionRunning || pillAllow.disabled) return;
+  runPillAction(pillMode === 'task' ? taskActionScript('allow') : approvalActionScript('allow'), pillMode !== 'task');
+}
+pillAllow.addEventListener('click', () => { cancelNoPinAuto(); runPillAction(pillMode === 'task' ? taskActionScript('allow') : approvalActionScript('allow'), pillMode !== 'task'); });
+pillDeny.addEventListener('click', () => { cancelNoPinAuto(); runPillAction(pillMode === 'task' ? taskActionScript('deny') : approvalActionScript('deny')); });
 async function submitPillPin() {
   const pin = pillPin.value.trim();
   if (!pin) { pillPin.focus(); return; }
