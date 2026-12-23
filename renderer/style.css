@@ -193,6 +193,13 @@ body.icon-mode #btn-muse-handoff-overlay { display: none; }
 #btn-muse-result-overlay.failed { background: #7f1d1d; color: #fee2e2; border-color: #f87171; }
 #btn-muse-result-overlay[hidden] { display: none; }
 body.icon-mode #btn-muse-result-overlay { display: none; }
+#btn-muse-result-overlay.copied { background: #1f2937; color: #d1d5db; border-color: #6b7280; animation: none; }
+#btn-muse-result-clear-overlay { position: absolute; z-index: 60; background: #1f2937; color: #e5e7eb;
+  border: 1px solid #9ca3af; border-radius: 999px; padding: calc(4px * var(--icon-scale, 1)) calc(8px * var(--icon-scale, 1)); font-size: calc(12px * var(--icon-scale, 1));
+  font-weight: 700; cursor: pointer; white-space: nowrap; }
+#btn-muse-result-clear-overlay:hover { background: #7f1d1d; color: #fee2e2; border-color: #f87171; }
+#btn-muse-result-clear-overlay[hidden] { display: none; }
+body.icon-mode #btn-muse-result-clear-overlay { display: none; }
 #btn-resume-overlay { position: absolute; z-index: 60; background: #1e3a8a; color: #dbeafe;
   border: 1px solid #60a5fa; border-radius: 999px; padding: calc(4px * var(--icon-scale, 1)) calc(10px * var(--icon-scale, 1)); font-size: calc(12px * var(--icon-scale, 1));
   font-weight: 700; cursor: pointer; white-space: nowrap; }

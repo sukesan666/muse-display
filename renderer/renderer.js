@@ -1263,10 +1263,12 @@ function positionVoiceOverlay(rect) {
     const handoffShown = Boolean(handoffBtn && !handoffBtn.hidden);
     const rowLeft = micLeft - 2 * step;
     const rowTop = micTop;
-    const maxLeft = Math.max(4, chatWebview.clientWidth - (resultBtn.offsetWidth || 200) - 4);
+    const clearWidth = museResultClearBtn ? (museResultClearBtn.offsetWidth || 28) + 4 : 0; // 右隣の ✕ の分
+    const maxLeft = Math.max(4, chatWebview.clientWidth - (resultBtn.offsetWidth || 200) - clearWidth - 4);
     resultBtn.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(resultBtn).x))) + 'px';
     resultBtn.style.top = Math.round(Math.max(4, rowTop - (handoffShown ? 2 * rowStep : rowStep) + off(resultBtn).y)) + 'px';
     resultBtn.hidden = !show;
+    placeMuseResultClearBtn();
   }
   const resumeBtn = document.getElementById('btn-resume-overlay');
   if (resumeBtn) {
@@ -2771,6 +2773,7 @@ window.__defaultOverlayLayout = () => {
     // 非同期の再配置を待たず、その場で直接動かす（掴んだ感を出す）
     drag.el.style.left = (drag.startLeft + dx) + 'px';
     drag.el.style.top = (drag.startTop + dy) + 'px';
+    if (drag.el === museResultBtn) placeMuseResultClearBtn();
   });
   const finishOverlayDrag = (completed) => {
     if (!drag) return;
@@ -4552,24 +4555,93 @@ if (museHandoffBtn) {
 }
 
 // ---- Muse から逆引き継ぎの結果が戻ったことを知らせる ----
-// MuseLink の recent_muse_results に新しく現れた結果を、音・読み上げ・ピルで1回だけ知らせる
-// （知らせたかどうかはメインプロセスが覚える）。ピルは押すか、一覧から消えたら閉じる。
-let museResultsShown = []; // まだ閉じていない結果（新しいものが後ろ）
+// MuseLink の recent_muse_results に新しく現れた結果を、音・読み上げで1回だけ知らせる
+// （知らせたかどうかはメインプロセスが覚える）。
+// ピルは、一覧にある結果のうちクリアしていないものを出す。押すと、結果を読ませる一言
+// （Claude など、依頼を出した側の AI に貼るもの）をコピーする。✕ で全部クリアする。
+// クリアした task_id は localStorage に覚え、再起動しても未クリアの結果は残す。
+const MUSE_RESULTS_CLEARED_KEY = 'museDisplayMuseResultsCleared';
+let museResultsShown = []; // クリアしていない結果（新しいものが後ろ）
+const museResultsCopied = new Set(); // 確認文をコピーした task_id
+let museResultFlash = ''; // コピー直後だけ出す文（空なら通常の表示）
+let museResultFlashTimer = null;
 const museResultBtn = document.getElementById('btn-muse-result-overlay');
+const museResultClearBtn = document.getElementById('btn-muse-result-clear-overlay');
+// 保存が無い・壊れているときは null（初回として扱う）
+function loadMuseResultsCleared() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(MUSE_RESULTS_CLEARED_KEY) || 'null');
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : null;
+  } catch { return null; }
+}
+let museResultsCleared = loadMuseResultsCleared();
+function saveMuseResultsCleared() {
+  try { localStorage.setItem(MUSE_RESULTS_CLEARED_KEY, JSON.stringify([...museResultsCleared])); } catch { /* 続行 */ }
+}
+// 次に押したときの対象：まだコピーしていない中で一番新しいもの。全部済みなら一番新しいもの
+function currentMuseResult() {
+  const rest = museResultsShown.filter((r) => !museResultsCopied.has(r.task_id));
+  const list = rest.length ? rest : museResultsShown;
+  return list[list.length - 1] || null;
+}
+// title は相手側が書いた文なので、AI に渡す文には入れない（task_id だけで特定できる）
+function museResultMessage(r) {
+  return t('Muse から返答が届いています。muselink_get_task で {task_id} を確認して、返答の内容を日本語で教えて。返答が「メモに書いた」などファイルを指しているときは、そのファイルの該当部分も読んで。',
+    { task_id: r.task_id });
+}
+// ✕ は 📬 の右隣にくっつける（📬 を掴んで動かしたときも付いていく）
+function placeMuseResultClearBtn() {
+  if (!museResultBtn || !museResultClearBtn) return;
+  museResultClearBtn.hidden = museResultBtn.hidden;
+  if (museResultBtn.hidden) return;
+  museResultClearBtn.style.left = Math.round((parseFloat(museResultBtn.style.left) || 0) + museResultBtn.offsetWidth + 4) + 'px';
+  museResultClearBtn.style.top = museResultBtn.style.top;
+}
 function renderMuseResultBtn() {
   if (!museResultBtn) return;
-  window.__museResultShown = museResultsShown.length > 0;
-  museResultBtn.hidden = museResultsShown.length === 0;
-  if (!museResultsShown.length) return;
-  const latest = museResultsShown[museResultsShown.length - 1];
-  const failed = latest.outcome === 'failed';
-  museResultBtn.classList.toggle('failed', failed);
-  const label = failed
-    ? t('📬 Muse が失敗を返しました：{title}', { title: latest.title })
-    : t('📬 Muse から結果：{title}', { title: latest.title });
-  museResultBtn.textContent = museResultsShown.length > 1
-    ? label + t('（ほか{n}件）', { n: museResultsShown.length - 1 }) : label;
-  museResultBtn.title = latest.summary + (latest.summary_truncated ? '…' : '') + '\n' + t('クリックで閉じる');
+  const r = currentMuseResult();
+  window.__museResultShown = Boolean(r);
+  museResultBtn.hidden = !r;
+  if (r) {
+    const failed = r.outcome === 'failed';
+    const copied = museResultsCopied.has(r.task_id);
+    museResultBtn.classList.toggle('failed', failed);
+    museResultBtn.classList.toggle('copied', copied);
+    let label = failed
+      ? t('📬 Muse が失敗を返しました：{title}', { title: r.title })
+      : t('📬 Muse から結果：{title}', { title: r.title });
+    if (copied) label = t('✅ コピー済み：{title}', { title: r.title });
+    if (museResultsShown.length > 1) label += t('（ほか{n}件）', { n: museResultsShown.length - 1 });
+    museResultBtn.textContent = museResultFlash || label;
+    museResultBtn.title = r.title + '\n' + r.summary + (r.summary_truncated ? '…' : '') + '\n\n'
+      + t('クリックで、Claude に渡す確認文をコピー');
+  }
+  placeMuseResultClearBtn();
+}
+function flashMuseResult(text) {
+  clearTimeout(museResultFlashTimer);
+  museResultFlash = text;
+  renderMuseResultBtn();
+  museResultFlashTimer = setTimeout(() => { museResultFlash = ''; renderMuseResultBtn(); }, 1800);
+}
+async function copyMuseResultMessage() {
+  const r = currentMuseResult();
+  if (!r) return;
+  let ok = false;
+  try { ok = await window.museDisplay.copyDiagText(museResultMessage(r)); } catch { ok = false; }
+  if (ok) museResultsCopied.add(r.task_id);
+  flashMuseResult(ok ? t('✅ 確認文をコピーしました') : t('⚠️ コピーできませんでした'));
+}
+function clearMuseResults() {
+  if (!museResultsCleared) museResultsCleared = new Set();
+  for (const r of museResultsShown) museResultsCleared.add(r.task_id);
+  saveMuseResultsCleared();
+  museResultsShown = [];
+  museResultsCopied.clear();
+  clearTimeout(museResultFlashTimer);
+  museResultFlash = '';
+  renderMuseResultBtn();
+  reportChatInputLayout().catch(() => {}); // 上の段のボタンをすぐ詰める
 }
 if (window.museDisplay.onMuseResultNew) window.museDisplay.onMuseResultNew((r) => {
   if (!r || !r.task_id) return;
@@ -4581,25 +4653,36 @@ if (window.museDisplay.onMuseResultNew) window.museDisplay.onMuseResultNew((r) =
     : t('Muse から結果が戻りました：{title}', { title: r.title }));
 });
 if (window.museDisplay.onMuseResultState) window.museDisplay.onMuseResultState((list) => {
-  // 24時間を過ぎた・アーカイブされたなどで一覧から消えた結果のピルは閉じる
-  const ids = new Set((Array.isArray(list) ? list : []).map((r) => r && r.task_id));
-  const before = museResultsShown.length;
-  museResultsShown = museResultsShown.filter((r) => ids.has(r.task_id));
-  if (museResultsShown.length !== before) renderMuseResultBtn();
+  const results = (Array.isArray(list) ? list : []).filter((r) => r && r.task_id);
+  const ids = new Set(results.map((r) => r.task_id));
+  if (!museResultsCleared) {
+    // 初回：もう知らせ終わっている過去の結果は出さない（いま届いたものだけ残す）
+    const shown = new Set(museResultsShown.map((r) => r.task_id));
+    museResultsCleared = new Set([...ids].filter((id) => !shown.has(id)));
+    saveMuseResultsCleared();
+  } else if (results.length) {
+    // 24時間を過ぎて一覧から消えたものは忘れる（一時的に空に見えたときは消さない）
+    const kept = [...museResultsCleared].filter((id) => ids.has(id));
+    if (kept.length !== museResultsCleared.size) { museResultsCleared = new Set(kept); saveMuseResultsCleared(); }
+  }
+  const next = results.filter((r) => !museResultsCleared.has(r.task_id));
+  const key = (items) => items.map((r) => r.task_id).join(' ');
+  if (key(next) === key(museResultsShown)) return;
+  museResultsShown = next;
+  for (const id of [...museResultsCopied]) if (!ids.has(id)) museResultsCopied.delete(id);
+  renderMuseResultBtn();
 });
-// ダブルクリック（位置を元に戻す操作）では閉じないよう、少し待ってから閉じる
+// ダブルクリック（位置を元に戻す操作）ではコピーしないよう、少し待ってからコピーする
 let museResultClickTimer = null;
 if (museResultBtn) {
   museResultBtn.addEventListener('click', (e) => {
     clearTimeout(museResultClickTimer);
     if (e.detail > 1) return;
-    museResultClickTimer = setTimeout(() => {
-      museResultsShown = [];
-      renderMuseResultBtn();
-    }, 350);
+    museResultClickTimer = setTimeout(() => { copyMuseResultMessage().catch(() => {}); }, 350);
   });
   museResultBtn.addEventListener('dblclick', () => { clearTimeout(museResultClickTimer); });
 }
+if (museResultClearBtn) museResultClearBtn.addEventListener('click', clearMuseResults);
 
 // ---- 「再開」ボタン：押すと「再開」をチャットに入れて送信する ----
 const resumeOverlayBtn = document.getElementById('btn-resume-overlay');
