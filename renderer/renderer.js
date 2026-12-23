@@ -953,6 +953,9 @@ if (window.museDisplay.onAccountLeader) window.museDisplay.onAccountLeader((lead
   if (leader) return;
   approvalPending = false;
   approvalBadge.hidden = true;
+  // 📬 も、受け持つ側の画面だけに出す（クリア済みの記録は変えない）
+  museResultsShown = [];
+  renderMuseResultBtn();
 });
 async function showMuseCredit() {
   if (!chatWebview) return;

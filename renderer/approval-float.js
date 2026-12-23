@@ -323,7 +323,12 @@ let pillPinTouched = false; // この承認待ちの間に手で打ったか（�
 let prefillPinMissing = false; // 保存PINが無いと分かったら、毎秒聞き直さない
 let pillPinAutoFilled = false; // 保存PINが自動で入った状態か（手入力と区別する）
 // 設定（表示タブ）で決めた「PIN自動OKまでの秒数」。0なら自動で押さない
+// 複数のアカウントを起動しているとき、自動で押すのは承認を受け持つ1つだけ
+// （accounts.js）。手動で開いた別の番号のフロートからは、自動では押さない
+let accountLeader = window.museDisplay.accountLeader !== false;
+if (window.museDisplay.onAccountLeader) window.museDisplay.onAccountLeader((leader) => { accountLeader = leader; });
 function pinAutoSubmitSeconds() {
+  if (!accountLeader) return 0;
   const raw = localStorage.getItem('museDisplayPinAutoSubmitSec');
   if (raw === null) return 5;
   const n = Number(raw);

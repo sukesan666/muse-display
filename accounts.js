@@ -17,6 +17,7 @@ const path = require('path');
 const ACCOUNT_MAX = 3;
 const BASE_APP_ID = 'jp.yukki.muse-display';
 const LEADER_CHECK_MS = 3000;
+const LEADER_TAKEOVER_CHECKS = 5; // 小さい番号が何回続けて居なければ、受け持ちを引き継ぐか（約15秒）
 const baseUserData = app.getPath('userData');
 
 function userDataOf(n) {
@@ -110,9 +111,17 @@ if (locked && number > 1) seedFiles();
 
 // 画面側の設定（localStorage）：アカウント1の preload が送ってきたものを保存しておき、
 // 2・3 の preload が初回に読む
+let savedSharedSettings = '';
 function saveSharedSettings(settings) {
   if (number !== 1 || !settings || typeof settings !== 'object') return;
-  try { fs.writeFileSync(sharedSettingsPath, JSON.stringify(settings)); } catch { /* 次回また保存する */ }
+  const text = JSON.stringify(settings);
+  if (text === savedSharedSettings) return;
+  try {
+    // 書きかけを 2・3 が読まないよう、別名で書いてから置き換える
+    fs.writeFileSync(sharedSettingsPath + '.tmp', text);
+    fs.renameSync(sharedSettingsPath + '.tmp', sharedSettingsPath);
+    savedSharedSettings = text;
+  } catch { /* 次回また保存する */ }
 }
 function sharedSettings() {
   return number === 1 ? null : readJson(sharedSettingsPath);
@@ -150,14 +159,19 @@ function startLeaderWatch(onChange) {
   server.listen(pipePath(number));
   if (number === 1) return; // 1 は常に受け持つ
   let busy = false;
+  let absent = 0;
   const check = async () => {
     if (busy) return;
     busy = true;
     try {
       let lower = false;
       for (let n = 1; n < number && !lower; n += 1) lower = await isRunning(n);
-      if (leader === !lower) return;
-      leader = !lower;
+      absent = lower ? 0 : absent + 1;
+      // 返すのはすぐ。引き継ぐのは、しばらく居ないと分かってから
+      // （アプリの再起動中の数秒で引き継ぐと、そのたびに承認画面が出てしまう）
+      const next = lower ? false : leader || absent >= LEADER_TAKEOVER_CHECKS;
+      if (next === leader) return;
+      leader = next;
       onChange(leader);
     } finally {
       busy = false;

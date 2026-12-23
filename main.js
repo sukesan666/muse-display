@@ -1346,6 +1346,7 @@ function onAccountLeaderChanged(leader) {
   if (leader) {
     registerGlobalShortcuts();
   } else {
+    clearTimeout(shortcutRetryTimer);
     globalShortcut.unregisterAll();
     approvalApiPendingCount = 0;
     approvalApiSignature = '';
@@ -1355,7 +1356,11 @@ function onAccountLeaderChanged(leader) {
     approvalPendingSignature = '';
     resetApprovalNotificationCooldown();
     clearApprovalSuppress();
-    if (approvalFloatWin && !approvalFloatWin.isDestroyed()) approvalFloatWin.hide();
+    // 隠すだけだと、裏で承認の検知と自動許可が動き続けるので閉じる
+    if (approvalFloatWin && !approvalFloatWin.isDestroyed()) approvalFloatWin.close();
+  }
+  if (leader && approvalFloatWin && !approvalFloatWin.isDestroyed()) {
+    approvalFloatWin.webContents.send('account:leader', leader);
   }
   if (!win || win.isDestroyed()) return;
   win.webContents.send('account:leader', leader);
@@ -2433,9 +2438,14 @@ const GLOBAL_SHORTCUTS = [
   ['Control+Alt+R', 'btn-speech-toggle'], // 🗣 読み上げのオン／オフ
   ['Control+Alt+B', 'btn-stream'], // 📡 配信中モード
 ];
-function registerGlobalShortcuts() {
+let shortcutRetryTimer = null;
+// 後から起動した小さい番号は、受け持ちを返してもらうまで（数秒）キーを登録できない。
+// 登録できなかった分だけ、少し待って何度か試す
+function registerGlobalShortcuts(retries = 4) {
+  clearTimeout(shortcutRetryTimer);
   const failed = [];
   for (const [accelerator, buttonId] of GLOBAL_SHORTCUTS) {
+    if (globalShortcut.isRegistered(accelerator)) continue;
     let ok = false;
     try {
       ok = globalShortcut.register(accelerator, () => {
@@ -2443,6 +2453,12 @@ function registerGlobalShortcuts() {
       });
     } catch { ok = false; }
     if (!ok) failed.push(accelerator);
+  }
+  if (failed.length && retries > 0) {
+    shortcutRetryTimer = setTimeout(() => {
+      if (accounts.isLeader() && !isQuitting) registerGlobalShortcuts(retries - 1);
+    }, 5000);
+    return;
   }
   if (failed.length) console.warn('ショートカットキーを登録できませんでした:', failed.join(', '));
 }
