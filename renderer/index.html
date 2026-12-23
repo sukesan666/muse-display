@@ -53,7 +53,6 @@
   <button id="btn-task-approval-overlay" hidden title="連携タスクの確認待ち（クリックで承認コンソールを開く）">🤝 連携タスク確認待ち 0件</button>
   <!-- 逆引き継ぎが Muse の受領待ちのとき、Muse に送る一言を入力欄へ入れるボタン -->
   <button id="btn-muse-handoff-overlay" hidden title="Muse に送る一言をチャット入力欄に入れる">📣 Muse に知らせる</button>
-  <!-- Muse が逆引き継ぎの結果を返したことを知らせるピル（押すと閉じる） -->
   <!-- 作業中だけ出し続ける表示（経過時間つき、点滅で演算中と分かるように） -->
   <div id="working-indicator" hidden>⏳ <span id="working-indicator-text"></span></div>
   <!-- 押すと「再開」をチャットに入れて送信するボタン -->
@@ -61,6 +60,7 @@
   <!-- 押すと「最後に作業したアプリを閉じてソースから起動して」をチャットに入れて送信するボタン -->
   <button id="btn-app-restart-last-overlay" hidden title="「最後に作業したアプリを閉じてソースから起動して」をチャットに入れて送信する">🔁 アプリ再起動</button>
   <button id="btn-bugfix-overlay" hidden title="「バグ探してバグ直して」をチャットに入れて送信する">🐛 バグ探してバグ直して</button>
+  <!-- Muse が逆引き継ぎの結果を返したことを知らせるピル（押すと確認文をコピー、✕ でクリア） -->
   <button id="btn-muse-result-overlay" hidden title="クリックで、Claude に渡す確認文をコピー">📬 Muse から結果</button>
   <button id="btn-muse-result-clear-overlay" hidden title="Muse の返答の表示をクリア" aria-label="Muse の返答の表示をクリア">✕</button>
   <!-- 読み上げ停止の右に並べる、ボタン列（表示しない #window-buttons）の代わりのボタン -->

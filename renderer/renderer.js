@@ -832,6 +832,92 @@ async function applyHideChatInvite() {
   }
 }
 
+// ---- Muse の残りクレジット（トークン）を、muse.ai の左パネルの一番上に数字だけ出す ----
+// 数字は muse.ai の設定「利用状況」と同じもの。設定画面が使う読み取り専用の Server Action
+// （fetchSubscriptionAction）を同じページから呼ぶ。ID はデプロイごとに変わるので、
+// ページが読み込んでいるスクリプトから探す（2026-12-23 実際の画面で確認）。
+// 2秒ごとに呼ばれる。表示の作り直しは毎回、問い合わせは3分ごと（失敗したら1分後）。
+const MUSE_CREDIT_SCRIPT = `(() => {
+  const st = window.__museDisplayCredit || (window.__museDisplayCredit = { next: 0, busy: false, id: '', text: '', title: '', okAt: 0 });
+  const findActionId = async () => {
+    const urls = [...new Set([...document.querySelectorAll('script[src]')].map((s) => s.src))]
+      .filter((u) => u.includes('/_next/static/') && u.startsWith(location.origin));
+    for (let i = 0; i < urls.length; i += 20) {
+      const found = await Promise.all(urls.slice(i, i + 20).map(async (u) => {
+        try {
+          const src = await (await fetch(u)).text();
+          const m = /createServerReference\\)?\\("([0-9a-f]{20,})"[^)]{0,120}?"fetchSubscriptionAction"/.exec(src);
+          return m ? m[1] : '';
+        } catch { return ''; }
+      }));
+      const id = found.find(Boolean);
+      if (id) return id;
+    }
+    return '';
+  };
+  // 「51%使用済み(残り2.4億トークン)」から「2.4億」を取り出す
+  const amountOf = (label) => {
+    const m = /[(（][^)）]*?([0-9][0-9.,]*\\s*(?:[KMBT](?![a-z])|千|万|億|兆)?)/.exec(String(label || ''));
+    return m ? m[1].trim() : '';
+  };
+  const refresh = async () => {
+    if (!st.id) st.id = await findActionId();
+    if (!st.id) return false;
+    const res = await fetch('/', {
+      method: 'POST',
+      headers: { 'Next-Action': st.id, Accept: 'text/x-component', 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: '[]',
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) { st.id = ''; return false; }
+    for (const line of (await res.text()).split('\\n')) {
+      let data = null;
+      try { data = JSON.parse(line.slice(line.indexOf(':') + 1)); } catch { continue; }
+      const sub = data && data.subscription;
+      if (!sub) continue;
+      const text = amountOf(sub.usageRowValueLabel) || amountOf(sub.topupRowValueLabel);
+      if (!text) return false;
+      st.text = text;
+      st.title = [[sub.usageRowLabel, sub.usageRowValueLabel], [sub.topupRowLabel, sub.topupRowValueLabel]]
+        .filter((r) => r[1]).map((r) => (r[0] ? r[0] + ': ' : '') + r[1]).join('\\n');
+      return true;
+    }
+    return false;
+  };
+  if (!st.busy && Date.now() >= st.next) {
+    st.busy = true;
+    refresh().catch(() => false).then((ok) => {
+      if (ok) st.okAt = Date.now();
+      st.next = Date.now() + (ok ? 180000 : 60000);
+      st.busy = false;
+    });
+  }
+  // 左パネル：「チャット」のリンクを含む、画面の左端で上から下まである細い帯
+  let rail = null;
+  for (let el = document.querySelector('a[href="/"]'); el && el !== document.body; el = el.parentElement) {
+    const r = el.getBoundingClientRect();
+    if (r.left < 5 && r.top < 5 && r.width >= 40 && r.width <= 400 && r.height > window.innerHeight * 0.8) { rail = r; break; }
+  }
+  let box = document.getElementById('muse-display-credit');
+  // 15分以上取れていない数字は、古いので出さない
+  const show = Boolean(rail && st.text && Date.now() - st.okAt < 900000);
+  if (!show) { if (box) box.remove(); return false; }
+  if (!box) {
+    box = document.createElement('aside'); // aside の中は、返信などの検知の対象外
+    box.id = 'muse-display-credit';
+    box.style.cssText = 'position:fixed;top:30px;left:0;z-index:30;text-align:center;font:600 14px/20px system-ui,sans-serif;'
+      + 'color:var(--color-text-primary,inherit);white-space:nowrap;overflow:hidden;cursor:default;user-select:none;';
+    document.body.appendChild(box);
+  }
+  box.style.width = Math.round(rail.width) + 'px';
+  if (box.textContent !== st.text) box.textContent = st.text;
+  if (box.title !== st.title) box.title = st.title;
+  return true;
+})()`;
+async function showMuseCredit() {
+  if (!chatWebview) return;
+  try { await withDetectTimeout(chatWebview.executeJavaScript(MUSE_CREDIT_SCRIPT), 3000); } catch { /* 次の周期で再試行 */ }
+}
 // ---- チャット画面の空白を掴んでウィンドウを動かす ----
 // メインウィンドウは枠なしで全面がチャットWebViewのため、掴む場所が無い。
 // WebView内の -webkit-app-region: drag はホストのウィンドウ移動に効かない
@@ -4152,6 +4238,7 @@ async function init() {
   setInterval(detectChatPrompt, 2000);
   setInterval(detectChatReply, 500);
   setInterval(applyHideChatInvite, 2000);
+  setInterval(showMuseCredit, 2000);
 }
 
 

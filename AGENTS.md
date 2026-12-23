@@ -87,6 +87,7 @@
 
 - 公開APIは無く、画面の表示内容（DOM）を読んで動いている。画面構成が変わると壊れる
 - DOMの構造について推測で書いた処理は、コメントに「推測」と明記する
+- 残りトークン（2026-12-23 実際の画面で確認）：設定の「利用状況」は、`/` への POST（Next.js の Server Action `fetchSubscriptionAction`、読み取りだけ）で取る。ID はデプロイごとに変わる。返り値の `subscription.usageRowValueLabel` が「51%使用済み(残り2.4億トークン)」、`topupRowValueLabel` が追加分
 - マイク（2026-12-17 実機で確認）：入力欄右の `aria-label="メッセージを音声入力"`。押すと `/api/hatch/voice/voyager-token` でトークンを取り、`wss://shortwave.meta.ai/voyager/v1/asr/duplex` へ音声を流す（Chromium の音声認識ではない）。録音中は textarea が消え、`録音をキャンセル`／`録音を停止`／`送信` が出る。「録音を停止」で文が入力欄に入り（送信しない）、録音中の「送信」は止めてそのまま送信する
 
 ## 5. 注意が必要な場所
