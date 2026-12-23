@@ -146,15 +146,48 @@ function isRunning(n) {
     socket.once('error', (err) => done(Boolean(err && err.code === 'EBUSY')));
   });
 }
+// 起動中の別の番号へ伝言を送る。相手が受け取ったときだけ true
+// （起動していない・受け取れない古い版・相手が断ったときは false）
+function sendToAccount(n, message) {
+  return new Promise((resolve) => {
+    const socket = net.connect(pipePath(n));
+    let reply = '';
+    const done = (ok) => { socket.destroy(); resolve(ok); };
+    socket.setEncoding('utf8');
+    socket.setTimeout(2000, () => done(false));
+    socket.once('connect', () => socket.write(JSON.stringify(message) + '\n'));
+    socket.on('data', (chunk) => {
+      reply += chunk;
+      if (reply.includes('\n')) done(reply === 'ok\n');
+    });
+    socket.once('error', () => done(false));
+    socket.once('close', () => done(false));
+  });
+}
+const MESSAGE_MAX_CHARS = 256 * 1024;
+// 起動中かの確認（つないですぐ切る）と、伝言（1行の JSON）の両方を受ける
+function handleConnection(socket, onMessage) {
+  let text = '';
+  socket.setEncoding('utf8');
+  socket.setTimeout(3000, () => socket.destroy());
+  socket.on('error', () => {});
+  socket.on('data', (chunk) => {
+    text += chunk;
+    if (text.length > MESSAGE_MAX_CHARS) { socket.destroy(); return; }
+    const end = text.indexOf('\n');
+    if (end < 0) return;
+    let accepted = false;
+    try { accepted = onMessage(JSON.parse(text.slice(0, end))) === true; } catch { /* 壊れた伝言は断る */ }
+    text = '';
+    socket.end(accepted ? 'ok\n' : 'no\n');
+  });
+}
 let leader = number === 1;
-function startLeaderWatch(onChange) {
+function startLeaderWatch(onChange, onMessage) {
   if (process.platform !== 'win32') {
     try { fs.unlinkSync(pipePath(number)); } catch { /* 前回の残りが無ければそれでよい */ }
   }
-  const server = net.createServer((socket) => {
-    socket.on('error', () => {});
-    socket.end();
-  });
+  const server = net.createServer((socket) => handleConnection(socket, onMessage));
   server.on('error', () => { /* 開けなくても、この番号の動作には影響しない */ });
   server.listen(pipePath(number));
   if (number === 1) return; // 1 は常に受け持つ
@@ -183,5 +216,5 @@ function startLeaderWatch(onChange) {
 
 module.exports = {
   ACCOUNT_MAX, number, locked, appId, title, baseUserData, argsFor, openAccount,
-  saveSharedSettings, sharedSettings, startLeaderWatch, isLeader: () => leader,
+  saveSharedSettings, sharedSettings, startLeaderWatch, sendToAccount, isLeader: () => leader,
 };

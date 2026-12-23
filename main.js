@@ -1079,6 +1079,70 @@ function extractAwaitingMuseHandoffs(data) {
 // task_id -> 続けて一覧に無かった回数。知らせ（音・読み上げ）は task_id ごとに1回だけ。
 // 一覧が一時的に欠けて見えても再度知らせないよう、30回（約30秒）続けて無いときだけ忘れる。
 const museHandoffSeen = new Map();
+// このウィンドウの「Muse に知らせる」に出す一覧を渡す
+function showMuseHandoffs(handoffs) {
+  if (!win || win.isDestroyed()) return;
+  const ids = new Set(handoffs.map((h) => h.task_id));
+  for (const h of handoffs) {
+    if (!museHandoffSeen.has(h.task_id)) win.webContents.send('muse-handoff:new', h);
+    museHandoffSeen.set(h.task_id, 0);
+  }
+  for (const [id, absent] of [...museHandoffSeen]) {
+    if (ids.has(id)) continue;
+    if (absent + 1 >= 30) museHandoffSeen.delete(id);
+    else museHandoffSeen.set(id, absent + 1);
+  }
+  // 表示は今の一覧どおり（受領されて消えたら、すぐ表示も消す）
+  win.webContents.send('muse-handoff:state', handoffs);
+}
+// 宛先の Muse を開いているアカウント番号。MuseLink に登録した Muse の名前の数字で決める
+// （「MUSE2」「Muse 2」「2代目」→ 2。数字が無ければ 1）
+function accountOfMuse(label) {
+  const m = /muse[\s_#-]*(\d+)|アカウント\s*(\d+)|(\d+)\s*(?:代目|台目|号|番)/i.exec(String(label).normalize('NFKC'));
+  const n = m ? Number(m[1] || m[2] || m[3]) : 1;
+  return n >= 1 && n <= accounts.ACCOUNT_MAX ? n : 1;
+}
+// 見張り（受け持ちの番号だけ）が見つけた逆引き継ぎを、宛先の Muse を開いている番号へ渡す。
+// 続けて渡せない（起動していない）ものは、見落とさないようこのウィンドウに出す。
+const MUSE_HANDOFF_SEND_MISSES = 3;
+const museHandoffRoutes = new Map(); // 番号 -> { busy, misses, sent }
+function routeMuseHandoffs(handoffs) {
+  const here = [];
+  const routed = new Map();
+  for (const h of handoffs) {
+    const n = accountOfMuse(h.token_label);
+    if (n === accounts.number) here.push(h);
+    else routed.set(n, [...(routed.get(n) || []), h]);
+  }
+  for (let n = 1; n <= accounts.ACCOUNT_MAX; n += 1) {
+    if (n === accounts.number) continue;
+    const list = routed.get(n) || [];
+    const route = museHandoffRoutes.get(n) || { busy: false, misses: 0, sent: false };
+    museHandoffRoutes.set(n, route);
+    if (!list.length && !route.sent) { route.misses = 0; continue; }
+    if (route.misses >= MUSE_HANDOFF_SEND_MISSES) here.push(...list);
+    if (route.busy) continue;
+    route.busy = true;
+    accounts.sendToAccount(n, { type: 'muse-handoffs', handoffs: list }).then((ok) => {
+      route.busy = false;
+      route.misses = ok ? 0 : route.misses + 1;
+      route.sent = ok && list.length > 0; // 空の一覧が届けば、消し終わり
+    });
+  }
+  showMuseHandoffs(here);
+}
+// 受け持ちの番号から届いた一覧。1秒ごとに届くので、途絶えたら古い表示を消す
+const MUSE_HANDOFF_EXPIRE_MS = 10000;
+let museHandoffExpireTimer = null;
+function onAccountMessage(message) {
+  if (accounts.isLeader() || !message || message.type !== 'muse-handoffs') return false;
+  if (!win || win.isDestroyed()) return false;
+  clearTimeout(museHandoffExpireTimer);
+  const list = extractAwaitingMuseHandoffs({ awaiting_muse_handoffs: message.handoffs });
+  showMuseHandoffs(list);
+  if (list.length) museHandoffExpireTimer = setTimeout(() => showMuseHandoffs([]), MUSE_HANDOFF_EXPIRE_MS);
+  return true;
+}
 // Muse が逆引き継ぎの結果を返したもの（MuseLink の recent_muse_results。直近24時間・
 // アーカイブ除外・返した時刻順。要約は短く切られている）。無い古い MuseLink では空。
 function extractRecentMuseResults(data) {
@@ -1265,21 +1329,7 @@ async function pollApprovalApi() {
       if (!taskIds.has(id) && Date.now() - at > 20 * 60 * 1000) taskApprovalNotifiedIds.delete(id);
     }
     if (win && !win.isDestroyed()) win.webContents.send('task-approval:state', taskList);
-    const handoffs = extractAwaitingMuseHandoffs(data);
-    const handoffIds = new Set(handoffs.map((h) => h.task_id));
-    for (const h of handoffs) {
-      if (!museHandoffSeen.has(h.task_id) && win && !win.isDestroyed()) {
-        win.webContents.send('muse-handoff:new', h);
-      }
-      museHandoffSeen.set(h.task_id, 0);
-    }
-    for (const [id, absent] of [...museHandoffSeen]) {
-      if (handoffIds.has(id)) continue;
-      if (absent + 1 >= 30) museHandoffSeen.delete(id);
-      else museHandoffSeen.set(id, absent + 1);
-    }
-    // 表示は今の一覧どおり（受領されて消えたら、すぐ表示も消す）
-    if (win && !win.isDestroyed()) win.webContents.send('muse-handoff:state', handoffs);
+    routeMuseHandoffs(extractAwaitingMuseHandoffs(data));
     // フィールドがある MuseLink でだけ見る（古い MuseLink や未ペアリングで知らせ済みの記録を消さない）
     if (data && typeof data === 'object' && Array.isArray(data.recent_muse_results)) {
       handleRecentMuseResults(extractRecentMuseResults(data));
@@ -1345,6 +1395,8 @@ async function pollApprovalApi() {
 // 受け持たなくなったら、出ている承認ピルと待ちの表示を片付ける。
 function onAccountLeaderChanged(leader) {
   approvalDiag('account-leader', { account: accounts.number, leader });
+  clearTimeout(museHandoffExpireTimer);
+  museHandoffRoutes.clear();
   if (leader) {
     registerGlobalShortcuts();
   } else {
@@ -2884,7 +2936,7 @@ app.whenReady().then(() => {
   });
   createWindow();
   createTray();
-  accounts.startLeaderWatch(onAccountLeaderChanged);
+  accounts.startLeaderWatch(onAccountLeaderChanged, onAccountMessage);
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

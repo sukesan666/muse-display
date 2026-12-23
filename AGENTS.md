@@ -56,7 +56,7 @@
 | ファイル | 役割 |
 | --- | --- |
 | `main.js` | メインプロセス。ウィンドウ管理、通知、IPC、TTSの中継、MuseLink設定の読み取り、右クリックメニュー |
-| `accounts.js` | アカウント別の多重起動（1〜3）。番号ごとに userData を分け、番号・二重起動の防止・初回の設定の引き継ぎ・承認を受け持つ1つ（起動中で一番小さい番号）を決める。`main.js` で `getPath('userData')` を使う処理より先に読み込む |
+| `accounts.js` | アカウント別の多重起動（1〜3）。番号ごとに userData を分け、番号・二重起動の防止・初回の設定の引き継ぎ・承認を受け持つ1つ（起動中で一番小さい番号）を決める。起動中の番号どうしの伝言（`sendToAccount`。📣 を宛先の Muse の番号へ渡すのに使う）も受け持つ。`main.js` で `getPath('userData')` を使う処理より先に読み込む |
 | `preload.js` | `window.museDisplay` として画面側にAPIを公開。IPCを足したら・消したらここも直す |
 | `tts.js` | 音声合成（11種のエンジン） |
 | `voice-input.js` | 音声入力（入れっぱなし）。モデルの準備、認識ワーカーの起動、Gemini Transcribe 1（クラウド）への送信。Electronでは Chromium の音声認識（webkitSpeechRecognition）が `network` エラーで使えない（2026-12-15 確認） |

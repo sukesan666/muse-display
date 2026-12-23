@@ -144,7 +144,7 @@ These work while you are using other apps. Keys already used by another app cann
 - On macOS, opening the app again only brings the running one to the front, so open accounts 2 and 3 from "Accounts" in the tray menu or the right-click menu
 - Each account keeps its own login, last opened chat, window position, and settings. The first time account 2 or 3 is used, it copies account 1's settings and API keys (still encrypted; the approval PIN is not copied), with the always-on microphone turned off. Voice recognition models and added notification sounds are shared
 - There is only one MuseLink per PC, so approvals, MuseLink notifications, `status.json`, and the shortcut keys are handled only by the running account with the smallest number. Pairing with the approval console is also per account
-- "📣 Tell Muse" puts its message into the chat of the account that handles approvals. The recipient is shown in the button's tooltip; if it is meant for another account's Muse, send it from that account's chat
+- "📣 Tell Muse" appears in the window of the Muse it is meant for. The window is chosen by the number in the Muse's name in MuseLink ("MUSE2" or "2代目" → account 2; no number → account 1), so log in to that Muse with the same account number. If that account is not running, the button appears in the account that handles approvals instead (the recipient is shown in its tooltip)
 
 ### Window
 
@@ -282,7 +282,7 @@ npm run dist:dir   # Build (release\win-unpacked\MuseDisplay.exe)
 | File | Role |
 | --- | --- |
 | `main.js` | Main process. Window management, notifications, IPC, TTS relaying, reading MuseLink settings, right-click menu |
-| `accounts.js` | Running multiple accounts (1–3): separate user data folders, single instance per number, copying settings on first use, and deciding which one handles approvals |
+| `accounts.js` | Running multiple accounts (1–3): separate user data folders, single instance per number, copying settings on first use, deciding which one handles approvals, and passing messages between running accounts |
 | `preload.js` | Exposes the API to the renderer as `window.museDisplay` (with contextIsolation enabled) |
 | `tts.js` | Speech synthesis module (11 engines) |
 | `voice-input.js` | Voice input (always-on). Preparing recognition models, launching the recognition worker, sending to Gemini Transcribe 1 (cloud) |
