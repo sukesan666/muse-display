@@ -41,7 +41,9 @@ jobs:
           if-no-files-found: error
 
   build-mac:
-    runs-on: macos-latest
+    # Apple シリコンの macos-latest は空きが無く始まらないことが続いたため、Intel 版で作る
+    # （M1 以降の Mac では Rosetta で動く）
+    runs-on: macos-15-intel
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps:
