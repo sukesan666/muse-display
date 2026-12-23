@@ -68,9 +68,11 @@ if (!gotSingleInstanceLock) {
 }
 const CHAT_URL = 'https://muse.ai/';
 const APP_ICON = path.join(__dirname, 'assets', 'icon.png');
-// 番号（1〜3）だけの絵と、アプリのアイコンに番号を描き込んだもの（Windows 用）
+// 番号（1〜3）だけの絵（トレイ用）と、アプリのアイコンに番号を描き込んだもの
+// （Windows は .ico、Linux のウィンドウと Mac の Dock は .png）
 const ACCOUNT_BADGE = path.join(__dirname, 'assets', `account-${accounts.number}.png`);
-const ACCOUNT_ICON = path.join(__dirname, 'assets', `account-${accounts.number}.ico`);
+const ACCOUNT_ICON = path.join(__dirname, 'assets',
+  process.platform === 'win32' ? `account-${accounts.number}.ico` : `account-${accounts.number}-icon.png`);
 
 // Windowsのトースト通知にアプリ名・アイコンを正しく出すため
 if (process.platform === 'win32') app.setAppUserModelId('jp.yukki.muse-display');
@@ -304,7 +306,7 @@ function createSettingsWindow(tab) {
     autoHideMenuBar: true,
     backgroundColor: '#111827',
     title: t('MuseDisplay 設定'),
-    icon: process.platform === 'win32' ? ACCOUNT_ICON : APP_ICON,
+    icon: ACCOUNT_ICON,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -1902,7 +1904,7 @@ function createWindow() {
     autoHideMenuBar: true,
     backgroundColor: '#111827',
     title: accounts.title,
-    icon: process.platform === 'win32' ? ACCOUNT_ICON : APP_ICON,
+    icon: ACCOUNT_ICON,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -2466,6 +2468,10 @@ function registerGlobalShortcuts(retries = 4) {
 app.whenReady().then(() => {
   if (!gotSingleInstanceLock) return;
   if (accounts.isLeader()) registerGlobalShortcuts();
+  // Mac はウィンドウにアイコンが無いので、Dock のアイコンを番号入りにする（実機では未確認）
+  if (process.platform === 'darwin' && app.dock) {
+    try { app.dock.setIcon(ACCOUNT_ICON); } catch { /* 変えられなくても、元のアイコンで動く */ }
+  }
   setupMediaPermissions();
   // 起動時に MuseLink のファイル権限とフォルダー指定を読み取る
   refreshMuseLinkPolicy();
