@@ -1,8 +1,43 @@
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
 
+// ---- アカウント別の多重起動（accounts.js） ----
+const account = ipcRenderer.sendSync('account:info') || { number: 1, leader: true, settings: null };
+// 引き継がない設定：アカウントごとの記録（開いていたチャット・送信した文など）と、
+// 3つ同時に動くと困るもの（マイクの入れっぱなし・配信中モード）
+const ACCOUNT_LOCAL_KEYS = /^museDisplay(LastChatUrl|SentTexts|SendCount|MuseResultsCleared|VoiceInputAlwaysOn|Stream|AccountSeeded|.*Diag)/;
+function isSharedKey(key) {
+  return key === 'overlayOffsets' || (/^museDisplay/.test(key) && !ACCOUNT_LOCAL_KEYS.test(key));
+}
+if (/\/index\.html$/.test(location.pathname)) {
+  try {
+    if (account.number === 1) {
+      // 2・3 の初回に引き継げるよう、今の設定を渡しておく
+      const share = () => {
+        const out = {};
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const key = localStorage.key(i);
+          if (isSharedKey(key)) out[key] = localStorage.getItem(key);
+        }
+        ipcRenderer.send('account:share-settings', out);
+      };
+      share();
+      setInterval(share, 60 * 1000);
+    } else if (account.settings && !localStorage.getItem('museDisplayAccountSeeded')) {
+      // 画面側のスクリプトが設定を読む前に入れる。もうある設定は上書きしない
+      for (const [key, value] of Object.entries(account.settings)) {
+        if (isSharedKey(key) && typeof value === 'string' && localStorage.getItem(key) === null) localStorage.setItem(key, value);
+      }
+      localStorage.setItem('museDisplayAccountSeeded', '1');
+    }
+  } catch { /* 引き継げなくても、初期設定で動く */ }
+}
+
 contextBridge.exposeInMainWorld('museDisplay', {
   getStatus: () => ipcRenderer.invoke('status:get'),
+  accountNumber: account.number,
+  accountLeader: account.leader,
+  onAccountLeader: (cb) => ipcRenderer.on('account:leader', (_event, leader) => cb(leader === true)),
   // 表示言語（ja / en）をメインプロセスへ知らせる（トレイ・通知・ダイアログ用）
   setLanguage: (lang) => ipcRenderer.invoke('app:set-language', lang),
   approvalUrl: () => ipcRenderer.invoke('approval:url'),

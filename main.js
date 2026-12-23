@@ -4,6 +4,8 @@ const { execFile, spawn } = require('child_process');
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
+// アカウント別の userData をここで決める。getPath('userData') を使う処理より先に読み込む
+const accounts = require('./accounts');
 const tts = require('./tts');
 const { createVoiceInput, correctTextWithGemini } = require('./voice-input');
 // 表示言語。画面側（メイン画面）から app:set-language で受け取るまでは OS の言語
@@ -20,6 +22,7 @@ function readApprovalUrl() {
   }
   const candidates = [
     path.join(app.getPath('userData'), 'approval-url.txt'),
+    path.join(accounts.baseUserData, 'approval-url.txt'),
     path.join(path.dirname(app.getPath('exe')), 'approval-url.txt'),
     path.join(app.getPath('home'), 'Documents', 'GitHub', 'muse-display', 'approval-url.txt'),
     path.join(__dirname, 'approval-url.txt'),
@@ -52,19 +55,51 @@ function approvalDiag(event, data = {}) {
     fs.appendFileSync(file, JSON.stringify({ t: new Date().toISOString(), event, ...safe }) + '\n');
   } catch { /* 診断ログの失敗で落とさない */ }
 }
-// 二重起動すると承認通知・ピル・読み上げが二重になるため、1つだけにする。
-// 2つ目を起動したら既存ウィンドウを前面に出す（focusWindow は後方で定義）。
-const gotSingleInstanceLock = app.requestSingleInstanceLock();
+// 同じアカウント番号は1つだけ起動する（番号とロックは accounts.js が決める）。
+// 起動中の番号を指定して起動したら、そのウィンドウを前面に出す（focusWindow は後方で定義）。
+const gotSingleInstanceLock = accounts.locked;
 if (!gotSingleInstanceLock) {
   app.quit();
 } else {
-  app.on('second-instance', () => focusWindow()); // focus-ok: 二重起動の操作
+  app.on('second-instance', (_event, _argv, _cwd, data) => {
+    if (data && data.probe) return; // 空き番号を探しているだけ
+    focusWindow(); // focus-ok: 二重起動の操作
+  });
 }
 const CHAT_URL = 'https://muse.ai/';
 const APP_ICON = path.join(__dirname, 'assets', 'icon.png');
+// 番号（1〜3）だけの絵と、アプリのアイコンに番号を描き込んだもの（Windows 用）
+const ACCOUNT_BADGE = path.join(__dirname, 'assets', `account-${accounts.number}.png`);
+const ACCOUNT_ICON = path.join(__dirname, 'assets', `account-${accounts.number}.ico`);
 
 // Windowsのトースト通知にアプリ名・アイコンを正しく出すため
 if (process.platform === 'win32') app.setAppUserModelId('jp.yukki.muse-display');
+// タスクバーでは、アカウントごとに別のボタンにする（まとめない）。アプリ全体の ID を
+// 変えると通知のアプリ名・アイコンが出なくなるため、ウィンドウの ID だけを変える。
+// アカウント1も変える：元の ID のままだと、ピン留めしたショートカットの番号なしの
+// アイコンで表示される。
+// 番号はアイコンの絵に描き込んである。setOverlayIcon（右下に重ねる印）は、タスクバーの
+// アイコンが小さいと、ただの点になって読めない（2026-12-24 実機で確認）。
+function setAccountTaskbarIdentity(target) {
+  if (process.platform !== 'win32') return;
+  const quote = (s) => '"' + s + '"';
+  const args = accounts.argsFor(accounts.number)
+    .map((a) => (a === '.' ? app.getAppPath() : a)).map(quote);
+  target.setAppDetails({
+    appId: accounts.appId,
+    // Windows が直接読むので、パッケージ版では asar の外に出したもの（asarUnpack）を指す
+    appIconPath: ACCOUNT_ICON.replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked'),
+    appIconIndex: 0,
+    relaunchCommand: [quote(process.execPath), ...args].join(' '),
+    relaunchDisplayName: accounts.title,
+  });
+}
+app.on('browser-window-created', (_event, target) => setAccountTaskbarIdentity(target));
+// 画面側の preload が、読み込みの最初に番号と引き継ぐ設定を取りに来る
+ipcMain.on('account:info', (event) => {
+  event.returnValue = { number: accounts.number, leader: accounts.isLeader(), settings: accounts.sharedSettings() };
+});
+ipcMain.on('account:share-settings', (_event, settings) => accounts.saveSharedSettings(settings));
 
 // Muse（エージェント）が作業状態を書くファイル。MuseLinkのGitHubルート配下なので
 // エージェント側から書き込める。形式は README.md を参照。
@@ -269,7 +304,7 @@ function createSettingsWindow(tab) {
     autoHideMenuBar: true,
     backgroundColor: '#111827',
     title: t('MuseDisplay 設定'),
-    icon: APP_ICON,
+    icon: process.platform === 'win32' ? ACCOUNT_ICON : APP_ICON,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -891,6 +926,7 @@ function showNotification({ title, body, fallbackBody, urgency, timeoutType, onC
   // 例外として、見張り（MuseLink が止まった・返信が進まない）は出す
   // （ユーザー指示 2026-12-17）。
   if (kind !== 'approval' && kind !== 'done' && kind !== 'health') return false;
+  if (accounts.number > 1) title = `[${accounts.number}] ${title}`;
   if (!Notification.isSupported()) return false;
   const text = (body ? String(body) : '').slice(0, 160);
   const dedupeKey = title + '|' + (text || fallbackBody || '') + '|' + (dedupeSuffix || '');
@@ -1144,7 +1180,7 @@ function noteApprovalApiFailure() {
   }
 }
 async function pollApprovalApi() {
-  if (approvalApiBusy) return;
+  if (approvalApiBusy || !accounts.isLeader()) return;
   const url = approvalApiStateUrl();
   if (!url) return;
   approvalApiBusy = true;
@@ -1181,6 +1217,7 @@ async function pollApprovalApi() {
       return;
     }
     const data = await res.json().catch(() => null);
+    if (!accounts.isLeader()) return; // 待っている間に、小さい番号が起動した
     approvalApiFailures = 0;
     const { count, signature } = extractPendingFromState(data);
     const keys = data && typeof data === 'object' ? Object.keys(data).join(',') : '';
@@ -1302,6 +1339,32 @@ async function pollApprovalApi() {
   }
 }
 
+// 承認・MuseLink の見張りを受け持つかどうかが変わった（accounts.js）。
+// 受け持たなくなったら、出ている承認ピルと待ちの表示を片付ける。
+function onAccountLeaderChanged(leader) {
+  approvalDiag('account-leader', { account: accounts.number, leader });
+  if (leader) {
+    registerGlobalShortcuts();
+  } else {
+    globalShortcut.unregisterAll();
+    approvalApiPendingCount = 0;
+    approvalApiSignature = '';
+    approvalApiAuthenticated = false;
+    approvalApiNetFailures = 0;
+    approvalPendingState = false;
+    approvalPendingSignature = '';
+    resetApprovalNotificationCooldown();
+    clearApprovalSuppress();
+    if (approvalFloatWin && !approvalFloatWin.isDestroyed()) approvalFloatWin.hide();
+  }
+  if (!win || win.isDestroyed()) return;
+  win.webContents.send('account:leader', leader);
+  if (!leader) {
+    win.webContents.send('task-approval:state', []);
+    win.webContents.send('muse-handoff:state', []);
+  }
+}
+
 // 作業状態の状況通知。顔アイコン（APP_ICON）付きのWindows通知で出す。
 // 作業完了（done）のときだけ、しかもメインウィンドウが最前面でない
 // ときだけ出す（ユーザー指示 2026-12-15：最前面じゃない時だけ、
@@ -1381,7 +1444,7 @@ async function pollMuseLinkHealth() {
   const prev = museLinkHealthState;
   museLinkHealthState = state;
   sendMuseLinkHealth();
-  showHealthNotification(state, prev);
+  if (accounts.isLeader()) showHealthNotification(state, prev);
 }
 const HEALTH_NOTIFICATIONS = {
   'local-down': ['MuseLink が応答していません', 'MuseLink を開いて、接続が止まって（一時停止して）いないか確かめてね。'],
@@ -1769,17 +1832,27 @@ function updateTrayMenu() {
     { label: t('音声入力 オン／オフ（🎤）'), click: () => triggerBtn('btn-voice-input') },
     { type: 'separator' },
     { label: t('設定を開く（⚙）'), click: () => createSettingsWindow() },
+    { label: t('アカウント'), submenu: accountMenuItems() },
     { label: t('終了'), click: () => { isQuitting = true; app.quit(); } },
   ]);
   tray.setContextMenu(menu);
 }
+// アカウント1〜3。起動していなければ起動し、起動中ならそのウィンドウを前に出す
+function accountMenuItems() {
+  return Array.from({ length: accounts.ACCOUNT_MAX }, (_v, i) => i + 1).map((n) => ({
+    label: n === accounts.number ? t('アカウント {n}（この画面）', { n }) : t('アカウント {n} を開く', { n }),
+    enabled: n !== accounts.number,
+    click: () => accounts.openAccount(n),
+  }));
+}
 function createTray() {
   if (tray && !tray.isDestroyed()) return tray;
   try {
-    let icon = nativeImage.createFromPath(APP_ICON);
+    // 2・3 は、どのアカウントのアイコンか見分けられるよう番号にする
+    let icon = nativeImage.createFromPath(accounts.number === 1 ? APP_ICON : ACCOUNT_BADGE);
     if (!icon.isEmpty()) icon = icon.resize({ width: 16, height: 16 });
     tray = new Tray(icon.isEmpty() ? APP_ICON : icon);
-    tray.setToolTip('MuseDisplay');
+    tray.setToolTip(accounts.title);
     tray.on('click', () => focusWindow()); // focus-ok: トレイの操作
     updateTrayMenu();
   } catch {
@@ -1823,8 +1896,8 @@ function createWindow() {
     alwaysOnTop: saved.alwaysOnTop !== false,
     autoHideMenuBar: true,
     backgroundColor: '#111827',
-    title: 'MuseDisplay',
-    icon: APP_ICON,
+    title: accounts.title,
+    icon: process.platform === 'win32' ? ACCOUNT_ICON : APP_ICON,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -1838,6 +1911,8 @@ function createWindow() {
       backgroundThrottling: false,
     },
   });
+  // ページの <title> で、番号付きのウィンドウ名が上書きされないようにする
+  win.on('page-title-updated', (event) => event.preventDefault());
   setupHostContents(win.webContents);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   if (windowOpacityPercent < 100) {
@@ -2191,6 +2266,7 @@ function setupContextMenu(contents) {
       nav.push({ label: t('このページをブラウザで開く'), click: () => openExternalSafe(pageURL) });
     }
     sections.push(nav);
+    sections.push([{ label: t('アカウント'), submenu: accountMenuItems() }]);
     const template = [];
     for (const section of sections) {
       if (!section.length) continue;
@@ -2215,7 +2291,7 @@ const CUSTOM_SOUND_MIME = {
 };
 const CUSTOM_SOUND_MAX_BYTES = 10 * 1024 * 1024;
 function customSoundsDir() {
-  return path.join(app.getPath('userData'), 'notification-sounds');
+  return path.join(accounts.baseUserData, 'notification-sounds'); // 全アカウント共通
 }
 function listCustomSounds() {
   try {
@@ -2328,7 +2404,7 @@ function setupMediaPermissions() {
 // 音声入力（入れっぱなし）。認識結果はメイン画面へ 'voice-input:event' で送る
 const voiceInput = createVoiceInput((event) => {
   if (win && !win.isDestroyed()) win.webContents.send('voice-input:event', event);
-}, app.getPath('userData'), () => geminiApiKey.get());
+}, accounts.baseUserData, () => geminiApiKey.get()); // 認識モデル（数GB）は全アカウント共通
 ipcMain.handle('voice-input:set', (_event, on, engine, lang) => { voiceInput.setOn(on, engine, lang); });
 ipcMain.handle('voice-input:pause', (_event, paused) => { voiceInput.setPaused(paused); });
 // メイン画面で取得したマイク音声（16kHz mono Float32 PCM）を受け取る
@@ -2372,8 +2448,8 @@ function registerGlobalShortcuts() {
 }
 
 app.whenReady().then(() => {
-  registerGlobalShortcuts();
   if (!gotSingleInstanceLock) return;
+  if (accounts.isLeader()) registerGlobalShortcuts();
   setupMediaPermissions();
   // 起動時に MuseLink のファイル権限とフォルダー指定を読み取る
   refreshMuseLinkPolicy();
@@ -2381,7 +2457,7 @@ app.whenReady().then(() => {
   ipcMain.handle('status:get', () => readStatus());
   ipcMain.handle('approval:url', () => APPROVAL_URL);
   ipcMain.handle('chat:url', () => CHAT_URL);
-  ipcMain.handle('approval:notify', (_event, payload) => showApprovalNotification(payload));
+  ipcMain.handle('approval:notify', (_event, payload) => (accounts.isLeader() ? showApprovalNotification(payload) : false));
   ipcMain.handle('approval:diag', (_event, event, data) => {
     approvalDiag(typeof event === 'string' ? event.slice(0, 60) : 'renderer', data || {});
     return true;
@@ -2430,6 +2506,7 @@ app.whenReady().then(() => {
     return correctTextWithGemini(text, geminiApiKey.get(), { model, hints, lang });
   });
   ipcMain.handle('approval:pending', (_event, pending, signature) => {
+    if (!accounts.isLeader()) return true;
     const wasPending = approvalPendingState;
     const previousSignature = approvalPendingSignature;
     // API監視で承認待ちが見えている間は、古いDOMを見たrendererの
@@ -2601,7 +2678,7 @@ app.whenReady().then(() => {
   ipcMain.handle('window:close', () => win && win.close());
   ipcMain.handle('app:relaunch', () => {
     // 今の起動引数（アプリのパスと --chat-mode 等）のまま起動し直す
-    app.relaunch({ args: process.argv.slice(1) });
+    app.relaunch({ args: accounts.argsFor(accounts.number) });
     app.exit(0);
     return true;
   });
@@ -2665,7 +2742,8 @@ app.whenReady().then(() => {
   });
   // Linuxでは Electron のログインアイテムが使えないため、XDG の
   // 自動起動（~/.config/autostart へ .desktop を置く）で代用する
-  const xdgAutoStartPath = () => path.join(app.getPath('home'), '.config', 'autostart', 'muse-display.desktop');
+  const xdgAutoStartPath = () => path.join(app.getPath('home'), '.config', 'autostart',
+    accounts.number === 1 ? 'muse-display.desktop' : `muse-display-${accounts.number}.desktop`);
   const linuxAutoLaunchEnabled = () => {
     try { return fs.existsSync(xdgAutoStartPath()); } catch { return false; }
   };
@@ -2679,9 +2757,9 @@ app.whenReady().then(() => {
     const content = [
       '[Desktop Entry]',
       'Type=Application',
-      'Name=MuseDisplay',
+      'Name=' + accounts.title,
       'Comment=MuseLink dedicated Muse display app',
-      'Exec="' + exec + '" --chat-mode',
+      'Exec="' + exec + '" --chat-mode --account=' + accounts.number,
       'Icon=muse-display',
       'Terminal=false',
       'X-GNOME-Autostart-enabled=true',
@@ -2691,12 +2769,24 @@ app.whenReady().then(() => {
     fs.writeFileSync(file, content);
     return true;
   };
+  // 2・3 の自動起動は、番号付きの別の項目として登録する（1 はこれまでの登録のまま）
+  const accountLoginItem = accounts.number === 1 ? null : {
+    name: accounts.appId,
+    path: process.execPath,
+    args: accounts.argsFor(accounts.number).map((a) => '"' + (a === '.' ? app.getAppPath() : a) + '"'),
+  };
+  const autoLaunchEnabled = () => {
+    if (!accountLoginItem || process.platform !== 'win32') return Boolean(app.getLoginItemSettings().openAtLogin);
+    const { path: exe, args } = accountLoginItem;
+    return (app.getLoginItemSettings({ path: exe, args }).launchItems || [])
+      .some((item) => item.name === accountLoginItem.name);
+  };
   ipcMain.handle('window:get-auto-launch', () => {
     try {
       if (process.platform === 'linux') {
         return { ok: true, enabled: linuxAutoLaunchEnabled(), packaged: app.isPackaged };
       }
-      return { ok: true, enabled: Boolean(app.getLoginItemSettings().openAtLogin), packaged: app.isPackaged };
+      return { ok: true, enabled: autoLaunchEnabled(), packaged: app.isPackaged };
     } catch {
       return { ok: false, enabled: false, packaged: app.isPackaged };
     }
@@ -2706,8 +2796,8 @@ app.whenReady().then(() => {
       if (process.platform === 'linux') {
         return { ok: true, enabled: setLinuxAutoLaunch(Boolean(enabled)) };
       }
-      app.setLoginItemSettings({ openAtLogin: Boolean(enabled) });
-      return { ok: true, enabled: Boolean(app.getLoginItemSettings().openAtLogin) };
+      app.setLoginItemSettings({ openAtLogin: Boolean(enabled), ...accountLoginItem });
+      return { ok: true, enabled: autoLaunchEnabled() };
     } catch (err) {
       return { ok: false, enabled: false, error: err instanceof Error ? err.message : String(err) };
     }
@@ -2772,6 +2862,7 @@ app.whenReady().then(() => {
   });
   createWindow();
   createTray();
+  accounts.startLeaderWatch(onAccountLeaderChanged);
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

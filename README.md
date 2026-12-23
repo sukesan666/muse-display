@@ -137,6 +137,14 @@ These work while you are using other apps. Keys already used by another app cann
 - While work is in progress (`working`), a blinking indicator with elapsed time, like "⏳ Working 0:00", stays at the top center of the screen. When it completes (`done`), the indicator disappears and the notification sound plays
 - The `status.json` written by Muse (the agent) is read every 2 seconds. Only when work completes (`done`), and only when the main window is not in front, does it notify you with a toast (nothing is shown while it is focused or pinned in front of you). The approval notification is only the shortest one, "A command needs your approval". See below for the format
 
+### Multiple accounts (up to 3 at the same time)
+
+- MuseDisplay can run up to three times at once, each with its own muse.ai login. Launching it again starts the next free number (1 → 2 → 3); when all three are running, account 1 comes to the front. To choose the number, launch with `--account=2`, or use "Accounts" in the tray menu or the right-click menu (an account that is already running comes to the front)
+- The account number is shown next to the Muse avatar at the top center of the chat, on the mini-mode bubble, and on the taskbar icon (1 blue / 2 green / 3 orange). On the taskbar the accounts are separate buttons and are not grouped
+- Each account keeps its own login, last opened chat, window position, and settings. The first time account 2 or 3 is used, it copies account 1's settings and API keys (still encrypted; the approval PIN is not copied), with the always-on microphone turned off. Voice recognition models and added notification sounds are shared
+- There is only one MuseLink per PC, so approvals, MuseLink notifications, `status.json`, and the shortcut keys are handled only by the running account with the smallest number. Pairing with the approval console is also per account
+- "📣 Tell Muse" puts its message into the chat of the account that handles approvals. The recipient is shown in the button's tooltip; if it is meant for another account's Muse, send it from that account's chat
+
 ### Window
 
 - A small frameless window. Drag ⠿ to move it, double-click to maximize
@@ -273,6 +281,7 @@ npm run dist:dir   # Build (release\win-unpacked\MuseDisplay.exe)
 | File | Role |
 | --- | --- |
 | `main.js` | Main process. Window management, notifications, IPC, TTS relaying, reading MuseLink settings, right-click menu |
+| `accounts.js` | Running multiple accounts (1–3): separate user data folders, single instance per number, copying settings on first use, and deciding which one handles approvals |
 | `preload.js` | Exposes the API to the renderer as `window.museDisplay` (with contextIsolation enabled) |
 | `tts.js` | Speech synthesis module (11 engines) |
 | `voice-input.js` | Voice input (always-on). Preparing recognition models, launching the recognition worker, sending to Gemini Transcribe 1 (cloud) |
@@ -283,10 +292,13 @@ npm run dist:dir   # Build (release\win-unpacked\MuseDisplay.exe)
 | `renderer/settings.*` | Settings window |
 | `renderer/notification-sounds.js` | List of bundled notification sounds |
 | `renderer/i18n.js` | Display language (Japanese / English) switching. A translation dictionary keyed by the Japanese strings with `t()`, and `applyDom()` which translates the fixed text in HTML. The main process also `require`s and uses it |
-| `assets/` | Icons and notification sounds (`approval.wav`, `sounds/*.wav`) |
+| `assets/` | Icons (`account-N.*` have the account number) and notification sounds (`approval.wav`, `sounds/*.wav`) |
 
 ### Storage locations
 
+Accounts 2 and 3 use `%APPDATA%\MuseDisplay-2` and `%APPDATA%\MuseDisplay-3` in place of `%APPDATA%\MuseDisplay` below (except the models and added sounds, which are shared).
+
+- Settings that accounts 2 and 3 copy on first use: `%APPDATA%\MuseDisplay\shared-settings.json`
 - Window position, size, and always-on-top setting: `%APPDATA%\MuseDisplay\window-state.json`
 - Encrypted API keys (for OpenAI TTS and Gemini voice input): `%APPDATA%\MuseDisplay\tts-settings.json`
 - Mini-mode bubble position: `%APPDATA%\MuseDisplay\bubble-position.json`

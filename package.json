@@ -10,6 +10,7 @@
     },
     "files": [
       "main.js",
+      "accounts.js",
       "preload.js",
       "tts.js",
       "voice-input.js",
@@ -34,6 +35,7 @@
       ]
     },
     "asarUnpack": [
+      "assets/account-*.ico",
       "voice-worker.js",
       "node_modules/sherpa-onnx-node/**",
       "node_modules/sherpa-onnx-win-x64/**",

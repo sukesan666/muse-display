@@ -32,6 +32,12 @@ body[data-mode="countdown"] #ring { display: block; }
 #ring .bg { stroke: rgba(255,255,255,.15); }
 #ring .fg { stroke: var(--c); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; transition: stroke-dashoffset .35s linear; }
 #grip { font-size: 13px; color: #9ca3af; }
+/* アカウントの番号（1〜3） */
+#account { flex: none; width: 20px; height: 20px; border-radius: 50%; text-align: center; font-size: 12px; font-weight: 700;
+  line-height: 20px; color: #fff; background: #2563eb; }
+body[data-account="2"] #account { background: #16a34a; }
+body[data-account="3"] #account { background: #ea580c; }
+#dot::after { content: attr(data-account); position: absolute; right: 0; bottom: 0; font-size: 12px; font-weight: 700; color: #fff; }
 
 #text { flex: 1; min-height: 0; overflow: hidden; font-size: 17px; font-weight: 600; line-height: 1.45;
   word-break: break-word; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
@@ -62,6 +68,7 @@ body[data-mode="recognizing"] #dot, body[data-mode="speaking"] #dot { animation:
 <div id="card">
   <div id="head">
     <svg id="ring" viewBox="0 0 26 26"><circle class="bg" cx="13" cy="13" r="10"/><circle class="fg" cx="13" cy="13" r="10"/></svg>
+    <span id="account">1</span>
     <div id="label">🎤 聞き取り中</div>
     <span id="grip" title="ドラッグで移動">⠿</span>
   </div>
@@ -87,6 +94,10 @@ applyLanguage();
 if (window.museDisplay && window.museDisplay.onSettingsChanged) window.museDisplay.onSettingsChanged(applyLanguage);
 const api = window.museDisplay || {};
 const body = document.body;
+const accountNumber = String(api.accountNumber || 1);
+body.dataset.account = accountNumber;
+document.getElementById('account').textContent = accountNumber;
+document.getElementById('dot').dataset.account = accountNumber;
 const ring = document.querySelector('#ring .fg');
 const RING_LEN = 2 * Math.PI * 10;
 ring.style.strokeDasharray = String(RING_LEN);

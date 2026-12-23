@@ -17,6 +17,7 @@ const root = path.resolve(__dirname, '..');
 const rendererDir = path.join(root, 'renderer');
 const jsFiles = [
   'main.js',
+  'accounts.js',
   'preload.js',
   'tts.js',
   'voice-input.js',

@@ -914,6 +914,46 @@ const MUSE_CREDIT_SCRIPT = `(() => {
   if (box.title !== st.title) box.title = st.title;
   return true;
 })()`;
+// ---- アカウントの番号（1〜3）を、チャット画面の上の中央にいる Muse の横に出す ----
+// Muse の絵は、動画か画像を含む role="button"（2026-12-24 実際の画面で確認：56px の丸）。
+// 絵が無い画面（ログインなど）では、上の中央に出す。2秒ごとに呼ばれ、位置を合わせ直す。
+const ACCOUNT_COLORS = { 1: '#2563eb', 2: '#16a34a', 3: '#ea580c' }; // assets/account-N.png と同じ色
+const ACCOUNT_BADGE_SCRIPT = (number, color) => `(() => {
+  const avatar = [...document.querySelectorAll('[role="button"]')].find((el) => {
+    const r = el.getBoundingClientRect();
+    return r.top > -10 && r.top < 60 && r.width >= 32 && r.width <= 96 && Math.abs(r.width - r.height) < 6
+      && r.left > window.innerWidth * 0.2 && r.right < window.innerWidth * 0.8 && el.querySelector('video, img, canvas');
+  });
+  let box = document.getElementById('muse-display-account');
+  if (!box) {
+    box = document.createElement('aside'); // aside の中は、返信などの検知の対象外
+    box.id = 'muse-display-account';
+    box.style.cssText = 'position:fixed;z-index:31;width:28px;height:28px;border-radius:50%;text-align:center;'
+      + 'font:700 17px/28px system-ui,sans-serif;color:#fff;background:${color};box-shadow:0 1px 4px rgba(0,0,0,.4);'
+      + 'pointer-events:none;user-select:none;';
+    box.textContent = '${number}';
+    document.body.appendChild(box);
+  }
+  const r = avatar && avatar.getBoundingClientRect();
+  box.style.left = Math.round(r ? r.right + 6 : window.innerWidth / 2 - 14) + 'px';
+  box.style.top = Math.round(r ? r.top + r.height / 2 - 14 : 12) + 'px';
+  return Boolean(avatar);
+})()`;
+async function showAccountBadge() {
+  if (!chatWebview) return;
+  const n = Number(window.museDisplay.accountNumber) || 1;
+  try {
+    await withDetectTimeout(chatWebview.executeJavaScript(ACCOUNT_BADGE_SCRIPT(n, ACCOUNT_COLORS[n])), 3000);
+  } catch { /* 次の周期で再試行 */ }
+}
+// 承認・MuseLink の状況は、起動中で一番小さい番号だけが受け持つ（accounts.js）
+let accountLeader = window.museDisplay.accountLeader !== false;
+if (window.museDisplay.onAccountLeader) window.museDisplay.onAccountLeader((leader) => {
+  accountLeader = leader;
+  if (leader) return;
+  approvalPending = false;
+  approvalBadge.hidden = true;
+});
 async function showMuseCredit() {
   if (!chatWebview) return;
   try { await withDetectTimeout(chatWebview.executeJavaScript(MUSE_CREDIT_SCRIPT), 3000); } catch { /* 次の周期で再試行 */ }
@@ -1049,6 +1089,7 @@ let statusBaselineDone = false;
 let lastStatusSignature = '';
 
 async function refreshStatus() {
+  if (!accountLeader) { setWorkingIndicator(false); return; }
   try {
     fileStatus = await window.museDisplay.getStatus();
   } catch {
@@ -1466,7 +1507,7 @@ function approvalDiagSend(event, data) {
   }
 }
 async function detectApproval() {
-  if (detectApprovalBusy) return;
+  if (detectApprovalBusy || !accountLeader) return;
   detectApprovalBusy = true;
   try { await detectApprovalInner(); } finally { detectApprovalBusy = false; }
 }
@@ -4239,6 +4280,7 @@ async function init() {
   setInterval(detectChatReply, 500);
   setInterval(applyHideChatInvite, 2000);
   setInterval(showMuseCredit, 2000);
+  setInterval(showAccountBadge, 2000);
 }
 
 
@@ -4602,7 +4644,8 @@ function renderMuseHandoffBtn() {
   museHandoffBtn.textContent = museHandoffs.length === 1
     ? t('📣 Muse に知らせる：{title}', { title: next.title })
     : t('📣 Muse に知らせる {n}件', { n: museHandoffs.length });
-  museHandoffBtn.title = t('Muse に送る一言をチャット入力欄に入れる') + '\n' + next.title;
+  museHandoffBtn.title = t('Muse に送る一言をチャット入力欄に入れる') + '\n' + next.title
+    + (next.token_label ? '\n' + t('宛先：{name}', { name: next.token_label }) : '');
 }
 if (window.museDisplay.onMuseHandoffState) window.museDisplay.onMuseHandoffState((list) => {
   museHandoffs = Array.isArray(list) ? list.filter((h) => h && h.task_id) : [];
