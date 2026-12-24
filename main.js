@@ -68,7 +68,7 @@ if (!gotSingleInstanceLock) {
 }
 const CHAT_URL = 'https://muse.ai/';
 const APP_ICON = path.join(__dirname, 'assets', 'icon.png');
-// 番号（1〜3）だけの絵（トレイ用）と、アプリのアイコンに番号を描き込んだもの
+// 番号（1〜8）だけの絵（トレイ用）と、アプリのアイコンに番号を描き込んだもの
 // （Windows は .ico、Linux のウィンドウと Mac の Dock は .png）
 const ACCOUNT_BADGE = path.join(__dirname, 'assets', `account-${accounts.number}.png`);
 const ACCOUNT_ICON = path.join(__dirname, 'assets',
@@ -101,6 +101,8 @@ app.on('browser-window-created', (_event, target) => setAccountTaskbarIdentity(t
 ipcMain.on('account:info', (event) => {
   event.returnValue = { number: accounts.number, leader: accounts.isLeader(), settings: accounts.sharedSettings() };
 });
+// 画面のボタンを押したときだけ呼ばれる
+ipcMain.handle('account:open', (_event, n) => accounts.openAccount(n));
 ipcMain.on('account:share-settings', (_event, settings) => accounts.saveSharedSettings(settings));
 
 // Muse（エージェント）が作業状態を書くファイル。MuseLinkのGitHubルート配下なので
@@ -1096,14 +1098,15 @@ function showMuseHandoffs(handoffs) {
   win.webContents.send('muse-handoff:state', handoffs);
 }
 // 宛先の Muse を開いているアカウント番号。MuseLink に登録した Muse の名前の数字で決める
-// （「MUSE2」「Muse 2」「2代目」→ 2。数字が無ければ 1）
+// （「MUSE2」「Muse 2」「2代目」→ 2。数字が無ければ 1。使える番号に無い数字は 0＝宛先の画面なし）
 function accountOfMuse(label) {
   const m = /muse[\s_#-]*(\d+)|アカウント\s*(\d+)|(\d+)\s*(?:代目|台目|号|番)/i.exec(String(label).normalize('NFKC'));
   const n = m ? Number(m[1] || m[2] || m[3]) : 1;
-  return n >= 1 && n <= accounts.ACCOUNT_MAX ? n : 1;
+  return n >= 1 && n <= accounts.ACCOUNT_MAX ? n : 0;
 }
 // 見張り（受け持ちの番号だけ）が見つけた逆引き継ぎを、宛先の Muse を開いている番号へ渡す。
 // 続けて渡せない（起動していない）ものは、見落とさないようこのウィンドウに出す。
+// そのときは宛先の番号（target_account）を付け、押してもこの画面の Muse には入れさせない。
 const MUSE_HANDOFF_SEND_MISSES = 3;
 const museHandoffRoutes = new Map(); // 番号 -> { busy, misses, sent }
 function routeMuseHandoffs(handoffs) {
@@ -1112,6 +1115,7 @@ function routeMuseHandoffs(handoffs) {
   for (const h of handoffs) {
     const n = accountOfMuse(h.token_label);
     if (n === accounts.number) here.push(h);
+    else if (!n) here.push({ ...h, target_account: 0 });
     else routed.set(n, [...(routed.get(n) || []), h]);
   }
   for (let n = 1; n <= accounts.ACCOUNT_MAX; n += 1) {
@@ -1120,7 +1124,7 @@ function routeMuseHandoffs(handoffs) {
     const route = museHandoffRoutes.get(n) || { busy: false, misses: 0, sent: false };
     museHandoffRoutes.set(n, route);
     if (!list.length && !route.sent) { route.misses = 0; continue; }
-    if (route.misses >= MUSE_HANDOFF_SEND_MISSES) here.push(...list);
+    if (route.misses >= MUSE_HANDOFF_SEND_MISSES) here.push(...list.map((h) => ({ ...h, target_account: n })));
     if (route.busy) continue;
     route.busy = true;
     accounts.sendToAccount(n, { type: 'muse-handoffs', handoffs: list }).then((ok) => {
@@ -1896,7 +1900,7 @@ function updateTrayMenu() {
   ]);
   tray.setContextMenu(menu);
 }
-// アカウント1〜3。起動していなければ起動し、起動中ならそのウィンドウを前に出す
+// アカウント1〜8。起動していなければ起動し、起動中ならそのウィンドウを前に出す
 function accountMenuItems() {
   return Array.from({ length: accounts.ACCOUNT_MAX }, (_v, i) => i + 1).map((n) => ({
     label: n === accounts.number ? t('アカウント {n}（この画面）', { n }) : t('アカウント {n} を開く', { n }),
@@ -1907,7 +1911,7 @@ function accountMenuItems() {
 function createTray() {
   if (tray && !tray.isDestroyed()) return tray;
   try {
-    // 2・3 は、どのアカウントのアイコンか見分けられるよう番号にする
+    // 2〜8 は、どのアカウントのアイコンか見分けられるよう番号にする
     let icon = nativeImage.createFromPath(accounts.number === 1 ? APP_ICON : ACCOUNT_BADGE);
     if (!icon.isEmpty()) icon = icon.resize({ width: 16, height: 16 });
     tray = new Tray(icon.isEmpty() ? APP_ICON : icon);
@@ -2843,7 +2847,7 @@ app.whenReady().then(() => {
     fs.writeFileSync(file, content);
     return true;
   };
-  // 2・3 の自動起動は、番号付きの別の項目として登録する（1 はこれまでの登録のまま）
+  // 2〜8 の自動起動は、番号付きの別の項目として登録する（1 はこれまでの登録のまま）
   const accountLoginItem = accounts.number === 1 ? null : {
     name: accounts.appId,
     path: process.execPath,

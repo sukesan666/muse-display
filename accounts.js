@@ -1,10 +1,10 @@
 'use strict';
-// アカウント別の多重起動（1〜3）。
+// アカウント別の多重起動（1〜8）。
 // アカウントごとに userData を分けるので、muse.ai のログイン・開いていたチャット・
 // ウィンドウの位置・設定が混ざらない。二重起動の防止（requestSingleInstanceLock）も
 // userData 単位なので、同じ番号は1つだけ、違う番号は同時に起動できる。
 //   アカウント1：これまでと同じ場所（%APPDATA%\MuseDisplay）
-//   アカウント2・3：隣の MuseDisplay-2 / MuseDisplay-3
+//   アカウント2〜8：隣の MuseDisplay-2 〜 MuseDisplay-8
 // 番号は --account=2 で指定する。指定が無ければ、空いている一番小さい番号で起動する。
 const { app } = require('electron');
 const { spawn } = require('child_process');
@@ -14,7 +14,7 @@ const net = require('net');
 const os = require('os');
 const path = require('path');
 
-const ACCOUNT_MAX = 3;
+const ACCOUNT_MAX = 8; // 増やすときは assets/account-N.*、renderer.js の ACCOUNT_COLORS、bubble.html の色も足す
 const BASE_APP_ID = 'jp.yukki.muse-display';
 const LEADER_CHECK_MS = 3000;
 const LEADER_TAKEOVER_CHECKS = 5; // 小さい番号が何回続けて居なければ、受け持ちを引き継ぐか（約15秒）
@@ -48,7 +48,7 @@ if (number) {
     if (locked) number = n;
   }
   if (!locked) {
-    // 3つとも起動中：アカウント1を前に出して終わる
+    // 全部起動中：アカウント1を前に出して終わる
     number = 1;
     tryLock(1, false);
   }
@@ -110,14 +110,14 @@ function seedFiles() {
 if (locked && number > 1) seedFiles();
 
 // 画面側の設定（localStorage）：アカウント1の preload が送ってきたものを保存しておき、
-// 2・3 の preload が初回に読む
+// 2〜8 の preload が初回に読む
 let savedSharedSettings = '';
 function saveSharedSettings(settings) {
   if (number !== 1 || !settings || typeof settings !== 'object') return;
   const text = JSON.stringify(settings);
   if (text === savedSharedSettings) return;
   try {
-    // 書きかけを 2・3 が読まないよう、別名で書いてから置き換える
+    // 書きかけをほかの番号が読まないよう、別名で書いてから置き換える
     fs.writeFileSync(sharedSettingsPath + '.tmp', text);
     fs.renameSync(sharedSettingsPath + '.tmp', sharedSettingsPath);
     savedSharedSettings = text;

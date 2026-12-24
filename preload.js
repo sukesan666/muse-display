@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 // ---- アカウント別の多重起動（accounts.js） ----
 const account = ipcRenderer.sendSync('account:info') || { number: 1, leader: true, settings: null };
 // 引き継がない設定：アカウントごとの記録（開いていたチャット・送信した文など）と、
-// 3つ同時に動くと困るもの（マイクの入れっぱなし・配信中モード）
+// 複数同時に動くと困るもの（マイクの入れっぱなし・配信中モード）
 const ACCOUNT_LOCAL_KEYS = /^museDisplay(LastChatUrl|SentTexts|SendCount|MuseResultsCleared|VoiceInputAlwaysOn|Stream|AccountSeeded|.*Diag)/;
 function isSharedKey(key) {
   return key === 'overlayOffsets' || (/^museDisplay/.test(key) && !ACCOUNT_LOCAL_KEYS.test(key));
@@ -12,7 +12,7 @@ function isSharedKey(key) {
 if (/\/index\.html$/.test(location.pathname)) {
   try {
     if (account.number === 1) {
-      // 2・3 の初回に引き継げるよう、今の設定を渡しておく
+      // 2〜8 の初回に引き継げるよう、今の設定を渡しておく
       const share = () => {
         const out = {};
         for (let i = 0; i < localStorage.length; i += 1) {
@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('museDisplay', {
   getStatus: () => ipcRenderer.invoke('status:get'),
   accountNumber: account.number,
   accountLeader: account.leader,
+  openAccount: (n) => ipcRenderer.invoke('account:open', n),
   onAccountLeader: (cb) => ipcRenderer.on('account:leader', (_event, leader) => cb(leader === true)),
   // 表示言語（ja / en）をメインプロセスへ知らせる（トレイ・通知・ダイアログ用）
   setLanguage: (lang) => ipcRenderer.invoke('app:set-language', lang),

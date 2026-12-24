@@ -914,10 +914,12 @@ const MUSE_CREDIT_SCRIPT = `(() => {
   if (box.title !== st.title) box.title = st.title;
   return true;
 })()`;
-// ---- アカウントの番号（1〜3）を、チャット画面の上の中央にいる Muse の横に出す ----
+// ---- アカウントの番号（1〜8）を、チャット画面の上の中央にいる Muse の横に出す ----
 // Muse の絵は、動画か画像を含む role="button"（2026-12-24 実際の画面で確認：56px の丸）。
 // 絵が無い画面（ログインなど）では、上の中央に出す。2秒ごとに呼ばれ、位置を合わせ直す。
-const ACCOUNT_COLORS = { 1: '#2563eb', 2: '#16a34a', 3: '#ea580c' }; // assets/account-N.png と同じ色
+const ACCOUNT_COLORS = { // assets/account-N.png・bubble.html と同じ色
+  1: '#2563eb', 2: '#16a34a', 3: '#ea580c', 4: '#9333ea', 5: '#db2777', 6: '#0891b2', 7: '#854d0e', 8: '#475569',
+};
 const ACCOUNT_BADGE_SCRIPT = (number, color) => `(() => {
   const avatar = [...document.querySelectorAll('[role="button"]')].find((el) => {
     const r = el.getBoundingClientRect();
@@ -1354,10 +1356,14 @@ function positionVoiceOverlay(rect) {
   const taskBtn = document.getElementById('btn-task-approval-overlay');
   if (taskBtn) {
     const count = window.__taskApprovalCount || 0;
-    taskBtn.style.left = Math.round(Math.max(4, micLeft - 126 - 196 + off(taskBtn).x)) + 'px';
-    taskBtn.style.top = (micTop + off(taskBtn).y) + 'px';
+    // アイコンの列に重ならないよう、📣・📬と同じく上の段に出す（ピルの中では一番下）
+    const maxLeft = Math.max(4, chatWebview.clientWidth - (taskBtn.offsetWidth || 200) - 4);
+    taskBtn.style.left = Math.round(Math.min(maxLeft, Math.max(4, micLeft - 2 * step + off(taskBtn).x))) + 'px';
+    taskBtn.style.top = Math.round(Math.max(4, micTop - rowStep + off(taskBtn).y)) + 'px';
     taskBtn.hidden = count === 0;
   }
+  // 📣・📬などの段の基準。🤝が出ているときは、その1段上から積む
+  const pillTop = micTop - (taskBtn && !taskBtn.hidden ? rowStep : 0);
   const tidyBtn = document.getElementById('btn-tidy-overlay');
   if (tidyBtn) {
     // 整頓ボタンは承認ボタンの左隣
@@ -1380,7 +1386,7 @@ function positionVoiceOverlay(rect) {
     // 掴んで動かした分を足す（🧩の位置には連動させない）
     const count = window.__museHandoffCount || 0;
     const rowLeft = micLeft - 2 * step;
-    const rowTop = micTop;
+    const rowTop = pillTop;
     const maxLeft = Math.max(4, chatWebview.clientWidth - (handoffBtn.offsetWidth || 200) - 4);
     handoffBtn.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(handoffBtn).x))) + 'px';
     handoffBtn.style.top = Math.round(Math.max(4, rowTop - rowStep + off(handoffBtn).y)) + 'px';
@@ -1392,7 +1398,7 @@ function positionVoiceOverlay(rect) {
     const show = Boolean(window.__museResultShown);
     const handoffShown = Boolean(handoffBtn && !handoffBtn.hidden);
     const rowLeft = micLeft - 2 * step;
-    const rowTop = micTop;
+    const rowTop = pillTop;
     const clearWidth = museResultClearBtn ? (museResultClearBtn.offsetWidth || 28) + 4 : 0; // 右隣の ✕ の分
     const maxLeft = Math.max(4, chatWebview.clientWidth - (resultBtn.offsetWidth || 200) - clearWidth - 4);
     resultBtn.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(resultBtn).x))) + 'px';
@@ -1407,7 +1413,7 @@ function positionVoiceOverlay(rect) {
     const handoffShownNow = Boolean(handoffBtn && !handoffBtn.hidden);
     const resultShownNow = Boolean(resultBtn && !resultBtn.hidden);
     const rowLeft = micLeft - 2 * step;
-    const rowTop = micTop;
+    const rowTop = pillTop;
     const maxLeft = Math.max(4, chatWebview.clientWidth - (resumeBtn.offsetWidth || 120) - 4);
     resumeBtn.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(resumeBtn).x))) + 'px';
     resumeBtn.style.top = Math.round(Math.max(4, rowTop - rowStep - (handoffShownNow ? rowStep : 0) - (resultShownNow ? rowStep : 0) + off(resumeBtn).y)) + 'px';
@@ -1419,7 +1425,7 @@ function positionVoiceOverlay(rect) {
     const handoffShownNow = Boolean(handoffBtn && !handoffBtn.hidden);
     const resultShownNow = Boolean(resultBtn && !resultBtn.hidden);
     const rowLeft = micLeft - 2 * step;
-    const rowTop = micTop;
+    const rowTop = pillTop;
     const maxLeft = Math.max(4, chatWebview.clientWidth - (appRestartLastBtnPos.offsetWidth || 120) - 4);
     appRestartLastBtnPos.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(appRestartLastBtnPos).x))) + 'px';
     appRestartLastBtnPos.style.top = Math.round(Math.max(4, rowTop - 2 * rowStep - (handoffShownNow ? rowStep : 0) - (resultShownNow ? rowStep : 0) + off(appRestartLastBtnPos).y)) + 'px';
@@ -1431,7 +1437,7 @@ function positionVoiceOverlay(rect) {
     const handoffShownNow = Boolean(handoffBtn && !handoffBtn.hidden);
     const resultShownNow = Boolean(resultBtn && !resultBtn.hidden);
     const rowLeft = micLeft - 2 * step;
-    const rowTop = micTop;
+    const rowTop = pillTop;
     const maxLeft = Math.max(4, chatWebview.clientWidth - (bugfixBtnPos.offsetWidth || 120) - 4);
     bugfixBtnPos.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(bugfixBtnPos).x))) + 'px';
     bugfixBtnPos.style.top = Math.round(Math.max(4, rowTop - 3 * rowStep - (handoffShownNow ? rowStep : 0) - (resultShownNow ? rowStep : 0) + off(bugfixBtnPos).y)) + 'px';
@@ -1442,7 +1448,7 @@ function positionVoiceOverlay(rect) {
     const handoffShownNow = Boolean(handoffBtn && !handoffBtn.hidden);
     const resultShownNow = Boolean(resultBtn && !resultBtn.hidden);
     const rowLeft = micLeft - 2 * step;
-    const rowTop = micTop;
+    const rowTop = pillTop;
     const maxLeft = Math.max(4, chatWebview.clientWidth - (customBtn.offsetWidth || 120) - 4);
     customBtn.style.left = Math.round(Math.min(maxLeft, Math.max(4, rowLeft + off(customBtn).x))) + 'px';
     customBtn.style.top = Math.round(Math.max(4, rowTop - (4 + i) * rowStep - (handoffShownNow ? rowStep : 0) - (resultShownNow ? rowStep : 0) + off(customBtn).y)) + 'px';
@@ -4635,8 +4641,11 @@ function museHandoffMessage(h) {
 function museHandoffAutoSend() {
   return localStorage.getItem('museDisplayMuseHandoffAutoSend') === '1';
 }
+// 別の Muse 宛て（宛先の画面が開いていないので、受け持ちのこの画面に出ている）
+function isForeignHandoff(h) { return Number.isInteger(h.target_account); }
 function nextMuseHandoff() {
-  return museHandoffs.find((h) => !museHandoffInserted.has(h.task_id)) || museHandoffs[0] || null;
+  return museHandoffs.find((h) => !isForeignHandoff(h) && !museHandoffInserted.has(h.task_id))
+    || museHandoffs.find(isForeignHandoff) || museHandoffs[0] || null;
 }
 function renderMuseHandoffBtn() {
   if (!museHandoffBtn) return;
@@ -4644,6 +4653,17 @@ function renderMuseHandoffBtn() {
   museHandoffBtn.hidden = museHandoffs.length === 0;
   if (!museHandoffs.length) return;
   const next = nextMuseHandoff();
+  if (isForeignHandoff(next)) {
+    const n = next.target_account;
+    museHandoffBtn.textContent = n
+      ? t('📣 {n} の Muse 宛て（押すと {n} を開く）：{title}', { n, title: next.title })
+      : t('📣 宛先の画面がありません：{title}', { title: next.title });
+    museHandoffBtn.title = (n
+      ? t('宛先のアカウント {n} を開くと、そちらの画面にこのボタンが出ます', { n })
+      : t('宛先の Muse の名前の番号が、使えるアカウントの番号にありません'))
+      + '\n' + next.title + '\n' + t('宛先：{name}', { name: next.token_label });
+    return;
+  }
   museHandoffBtn.textContent = museHandoffs.length === 1
     ? t('📣 Muse に知らせる：{title}', { title: next.title })
     : t('📣 Muse に知らせる {n}件', { n: museHandoffs.length });
@@ -4669,6 +4689,11 @@ async function insertNextMuseHandoff() {
   if (museHandoffInserting) return;
   const h = nextMuseHandoff();
   if (!h) return;
+  if (isForeignHandoff(h)) {
+    // この画面の Muse に入れると、違う Muse に依頼が届いてしまう
+    if (h.target_account) await window.museDisplay.openAccount(h.target_account);
+    return;
+  }
   museHandoffInserting = true;
   try {
     museHandoffInserted.add(h.task_id);
