@@ -31,7 +31,7 @@
     'Muse に知らせる': 'Tell Muse',
     '自動で送信できませんでした。入力欄の文を確かめて送信してください: ': 'Could not send automatically. Check the message in the input box and send it: ',
     '【自動】依頼が届いたら、📣 を押さなくても Muse に送信する': '[Automatic] When a handoff arrives, send it to Muse without clicking 📣',
-    '【自動】は、入力欄が空で、Muse が返答中でないときに、開いているチャットへ送ります。それまでは 📣 を出したまま待ちます。【手動】のチェックが無くても送信します。どちらもアカウントごとの設定です。': '[Automatic] sends the message to the open chat when the input box is empty and Muse is not replying. Until then, 📣 stays visible and waits. It sends even if [Manual] is off. Both settings are per account.',
+    '【自動】は、入力欄が空のときに、開いているチャットへ1件ずつ送ります。Muse が作業中でも送ります（返答を書いている間は、最長30秒ほど待ちます）。書きかけの文があるときは、📣 を出したまま待ちます。【手動】のチェックが無くても送信します。どちらもアカウントごとの設定です。': '[Automatic] sends handoffs to the open chat one by one when the input box is empty, even while Muse is working (while Muse is writing a reply, it waits up to about 30 seconds). If you have a draft, 📣 stays visible and waits. It sends even if [Manual] is off. Both settings are per account.',
     'Muse から結果が戻りました：{title}': 'Muse sent back a result: {title}',
     'Muse が失敗を返しました：{title}': 'Muse reported a failure: {title}',
     '📬 Muse から結果：{title}': '📬 Result from Muse: {title}',

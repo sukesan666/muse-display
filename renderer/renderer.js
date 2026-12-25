@@ -4690,9 +4690,8 @@ if (window.museDisplay.onMuseHandoffNew) window.museDisplay.onMuseHandoffNew((h)
 let museHandoffInserting = false;
 const MUSE_HANDOFF_INSERT_MS = 15000;
 let museHandoffClickTimer = null;
-async function insertNextMuseHandoff(autoSend = museHandoffAutoSend()) {
+async function insertNextMuseHandoff(autoSend = museHandoffAutoSend(), h = nextMuseHandoff()) {
   if (museHandoffInserting) return false;
-  const h = nextMuseHandoff();
   if (!h) return false;
   if (isForeignHandoff(h)) {
     // この画面の Muse に入れると、違う Muse に依頼が届いてしまう
@@ -4712,12 +4711,15 @@ async function insertNextMuseHandoff(autoSend = museHandoffAutoSend()) {
   } finally {
     // 入れられなかったら、次に届く一覧（1秒ごと）でまた出す
     if (!ok) museHandoffInserted.delete(h.task_id);
+    else markMuseHandoffTried(h.task_id); // 手で入れたものを、起動し直した後に自動で送り直さない
     museHandoffInserting = false;
   }
   return ok;
 }
 // 自動で知らせる（設定の入力文タブ。既定はオフ）。この画面の Muse 宛てのものだけを、
-// 入力欄が空で、Muse が返答中でないときに、入れて送信する。それまでは 📣 を出したまま待つ。
+// 入力欄が空のときに、入れて送信する。それまでは 📣 を出したまま待つ。
+// Muse は作業中でも次の依頼を受け付ける（2026-12-26 実際の画面で確認）ので、作業が終わるのは待たない。
+// 返答を書いている間は待つが、判定を誤って止まったままにならないよう、待つ時間に限りを付ける。
 // 自動で試すのは task_id ごとに1回だけ（起動し直しても繰り返さない）。だめなら 📣 を押してもらう。
 const MUSE_HANDOFF_AUTO_TRIED_KEY = 'museDisplayMuseHandoffAutoTried';
 const MUSE_HANDOFF_READY_SCRIPT = `(() => {
@@ -4730,14 +4732,17 @@ const MUSE_HANDOFF_READY_SCRIPT = `(() => {
   // 文字を打てる欄は全部見る（書きかけがどの欄にあっても待つ）
   const fields = [...document.querySelectorAll('textarea, input[type="text"], [contenteditable="true"], [contenteditable=""], [role="textbox"]')].filter(visible);
   const draft = fields.map((el) => (typeof el.value === 'string' ? el.value : (el.innerText || el.textContent || ''))).join('\\n').trim();
-  // 推測: 返答中は停止ボタン等が出る（読み上げの判定と同じ見方）
+  // 推測: 返答中は停止ボタン等が出る（読み上げの判定と同じ見方）。
+  // 「タスクを停止」は、ブラウザーなどの作業中ずっと出ているもので、返答中ではない
   const generating = [...document.querySelectorAll('[aria-busy="true"]')].some(visible)
-    || [...document.querySelectorAll('button, [role="button"]')].some((el) => visible(el)
-      && /停止|中断|stop generating|stop response|cancel response/i.test(
-        [el.getAttribute('aria-label'), el.getAttribute('title'), el.innerText].filter(Boolean).join(' ')));
+    || [...document.querySelectorAll('button, [role="button"]')].some((el) => {
+      const label = [el.getAttribute('aria-label'), el.getAttribute('title'), el.innerText].filter(Boolean).join(' ');
+      return visible(el) && !/タスクを停止/.test(label)
+        && /停止|中断|stop generating|stop response|cancel response/i.test(label);
+    });
   // 1行の欄（検索・ログインなど）しか無い画面は、チャットではないとみなす
   const hasChatInput = fields.some((el) => el.tagName !== 'INPUT');
-  return { ready: hasChatInput && !draft && !generating, draft };
+  return { ready: hasChatInput && !draft, generating, draft };
 })()`;
 // 入れた文を送る。ウィンドウが後ろにあると本物のキー入力（sendInputEvent）の Enter は届かない
 // （2026-12-26 テストで確認）ので、画面の中から送信ボタンを押す。無ければ Enter のイベントを渡す。
@@ -4765,32 +4770,45 @@ function loadMuseHandoffAutoTried() {
     return Array.isArray(parsed) ? parsed.map(String) : [];
   } catch { return []; }
 }
+function markMuseHandoffTried(id) {
+  const tried = loadMuseHandoffAutoTried();
+  if (!tried.includes(id)) localStorage.setItem(MUSE_HANDOFF_AUTO_TRIED_KEY, JSON.stringify([...tried, id].slice(-200)));
+}
 function readMuseHandoffReady() {
   return withDetectTimeout(chatWebview.executeJavaScript(MUSE_HANDOFF_READY_SCRIPT, true), 3000);
 }
 let museHandoffAutoBusy = false;
 let museHandoffReadyScans = 0;
+const MUSE_HANDOFF_GENERATING_MS = 30000; // 返答中と見えていても、これだけ待ったら送る
+let museHandoffGeneratingSince = 0;
 async function autoTellMuse() {
   if (museHandoffAutoBusy || museHandoffInserting) return;
   if (voiceFinalInsertPending > 0) { museHandoffReadyScans = 0; return; } // 音声入力の文を入れている最中
-  const h = nextMuseHandoff();
-  if (localStorage.getItem('museDisplayMuseHandoffAuto') !== '1' || !h || isForeignHandoff(h)
-    || loadMuseHandoffAutoTried().includes(h.task_id)
+  // 試し終わって受け取り待ちのものが先頭に残っていても、後ろの依頼は送る
+  const tried = loadMuseHandoffAutoTried();
+  const h = museHandoffs.find((x) => !isForeignHandoff(x) && !tried.includes(x.task_id));
+  if (localStorage.getItem('museDisplayMuseHandoffAuto') !== '1' || !h
     || !isRestorableChatUrl(chatWebview.getURL())) { // ログイン画面などには入れない
     museHandoffReadyScans = 0;
+    museHandoffGeneratingSince = 0;
     return;
   }
   museHandoffAutoBusy = true;
   try {
     const state = await readMuseHandoffReady();
     // 返答の合間や打ち始めと重ならないよう、続けて2回空いているときだけ送る
-    museHandoffReadyScans = state && state.ready ? museHandoffReadyScans + 1 : 0;
+    const ready = Boolean(state && state.ready);
+    if (!ready || !state.generating) museHandoffGeneratingSince = 0;
+    else if (!museHandoffGeneratingSince) museHandoffGeneratingSince = Date.now();
+    const generating = museHandoffGeneratingSince > 0
+      && Date.now() - museHandoffGeneratingSince < MUSE_HANDOFF_GENERATING_MS;
+    museHandoffReadyScans = ready && !generating ? museHandoffReadyScans + 1 : 0;
     // 調べているあいだに押された・受け取られたときは、次の回で見直す
-    const now = nextMuseHandoff();
-    if (museHandoffReadyScans < 2 || !now || now.task_id !== h.task_id) return;
+    if (museHandoffReadyScans < 2 || !museHandoffs.some((x) => x.task_id === h.task_id)) return;
     museHandoffReadyScans = 0;
-    localStorage.setItem(MUSE_HANDOFF_AUTO_TRIED_KEY, JSON.stringify([...loadMuseHandoffAutoTried(), h.task_id].slice(-200)));
-    if (!await insertNextMuseHandoff(false)) return;
+    museHandoffGeneratingSince = 0;
+    markMuseHandoffTried(h.task_id);
+    if (!await insertNextMuseHandoff(false, h)) return;
     const message = museHandoffMessage(h);
     const left = async () => {
       await new Promise((r) => setTimeout(r, 1500));
