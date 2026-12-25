@@ -253,14 +253,13 @@
       <button id="btn-add-custom-button">＋ ボタンを追加</button>
     </div>
   </div>
-  <div class="field row">
-    <label class="check"><input id="muse-handoff-auto-send" type="checkbox"> 「Muse に知らせる」で一言を入れたら、そのまま送信する</label>
+  <div class="field">
+    <label>📣 Muse に知らせる</label>
+    <div class="hint">MuseLink の逆引き継ぎが送信承認済みで Muse の受け取り待ちのとき、入力欄の上に「📣 Muse に知らせる」が出ます。押すと Muse に送る一言が入力欄に入ります（既定では送信しません）。</div>
+    <label class="check"><input id="muse-handoff-auto" type="checkbox"> 【自動】依頼が届いたら、📣 を押さなくても Muse に送信する</label>
+    <label class="check"><input id="muse-handoff-auto-send" type="checkbox"> 【手動】📣 を押したとき、入力欄に入れるだけでなく送信までする</label>
+    <div class="hint">【自動】は、入力欄が空で、Muse が返答中でないときに、開いているチャットへ送ります。それまでは 📣 を出したまま待ちます。【手動】のチェックが無くても送信します。どちらもアカウントごとの設定です。</div>
   </div>
-  <div class="field row">
-    <label class="check"><input id="muse-handoff-auto" type="checkbox"> 依頼が届いたら、押さなくても自動で Muse に知らせる（送信まで行う）</label>
-  </div>
-  <div class="hint">入力欄が空で、Muse が返答中でないときに、開いているチャットへ送ります。それまでは 📣 を出したまま待ちます。アカウントごとの設定です。</div>
-  <div class="hint">MuseLink の逆引き継ぎが送信承認済みで Muse の受け取り待ちのとき、入力欄の上に「📣 Muse に知らせる」が出ます。押すと Muse に送る一言が入力欄に入ります（既定では送信しません）。</div>
 </section>
 
 <section id="panel-diag" role="tabpanel" hidden>

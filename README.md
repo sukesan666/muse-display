@@ -195,7 +195,7 @@ The buttons line up in a row on the frame of the chat input box. When the input 
 | --- | --- |
 | Display | Display language (Auto / Japanese / English), chat text size, font, whether to hide "Invite", window opacity, minimize to tray with ×, auto-start when Windows starts |
 | Audio | Notification sound selection / adding / removing / preview / volume, read-aloud on/off, TTS engine, voice, volume, speed, base URL, OpenAI API key, speech dictionary, voice for English sentences, 🎤 voice input engine (ReazonSpeech / Whisper / Gemini / muse.ai), spoken language for voice input, Gemini API key, Enter-send after 5 seconds of silence |
-| Phrases | Add / edit / delete / group the phrases shown in the right-click menu, and the "Send as-is" setting (up to 50). The "Add the MuseLink linked-task phrase" button adds, in one click, a boilerplate text explaining the linked-task submission format (no duplicates). You can also choose here whether a message inserted with "Tell Muse" is sent as-is |
+| Phrases | Add / edit / delete / group the phrases shown in the right-click menu, and the "Send as-is" setting (up to 50). The "Add the MuseLink linked-task phrase" button adds, in one click, a boilerplate text explaining the linked-task submission format (no duplicates). For "📣 Tell Muse", you can also choose here **[Automatic]** (send without a click when a handoff arrives) and **[Manual]** (when you click 📣, also send instead of only inserting) |
 | Status & Diagnostics | A list of the MuseLink connection, approval pairing, and audio settings states, plus viewing recent diagnostic logs and copying them to the clipboard |
 
 ## Prerequisites
