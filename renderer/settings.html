@@ -189,11 +189,13 @@
     <label for="voice-input-engine">🎤 音声入力エンジン（入れっぱなし）</label>
     <select id="voice-input-engine">
       <option value="reazon">ReazonSpeech（既定・軽くて速い、句読点なし）</option>
+      <option value="kanaria-v1.0">Kanaria v1.0（日本語・CPU高速・ローカル）</option>
       <option value="whisper-turbo">Whisper large-v3-turbo（高精度・句読点あり）</option>
+      <option value="haas-ja-v1.5">Haas-ja-v1.5（日本語高精度・句読点あり・ローカル）</option>
       <option value="gemini-transcribe">Gemini Transcribe 1（クラウド・最高精度・有料）</option>
       <option value="muse-ai">muse.ai のマイク（クラウド・無料）</option>
     </select>
-    <div class="hint">ReazonSpeech と Whisper はローカル認識で音声はPCの外へ出ません。Whisperは初回だけモデル（約1GB）をダウンロードし、文ごとに数秒かかることがあります。Gemini は話した区間の音声を Google へ送って文字にします（ネット接続とAPIキーが必要、有料：1時間あたり約0.19ドル、無料枠あり）。muse.ai は、チャット画面のマイクボタンを自動で押して使います（音声は Meta の音声認識へ送られます。録音中はチャットの入力欄が隠れます）。切り替えは音声入力中でも即時反映されます。</div>
+    <div class="hint">ReazonSpeech・Kanaria v1.0・Whisper・Haas-ja-v1.5 はローカル認識で音声はPCの外へ出ません。Kanaria v1.0（約290MB・日本語専用）、Whisper（約1GB）、Haas-ja-v1.5（約870MB・非公式 sherpa-onnx 変換版、日本語専用・逐語モード）は初回だけモデルをダウンロードします。Gemini は話した区間の音声を Google へ送って文字にします（ネット接続とAPIキーが必要、有料：1時間あたり約0.19ドル、無料枠あり）。muse.ai は、チャット画面のマイクボタンを自動で押して使います（音声は Meta の音声認識へ送られます。録音中はチャットの入力欄が隠れます）。切り替えは音声入力中でも即時反映されます。</div>
   </div>
   <div class="field">
     <label for="voice-input-language">🎤 音声入力で話す言語</label>
@@ -202,7 +204,7 @@
       <option value="ja">日本語</option>
       <option value="en">英語</option>
     </select>
-    <div class="hint">Whisper と Gemini は英語も認識できます。ReazonSpeech は日本語専用です。muse.ai のマイクは muse.ai 側の設定に従います。</div>
+    <div class="hint">Whisper と Gemini は英語も認識できます。ReazonSpeech・Kanaria v1.0・Haas-ja-v1.5 は日本語専用です。muse.ai のマイクは muse.ai 側の設定に従います。</div>
   </div>
   <div class="field">
     <label for="voice-gemini-key">Gemini APIキー（Gemini 音声認識・文字起こし補正で共用）</label>

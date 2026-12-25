@@ -858,7 +858,7 @@ if (voiceInputLangSel) {
 const voiceInputEngineSel = $('voice-input-engine');
 if (voiceInputEngineSel) {
   const savedVoiceEngine = localStorage.getItem('museDisplayVoiceInputEngine');
-  voiceInputEngineSel.value = ['whisper-turbo', 'gemini-transcribe', 'muse-ai'].includes(savedVoiceEngine)
+  voiceInputEngineSel.value = ['kanaria-v1.0', 'whisper-turbo', 'haas-ja-v1.5', 'gemini-transcribe', 'muse-ai'].includes(savedVoiceEngine)
     ? savedVoiceEngine : 'reazon';
   voiceInputEngineSel.addEventListener('change', () => {
     localStorage.setItem('museDisplayVoiceInputEngine', voiceInputEngineSel.value);

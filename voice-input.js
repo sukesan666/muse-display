@@ -61,6 +61,34 @@ const ENGINES = {
     ],
     sizeLabel: '約1GB',
   },
+  // Kanaria v1.0（Parakeet Inc. 公開、日本語専用・int8、Apache-2.0）。
+  // ReazonSpeech k2 v2 ベースで CPU でも高速（合計約290MB）。
+  'kanaria-v1.0': {
+    label: 'Kanaria v1.0',
+    dir: 'kanaria-v1.0',
+    base: 'https://huggingface.co/Parakeet-Inc/kanaria/resolve/v1.0/onnx/v1_0',
+    files: [
+      ['encoder.q8.onnx', 'encoder.q8.onnx'],
+      ['decoder.onnx', 'decoder.onnx'],
+      ['joiner.onnx', 'joiner.onnx'],
+      ['tokens.txt', 'tokens.txt'],
+    ],
+    sizeLabel: '約290MB',
+  },
+  // Haas-ja-v1.5（日本語専用・int8、コミュニティによる sherpa-onnx 変換版）。
+  // Apache-2.0。オフライン認識のみ・verbatim モード（句読点あり）。
+  'haas-ja-v1.5': {
+    label: 'Haas-ja-v1.5',
+    dir: 'Haas-ja-v1.5-sherpa-onnx-int8',
+    base: 'https://huggingface.co/sakurasui/Haas-ja-v1.5-sherpa-onnx-int8/resolve/main',
+    files: [
+      ['encoder.int8.onnx', 'encoder.int8.onnx'],
+      ['decoder.onnx', 'decoder.onnx'],
+      ['joiner.onnx', 'joiner.onnx'],
+      ['tokens.txt', 'tokens.txt'],
+    ],
+    sizeLabel: '約870MB',
+  },
   // クラウド（Google の Gemini API、有料・APIキー必須・音声は Google へ送られる）。
   // 区切り（VAD）はローカルで行い、話した区間の音声だけを送る。
   'gemini-transcribe': {
@@ -467,11 +495,11 @@ function createVoiceInput(send, userDataDir, getGeminiKey = () => '') {
     }
   }
 
-  // 英語を選んでいるのに日本語専用の ReazonSpeech を使っているときに知らせる。
+  // 英語を選んでいるのに日本語専用のエンジン（ReazonSpeech / Kanaria v1.0 / Haas-ja-v1.5）を使っているときに知らせる。
   // ready の直後に出す（先に出すと ready の「聞き取り中」で上書きされる）
   function noticeUnsupportedLanguage() {
-    if (language === 'en' && engine === 'reazon') {
-      send({ type: 'notice', text: t('ReazonSpeech は日本語専用です。英語で話すときは Whisper か Gemini を選んでください') });
+    if (language === 'en' && (engine === 'reazon' || engine === 'kanaria-v1.0' || engine === 'haas-ja-v1.5')) {
+      send({ type: 'notice', text: t('{name} は日本語専用です。英語で話すときは Whisper か Gemini を選んでください', { name: engineConfig().label }) });
     }
   }
 

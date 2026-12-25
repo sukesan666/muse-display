@@ -1,6 +1,8 @@
 'use strict';
 // 音声入力ワーカー：sherpa-onnx + Silero VAD。エンジンは引数で選ぶ
-// （reazon = ReazonSpeech 日本語専用／whisper-turbo = Whisper large-v3-turbo／
+// （reazon = ReazonSpeech 日本語専用／kanaria-v1.0 = Kanaria v1.0 日本語専用／
+//   whisper-turbo = Whisper large-v3-turbo／
+//   haas-ja-v1.5 = Haas-ja-v1.5 日本語専用・nemo_transducer・featureDim 128／
 //   gemini-transcribe = 区切りだけ行い、音声を {type:'segment',wav} で返す。
 //   認識はメインプロセス（voice-input.js）が Gemini API で行う／
 //   muse-ai = 区切りだけ行い、話し終わりを {type:'utterance'} で知らせる。
@@ -13,11 +15,11 @@
 //           {type:'final',text} / {type:'segment',wav,seconds} /
 //           {type:'utterance',seconds} /
 //           {type:'error',error,message}
-// reazon / whisper-turbo の認識は完全にローカル（オフライン）。モデルは userData 配下。
+// reazon / kanaria-v1.0 / whisper-turbo / haas-ja-v1.5 の認識は完全にローカル（オフライン）。モデルは userData 配下。
 const fs = require('fs');
 const path = require('path');
 
-const engine = ['whisper-turbo', 'gemini-transcribe', 'muse-ai'].includes(process.argv[2])
+const engine = ['kanaria-v1.0', 'whisper-turbo', 'haas-ja-v1.5', 'gemini-transcribe', 'muse-ai'].includes(process.argv[2])
   ? process.argv[2] : 'reazon';
 const cloud = engine === 'gemini-transcribe' || engine === 'muse-ai';
 const modelDir = process.argv[3];
@@ -54,21 +56,45 @@ try {
       provider: 'cpu',
       modelType: 'whisper',
     }
-    : {
-      transducer: {
-        encoder: path.join(modelDir, 'encoder-epoch-99-avg-1.int8.onnx'),
-        decoder: path.join(modelDir, 'decoder-epoch-99-avg-1.onnx'),
-        joiner: fs.existsSync(path.join(modelDir, 'joiner-epoch-99-avg-1.int8.onnx'))
-          ? path.join(modelDir, 'joiner-epoch-99-avg-1.int8.onnx')
-          : path.join(modelDir, 'joiner-epoch-99-avg-1.onnx'),
-      },
-      tokens: path.join(modelDir, 'tokens.txt'),
-      numThreads: 2,
-      provider: 'cpu',
-      modelType: 'transducer',
-    };
+    : engine === 'haas-ja-v1.5'
+      ? {
+        transducer: {
+          encoder: path.join(modelDir, 'encoder.int8.onnx'),
+          decoder: path.join(modelDir, 'decoder.onnx'),
+          joiner: path.join(modelDir, 'joiner.onnx'),
+        },
+        tokens: path.join(modelDir, 'tokens.txt'),
+        numThreads: 4,
+        provider: 'cpu',
+        modelType: 'nemo_transducer',
+      }
+      : engine === 'kanaria-v1.0'
+        ? {
+          transducer: {
+            encoder: path.join(modelDir, 'encoder.q8.onnx'),
+            decoder: path.join(modelDir, 'decoder.onnx'),
+            joiner: path.join(modelDir, 'joiner.onnx'),
+          },
+          tokens: path.join(modelDir, 'tokens.txt'),
+          numThreads: 4,
+          provider: 'cpu',
+          modelType: 'transducer',
+        }
+        : {
+        transducer: {
+          encoder: path.join(modelDir, 'encoder-epoch-99-avg-1.int8.onnx'),
+          decoder: path.join(modelDir, 'decoder-epoch-99-avg-1.onnx'),
+          joiner: fs.existsSync(path.join(modelDir, 'joiner-epoch-99-avg-1.int8.onnx'))
+            ? path.join(modelDir, 'joiner-epoch-99-avg-1.int8.onnx')
+            : path.join(modelDir, 'joiner-epoch-99-avg-1.onnx'),
+        },
+        tokens: path.join(modelDir, 'tokens.txt'),
+        numThreads: 2,
+        provider: 'cpu',
+        modelType: 'transducer',
+      };
   if (!cloud) recognizer = new sherpa.OfflineRecognizer({
-    featConfig: { sampleRate: 16000, featureDim: 80 },
+    featConfig: { sampleRate: 16000, featureDim: engine === 'haas-ja-v1.5' ? 128 : 80 },
     modelConfig,
     decodingMethod: 'greedy_search',
     maxActivePaths: 4,
@@ -84,7 +110,7 @@ try {
       // 合成音声で確認）ため、Whisper より短めにする。
       threshold: 0.5,
       minSpeechDuration: 0.35,
-      minSilenceDuration: engine === 'reazon' ? 0.7 : 1.0,
+      minSilenceDuration: engine === 'reazon' || engine === 'kanaria-v1.0' ? 0.7 : 1.0,
       windowSize: 512,
       maxSpeechDuration: 30,
     },

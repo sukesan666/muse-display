@@ -1988,7 +1988,9 @@ let lastVoiceInsertedText = '';
 // マイク取得はここで行い、16kHz mono Float32 PCM をメインプロセスへ送る。
 const VOICE_INPUT_ENGINES = {
   reazon: 'ReazonSpeech',
+  'kanaria-v1.0': 'Kanaria v1.0',
   'whisper-turbo': 'Whisper large-v3-turbo',
+  'haas-ja-v1.5': 'Haas-ja-v1.5',
   'gemini-transcribe': 'Gemini Transcribe 1',
   'muse-ai': 'muse.ai',
 };
@@ -3220,7 +3222,7 @@ if (window.museDisplay.onSettingsChanged) {
 // 読み上げ中も聞き続けるエンジン（「止めて」を受け付けるため）。クラウドの
 // エンジンは読み上げの声まで送ってしまうので止める。
 function voiceListensDuringOutput() {
-  return voiceInputEngine === 'reazon' || voiceInputEngine === 'whisper-turbo';
+  return voiceInputEngine === 'reazon' || voiceInputEngine === 'kanaria-v1.0' || voiceInputEngine === 'whisper-turbo' || voiceInputEngine === 'haas-ja-v1.5';
 }
 function updateVoiceInputPause() {
   if (!voiceInputWantOn) return;
