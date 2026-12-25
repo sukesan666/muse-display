@@ -253,6 +253,13 @@ museHandoffAutoSendInput.addEventListener('change', () => {
   notifyChanged();
 });
 renderMuseHandoffAutoSend();
+// 依頼が届いたら自動で知らせる（既定はオフ）
+const museHandoffAutoInput = $('muse-handoff-auto');
+museHandoffAutoInput.checked = localStorage.getItem('museDisplayMuseHandoffAuto') === '1';
+museHandoffAutoInput.addEventListener('change', () => {
+  localStorage.setItem('museDisplayMuseHandoffAuto', museHandoffAutoInput.checked ? '1' : '0');
+  notifyChanged();
+});
 
 // ---- 表示タブ：右上の「招待」を消す ----
 const hideChatInviteInput = $('hide-chat-invite');

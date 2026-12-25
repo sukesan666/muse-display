@@ -5,7 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const account = ipcRenderer.sendSync('account:info') || { number: 1, leader: true, settings: null };
 // 引き継がない設定：アカウントごとの記録（開いていたチャット・送信した文など）と、
 // 複数同時に動くと困るもの（マイクの入れっぱなし・配信中モード）
-const ACCOUNT_LOCAL_KEYS = /^museDisplay(LastChatUrl|SentTexts|SendCount|MuseResultsCleared|VoiceInputAlwaysOn|Stream|AccountSeeded|.*Diag)/;
+const ACCOUNT_LOCAL_KEYS = /^museDisplay(LastChatUrl|SentTexts|SendCount|MuseResultsCleared|MuseHandoffAutoTried|VoiceInputAlwaysOn|Stream|AccountSeeded|.*Diag)/;
 function isSharedKey(key) {
   return key === 'overlayOffsets' || (/^museDisplay/.test(key) && !ACCOUNT_LOCAL_KEYS.test(key));
 }
